@@ -20,4 +20,13 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(SocialDesktop)' == 'true'">
+    <AssemblyName>JAP.Classic.Preview</AssemblyName>
+    <SelfContained>false</SelfContained>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);SOCIAL_DESKTOP</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SocialDesktop)' == 'true'">
+    <Compile Include="SocialDesktop.cs" />
+  </ItemGroup>
 </Project>

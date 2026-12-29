@@ -28,6 +28,7 @@ class Document(HTMLParser):
     def __init__(self, url, body):
         super().__init__()
         self.url = url
+        self.source = body  # transient only, never serialized to the Preview database
         self.links = {}
         self.jobs = []
         self.canonicals = []

@@ -1,0 +1,57 @@
+"""Private stdin channel owned by the Preview window. EOF closes the loopback host."""
+import base64
+from pathlib import Path
+import sqlite3
+import sys
+from threading import Thread
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from scripts.social_preview_server import server
+from src.search_intelligence.social_preview import preview_payload
+from src.search_intelligence.social_portal import Portal, Signal
+from src.search_intelligence.social_direct import find_direct
+
+
+def original(db, url):
+    conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)
+    try:
+        rows = preview_payload(conn)['job_readiness']
+        if not any(r['source_url'] == url for r in rows):
+            return None
+        matches = conn.execute('SELECT ref, employer, title, city, listing, identifier FROM social_direct WHERE url=?',
+                               (url,)).fetchall()
+    finally:
+        conn.close()
+    if len(matches) != 1:
+        return None
+    ref, employer, title, city, listing, identifier = matches[0]
+    portal = Portal(employer, listing)
+    evidence, _ = find_direct(portal, Signal(employer, title, city, identifier), ref)
+    if not evidence or evidence.url != url:
+        return None
+    return portal.document(url).source
+
+
+def main():
+    db = Path('C:/Development/Runtime/JAP/Preview/social.sqlite3')
+    if not db.is_file() or db.resolve() != db:
+        raise RuntimeError('Preview database unavailable')
+    with server(ROOT / 'ui', db) as http:
+        worker = Thread(target=http.serve_forever, daemon=True)
+        worker.start()
+        print(http.server_port, flush=True)
+        try:
+            for line in sys.stdin:
+                try:
+                    body = original(db, line.strip())
+                    print(base64.b64encode(body.encode()).decode() if body else '-', flush=True)
+                except (OSError, ValueError, sqlite3.Error, KeyError, TypeError):
+                    print('-', flush=True)
+        finally:
+            http.shutdown()
+            worker.join()
+
+
+if __name__ == '__main__':
+    main()
