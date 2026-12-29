@@ -1,6 +1,8 @@
 # ADR-034: JAP product continuity and Cloud succession
 
-Status: Accepted
+Status: Superseded
+
+Historical rationale only. Replaced by [ADR-039](039_social_local.md).
 Original decision: 2026-09-16. Direction corrected to the operator's Cloud hardcut target.
 
 ## Context

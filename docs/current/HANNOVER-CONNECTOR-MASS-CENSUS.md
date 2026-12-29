@@ -1,7 +1,7 @@
 # Multi-Region Connector Factory Lab
 
-JAP Classic is the development, benchmark and experiment environment for the JAP Cloud
-Connector Factory, not a product to preserve. Tracking: #1166, #1167, #1168, #1169.
+Historical lab record. Reuse scoped SOCIAL evidence after validation only.
+Retired execution instructions confer no activation rights. Tracking: #1166, #1167, #1168, #1169.
 Quality > cost > time.
 
 ## One execution path

@@ -1,7 +1,7 @@
 # URL-Finder and Connector Factory — arc42 supplement
 
-Status: implementation candidate reviewed 2026-11-07; source publication and
-production admission pending. Supplements [architecture](architecture.md),
+Historical review, 2026-11-07. Portal metrics have different denominators
+from [SOCIAL vacancy acceptance](SOCIAL.md). Check source and live status separately. Supplements [architecture](architecture.md),
 not a new product UI. See [exact integration evidence](URLFINDER-SOURCE-INTEGRATION.md).
 
 ## 1. Goals and stakeholders

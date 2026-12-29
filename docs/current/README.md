@@ -1,13 +1,26 @@
 # Current JAP Classic system
 
-Read [product](product.md), [architecture](architecture.md), [pipeline](pipeline.md),
-[execution](ci-max-execution.md) and [operations](operations.md).
+Start with [re-entry](REENTRY.md), [SOCIAL target](SOCIAL.md) and
+[diagrams](system-diagrams.md). Check [permitted uses](authority.json) before
+acting. Folder names and publication dates do not confer permission.
+Implementation inventory: [architecture](architecture.md), [pipeline](pipeline.md),
+[operations](operations.md). Current effect restrictions continue to apply.
 
-These files describe maintained contracts. [REENTRY](REENTRY.md) distinguishes inspected
-repository state from unverified runtime state. Date-bound counts, old demo gates and past
-campaign sequences do not belong in this directory as current priorities.
+## How to use the register
 
-Classic's installed product remains usable during the Cloud parity/migration phase.
-The target is Cloud as the sole normal product path after acceptance, rather than parallel
-Classic and Cloud feature development. A documentation update does not retire an installation
-or prove Cloud parity.
+| Use | Permitted interpretation |
+|---|---|
+| scope | Release requirements and acceptance. Proposed numbers remain proposals. |
+| constraint | Binding limit within its domain. No implicit grant of side effects. |
+| workflow | Instructions for coordination and evidence. |
+| decision | Decision history. Check the status column before reuse. |
+| entry, explanation | Navigation and views derived from the contract. |
+| baseline | Check the implementation before relying on it. No execution order. |
+| plan | Sequencing suggestion within scope. |
+| historical, reference-only | Investigate provenance only. Revalidate before reuse. |
+
+The old POST-MIGRATION-RESTART.json is a dated inspection, never a path instruction.
+Unlisted documents, task exports and chats cannot expand scope. Source code
+and tests establish implementation at a revision. Runtime results need a
+timestamp and matching environment. Review the register diff independently
+of content changes. A digest detects drift, not owner approval.

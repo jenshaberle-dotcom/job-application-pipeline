@@ -11,7 +11,7 @@ Exact on WHAT.
 Adaptive on HOW.
 ```
 
-The Job Application Pipeline is a personal product whose behavior must match the operator's target model. DON and other engineering agents may choose, challenge and improve technical solutions, but they may not independently redefine the product.
+The Job Application Pipeline is a personal product whose behavior must match the operator's target model. NOVI, Codex and other engineering agents may choose, challenge and improve technical solutions, but they may not independently redefine the product.
 
 ## Operator-owned product semantics
 
@@ -29,11 +29,11 @@ The following are product decisions and require explicit operator approval befor
 - automatic actions and prohibited automation;
 - Product V1 scope and success metrics.
 
-DON may propose changes to these surfaces only as `product_change_proposal`. A proposal does not become active truth until the operator accepts it.
+NOVI and Codex may propose changes to these surfaces only as `product_change_proposal`. A proposal does not become active truth until the operator accepts it.
 
 ## Engineering freedom
 
-Within the approved product contract, DON may independently propose and implement:
+Within the approved product contract, NOVI and Codex may independently propose and implement:
 
 - database models, views and migrations;
 - services, agents and module boundaries;
@@ -49,12 +49,12 @@ Engineering freedom does not include changing product meaning to make implementa
 
 When artifacts disagree, use this order:
 
-1. operator-approved product contract and decision records under `docs/reference/product-contract/`;
-2. approved product acceptance scenarios;
-3. current product and architecture truth under `docs/current/`;
-4. active roadmap and backlog catalog;
-5. code, tests, migrations and runtime evidence for implementation truth;
-6. reference and archive material for context only.
+1. [Local SOCIAL contract](docs/current/SOCIAL.md) and its acceptance matrix for this release.
+2. Inherited approved product decisions only where compatible with that scope.
+3. [Artifact register](docs/current/authority.json) for permitted uses. Safety,
+   workspace and data restrictions always apply.
+4. Roadmap for sequencing only. Unlisted documents are background.
+5. Inspect implementation and runtime evidence separately from requirements.
 
 Code can prove what exists. It cannot silently redefine what the product should do.
 

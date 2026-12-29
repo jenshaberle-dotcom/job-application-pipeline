@@ -61,13 +61,14 @@ are used as active architecture anchors.
 | ADR-031 | Accepted | Current | Keep; Deep Ocean identity remains the preferred product identity. | `docs/reference/product/README.md` |
 | ADR-032 | Superseded | Superseded | React replaces the earlier Jinja2 UI; presentation/business separation survives. | `docs/current/architecture.md`, `docs/reference/documentation/design_rules.md` |
 | ADR-033 | Accepted | Current | Keep; Search Intelligence safety/security boundary remains active. | `docs/reference/security/safety_security_state_architecture.md` |
-| ADR-034 | Accepted | Current | Cloud parity/migration then one normal Cloud runtime; maintain Classic only through the transition. | `docs/current/architecture.md` |
+| ADR-034 | Superseded | Superseded | Cloud succession retired by ADR-039. | `docs/current/SOCIAL.md` |
 | ADR-035 | Accepted for implementation | Current | Keep; scale employer-origin execution through portable work items and shared worker runtimes rather than per-employer deployments. | `docs/current/architecture.md`, `src/ingestion/connector_work_item.py` |
 | ADR-036 | Accepted | Current | Keep; external/paid tools are optional residual capabilities behind replaceable adapters, never silent core dependencies. | `docs/planning/active/LINKEDIN-DEFENSIVE-MARKET-SENSOR.md`, `src/search_intelligence/public_web_search.py` |
 
 | ADR-037 | Accepted by operator direction | Current | Connector fleet lifecycle contract; configuration is not live fleet closure proof. | `config/connector_fleet_policy.json`, `docs/current/architecture.md` |
 
 | ADR-038 | Proposed | Current | Source integration and evidence boundaries; production/user acceptance pending. | `docs/current/urlfinder-factory-arc42.md` |
+| ADR-039 | Accepted | Current | Local SOCIAL delivery and independent verification. | `docs/current/SOCIAL.md` |
 
 ## Immediate follow-up queue
 

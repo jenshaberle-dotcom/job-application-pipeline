@@ -1,0 +1,161 @@
+{
+  "default": "reference-only",
+  "files": {
+    "AGENTS.md": {
+      "sha256": "f22c203fa997666a63cd121ac03763056eacc2bcc2f681b12313f32a5f5d762a",
+      "use": "workflow"
+    },
+    "POST-MIGRATION-RESTART.json": {
+      "sha256": "8508547c104a7e868d14b902e906132aaef8188f66e0593d821831ee8ef9431a",
+      "use": "historical"
+    },
+    "PROJECT-DRJ.json": {
+      "sha256": "ad80c0e353f0e2157b9c8a13f5e00a72cded3ea7c5267a091a1f47bf282179a1",
+      "use": "constraint"
+    },
+    "PROJECT-HYGIENE.json": {
+      "sha256": "ea0e4f17efb3b4a08a1f4307d686c62ced98a7eaf946fadde476e80e77e8f839",
+      "use": "constraint"
+    },
+    "PROJECT-LOCAL-WORKSPACE.json": {
+      "sha256": "6e4a010b7c9c6228e9d68cc97a1c66e7275f0ae68cee88714ad9c7cd30338307",
+      "use": "constraint"
+    },
+    "PROJECT-REENTRY.json": {
+      "sha256": "ec53871c2df5156df76fe94ad33d59b7f4693a7468fefd8eeda5ec1027debd01",
+      "use": "constraint"
+    },
+    "PROJECT_CHARACTER.md": {
+      "sha256": "e204be438480f204f610ce6f73d3e6e31407cab71c1d1dd3df7e8249888a582f",
+      "use": "constraint"
+    },
+    "README.md": {
+      "sha256": "6369aba1bea502513219d5dd213aa7614284835c92946e2e3b62f6e77e4148d9",
+      "use": "entry"
+    },
+    "docs/README.md": {
+      "sha256": "a2cfdc953568a505cde66537757fabe7dff4b2c7ea1e29eeffbef610f9ec78cf",
+      "use": "entry"
+    },
+    "docs/current/EMPLOYER-ORIGIN-LOCAL-OSS-EVIDENCE.md": {
+      "sha256": "69cc1ccfb4df6fdf1c78db2d777914d9ee1adeaed942301ebe4f3e54ede416e0",
+      "use": "baseline"
+    },
+    "docs/current/FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md": {
+      "sha256": "ba250d0f462769f71ca0c6f41b24c0798a9c4a36064c919efac2ad24c49eda8d",
+      "use": "constraint"
+    },
+    "docs/current/HANNOVER-CONNECTOR-MASS-CENSUS.md": {
+      "sha256": "651fbb9f6fae7efe6bbb9e21398f89f35ff60ed66cd836b83d609cfd2be64e39",
+      "use": "historical"
+    },
+    "docs/current/HANNOVER-TECH-REGISTRY-FACTORY-POC.md": {
+      "sha256": "71b68492e23ad8778e9ad10c39765c7bde1ab9ac170d2145c8e8e50db401db51",
+      "use": "historical"
+    },
+    "docs/current/README.md": {
+      "sha256": "feebc51b29ae721fd8af9ee6899c4d9797dfe2a1c66b6d8e9730e9ca36887e97",
+      "use": "entry"
+    },
+    "docs/current/REENTRY.md": {
+      "sha256": "36694771274857bbe306cbef4ed3d68d827290143e06386da28673ed0833a621",
+      "use": "workflow"
+    },
+    "docs/current/REPOSITORY-IDENTITY.json": {
+      "sha256": "39b24aad0da28afb1678f4f5b636567608424db565498719ed208a4f88b0b006",
+      "use": "constraint"
+    },
+    "docs/current/SOCIAL.md": {
+      "sha256": "38d6e994939ce86c16dc64f8d4f90154f103226ec9e974991ccc56057ea13a76",
+      "use": "scope"
+    },
+    "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
+      "sha256": "6a35e19d79672b4b8608792d8eb83001341198a2dc52d9acb7b8dfb4ae2d3d46",
+      "use": "historical"
+    },
+    "docs/current/VALIDATION-TEST-MANAGEMENT.md": {
+      "sha256": "66a86da2c2ec523958c4734dad4be13ecfd660be59aa85fc4863f1b5bfb34548",
+      "use": "baseline"
+    },
+    "docs/current/architecture.md": {
+      "sha256": "895ec1007d4fa005e909e1b3c78d78148cba3a30b22173dbf20c731fc51c6ada",
+      "use": "baseline"
+    },
+    "docs/current/browser-protected-origin-verification.md": {
+      "sha256": "7b6c479063177d1e6db705ac941d02789802125c2fd7f8c05b1a42b25c0594bb",
+      "use": "baseline"
+    },
+    "docs/current/ci-max-execution.md": {
+      "sha256": "62568ec722f8c1fc9047af54107ff42e3779c731d7e82ec659c42eb57cfc4780",
+      "use": "baseline"
+    },
+    "docs/current/connector_autonomy_policy.md": {
+      "sha256": "87ed9bcf6ebaf813ad214a78b42e288bebe089b95d0e2f74f29b84e94496ec2f",
+      "use": "constraint"
+    },
+    "docs/current/engineering_principles.md": {
+      "sha256": "9d3ff001d65e5e5c0a868b31e2d03f2ff1f1c65fc43f8d508cee06cbfdc40b4c",
+      "use": "constraint"
+    },
+    "docs/current/governance.md": {
+      "sha256": "0b1e66d9f1e9607f711d4062b4994caf1363e20c6f12673cf15dffa8dc5e4fba",
+      "use": "constraint"
+    },
+    "docs/current/operations.md": {
+      "sha256": "e85c44a95588853e0b99df4c6433298348e6dd6ba79a034947b3c1ad95aad541",
+      "use": "baseline"
+    },
+    "docs/current/pipeline.md": {
+      "sha256": "a7c02bede355187720800cf6d986c5849643e83da58144dd61520de52ce18fbf",
+      "use": "baseline"
+    },
+    "docs/current/product.md": {
+      "sha256": "d838c326643943de64620138572e08e0eb82c75cf5f9d377eb6824cb1ce971c7",
+      "use": "baseline"
+    },
+    "docs/current/system-diagrams.md": {
+      "sha256": "f93176a5aa380b4f52de37dec678e91d17554cda4271983eb716de15d5baf139",
+      "use": "explanation"
+    },
+    "docs/current/urlfinder-factory-arc42.md": {
+      "sha256": "7884d5f9ee81749c043220f0fb47f4afd171ae20303329d21a789273239dd4ed",
+      "use": "historical"
+    },
+    "docs/decisions/adr/034_define_shared_jap_product_and_runtime_coexistence.md": {
+      "sha256": "705a0c25d6a9eb71a5f7599b160cef4efb8d416035a11f57d6ae8cf7ba06c592",
+      "use": "historical"
+    },
+    "docs/decisions/adr/039_social_local.md": {
+      "sha256": "3e5032e7c858fd5251e059cbe756132458be614bc88dd113647baa7af17f06e4",
+      "use": "decision"
+    },
+    "docs/decisions/adr_status_table.md": {
+      "sha256": "3b89e2b8150dc290855c732373cead870249fec0ffc5c1d23a07c0a25ea5d5ad",
+      "use": "decision"
+    },
+    "docs/guides/development-workflow.md": {
+      "sha256": "a44749c9123ef8bde46ed80912af1e59539c10dbc61e81ff70676d3565d58ab6",
+      "use": "workflow"
+    },
+    "docs/guides/jap_control_center_windows_app.md": {
+      "sha256": "4d9db555cef9fd5add0014a96a07997762273e76d7ce56fb4df6da09581b3b70",
+      "use": "reference-only"
+    },
+    "docs/planning/active/roadmap.md": {
+      "sha256": "51a9817b2418b1894cd3c2f892fc56d751f29b2123a2950d1452545701809d1a",
+      "use": "plan"
+    },
+    "docs/reference/product-contract/PRD.md": {
+      "sha256": "5b1848fbe606adf5c0f8be6dc40fcfa1dfa68f1f06627f112eb8b62ac15efb77",
+      "use": "reference-only"
+    },
+    "docs/reference/product-contract/README.md": {
+      "sha256": "6fb756d75393dc4bcb9ce2f8b1df754c436aa093325676c8916999f51a04ffb7",
+      "use": "reference-only"
+    },
+    "docs/reference/security/search_intelligence_security_baseline.md": {
+      "sha256": "126baed1d16815607f37156a3749aed7818af5394011b7dbf722a7f0d384c3e1",
+      "use": "constraint"
+    }
+  }
+}

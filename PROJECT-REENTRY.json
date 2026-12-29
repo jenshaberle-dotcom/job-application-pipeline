@@ -32,8 +32,10 @@
     }
   },
   "extensions": {
+    "artifact_register": "docs/current/authority.json",
+    "delivery_scope": "docs/current/SOCIAL.md",
     "repository_identity": "docs/current/REPOSITORY-IDENTITY.json",
     "project_character": "PROJECT_CHARACTER.md",
-    "employer_origin_product_authority": "docs/current/REENTRY.md"
+    "employer_origin_product_authority": "docs/current/SOCIAL.md"
   }
 }

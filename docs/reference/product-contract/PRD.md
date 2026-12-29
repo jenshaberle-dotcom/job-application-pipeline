@@ -1,5 +1,9 @@
 # Job Application Pipeline Product Requirements
 
+For the current local release, [SOCIAL](../../current/SOCIAL.md) supersedes
+the user, scope and release targets below. Keep compatible approved rules only.
+Do not populate the active profile from historical examples.
+
 Status: **draft product rebaseline — partially operator-approved**
 Product owner and primary user: **Jens**
 Project character: **A — Intent Locked**

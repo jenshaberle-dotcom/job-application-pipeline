@@ -40,10 +40,8 @@
   },
   "local_workspace": {
     "workspace_contract": "PROJECT-LOCAL-WORKSPACE.json",
-    "windows_canonical": "%USERPROFILE%\\repos\\job-application-pipeline",
-    "windows_temporary_root": "%USERPROFILE%\\worktrees\\job-application-pipeline",
-    "wsl_canonical": "$HOME/projects/job-application-pipeline",
-    "wsl_temporary_root": "$HOME/worktrees/job-application-pipeline",
+    "wsl_canonical": "$HOME/development/repositories/job-application-pipeline",
+    "wsl_temporary_root": "$HOME/development/worktrees/job-application-pipeline",
     "duplicate_persistent_canonical_is_check": true
   },
   "reentry_gate": {

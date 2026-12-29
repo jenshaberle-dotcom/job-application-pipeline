@@ -1,11 +1,11 @@
 # Search Intelligence Security Baseline
 
 Status: active security baseline
-Scope: local-first project with cloud-readiness constraints
+Scope: local SOCIAL delivery
 
 ## Purpose
 
-Security is a first-class maturity area. The project must not rely on local-only assumptions that would break during cloud migration or productionization.
+Security is a first-class maturity area. Enforce these controls on the local device and treat all external sources as untrusted. No cloud migration is required.
 
 ## External request boundaries
 

@@ -5,6 +5,9 @@ Approved by: Jens
 Approved at: 2026-08-04 20:10 Europe/Berlin  
 Policy version: `connector-autonomy-a1-2026-08-04`
 
+[Freeze-II](FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md) takes precedence.
+Generic activation remains withheld. The conditions below cannot lift that restriction.
+
 ## Decision
 
 The pipeline may gradually receive autonomy. The first level is deliberately narrow:

@@ -1,77 +1,50 @@
-# Development Workflow
+# Development workflow
 
-Status: current guide
+Follow [re-entry](../current/REENTRY.md) and [scope](../current/SOCIAL.md).
+Use the WSL main checkout and one registered worktree from PROJECT-LOCAL-WORKSPACE.json.
+Keep Windows tools, private orders and runtime data in DevHome. No Windows clone.
+Inspect existing checkouts before provisioning. Never silently relocate a prior checkout.
+Use current origin/main for new work. Resume an existing worktree after checking
+identity, branch, status, open changes and any applicable lease. Keep main clean.
 
-## Commit block
+## One product cycle
+
+1. NOVI checks for a live writer and assigns the full outcome to one native Codex
+   context. Keep the task ID, worktree and private evidence path together.
+2. Codex reproduces a gap, integrates a working change, runs focused tests,
+   commits locally where authorized and records remaining acceptance IDs.
+3. NOVI checks the diff and adds unseen negative cases. Rerun existing tests
+   unchanged. Route failures to the same context. Continue through other gaps
+   without asking for checkpoint approval.
+4. Only when separately authorized, schedule a bounded follow-up while work
+   remains. Distinguish a scheduled check from an observed run. During sleep
+   or quota exhaustion preserve state. Do not wake the machine. On return inspect
+   the actual checkout and task before resuming. Never start a second writer.
+5. On completion deliver a runnable build, evidence and known gaps. Stop any
+   order-specific follow-up. If fully blocked, state the smallest missing decision.
+   No automatic pushes, PRs, merges, branch deletion or external releases.
+
+## Evidence and document maintenance
+
+Run from the checkout root with Python 3. Use UTF-8. Review the diff before
+changing [the register](../current/authority.json). For each changed input
+confirm permitted use and dependencies. For a new maintained document add its
+path and role. Record SHA-256 over UTF-8 bytes with CRLF normalized to LF.
+Use `python3 scripts/check_classic_documentation_truth.py` to see changed paths
+and proposed digests. Never bulk-approve changes. Validate negative cases too.
 
 ```bash
-cd ~/projects/job-application-pipeline
-source .venv/bin/activate
-
-INTENDED_BRANCH="feature/<descriptive-name>"
-CURRENT_BRANCH="$(git branch --show-current)"
-
-if [ "$CURRENT_BRANCH" = "main" ]; then
-  echo "oh noes, it's main — switching to $INTENDED_BRANCH"
-  git switch "$INTENDED_BRANCH" 2>/dev/null || git switch -c "$INTENDED_BRANCH"
-elif [ "$CURRENT_BRANCH" != "$INTENDED_BRANCH" ]; then
-  git switch "$INTENDED_BRANCH"
-fi
-
-python -m pytest -q
+git status --short --branch
+git worktree list
+python3 scripts/check_documentation_references.py --json
+python3 scripts/check_documentation_architecture.py --json
+python3 scripts/check_adr_rebaseline.py --json
+python3 scripts/check_classic_documentation_truth.py
+python3 -m unittest discover -s tests -p test_social_authority.py
 git diff --check
-
-git add <explicit-files>
-git diff --cached --check
-git diff --cached --stat
-git commit -m "<message>"
 ```
 
-## PR block
-
-```bash
-git push -u origin feature/<descriptive-name>
-
-gh pr create \
-  --title "<title>" \
-  --body "<body>"
-```
-
-## Merge + cleanup block
-
-```bash
-cd ~/projects/job-application-pipeline
-source .venv/bin/activate
-
-git switch feature/<descriptive-name>
-
-PR_NUMBER="$(gh pr view --json number --jq '.number')"
-echo "Merging PR #$PR_NUMBER"
-
-gh pr merge "$PR_NUMBER" --squash --delete-branch
-
-git switch main
-git pull --ff-only
-git fetch --prune
-
-git branch --delete feature/<descriptive-name> 2>/dev/null || true
-
-python -m pytest -q
-git status --short
-git log --oneline -5
-```
-
-## Stability rule
-
-Do not use manual `<PR_NUMBER>` placeholders in merge blocks. Do not introduce
-surprise workflow variants across chats or repository docs. Use direct repository/PR/check inspection for continuation; historical chat or export summaries are hints only. Avoid `set -euo pipefail` in user-pasted
-operational blocks when a recoverable CLI error could close the terminal.
-
-## Reconciling maintenance sources
-
-Use the [exact integration review](../current/URLFINDER-SOURCE-INTEGRATION.md).
-Compare main, branch and local package manifests before creating a reviewed
-file-level result. Verify unchanged remote tips, preserve real Git ancestry,
-obey branch protection and verify remote contents after publication. A clean
-checkout does not prove maintenance code is in Git. Never publish raw responses
-or credentials as a source backup.
+Record commands and failures. Also run relevant product tests and actual Windows
+acceptance. Legacy CI may remain unavailable. Local success cannot substitute for
+required PR checks. Compare retained sources with [the review](../current/URLFINDER-SOURCE-INTEGRATION.md)
+before reusing them. Never publish raw responses or credentials.

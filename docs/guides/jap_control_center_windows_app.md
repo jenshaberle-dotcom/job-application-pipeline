@@ -1,6 +1,9 @@
 # JAP Control Center — installed Windows app
 
-Status: current product-local Windows architecture
+Inherited Windows architecture. No installation authorized by this guide.
+The old PowerShell installer still defaults to the previous WSL checkout.
+For an authorized build, pass `-WslProjectRoot` explicitly using the absolute
+Linux path from the registered workspace. Do not create a second clone.
 
 The installed JAP Control Center is a native Windows WebView2 shell around the local JAP Product runtime. Windows owns the installed desktop product, immutable product staging, update consent and transactional cutover. WSL remains the execution environment for Python and PostgreSQL access, but it is **not** a routine update authority.
 
@@ -40,7 +43,7 @@ Routine updates never build frontend assets, clone/fetch source, create a worktr
 Run from the canonical WSL checkout after the target product release exists:
 
 ```bash
-cd ~/projects/job-application-pipeline
+cd ~/development/repositories/job-application-pipeline
 bash scripts/install_jap_windows_control_center.sh
 ```
 

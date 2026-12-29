@@ -1,6 +1,6 @@
 # Pipeline State Machine
 
-Status: active architecture contract
+Status: inherited connector lifecycle. [SOCIAL](SOCIAL.md) U1–U4 govern vacancy verification independently of activation.
 Scope: employer-origin candidate lifecycle and Search Intelligence transitions
 
 ## Purpose

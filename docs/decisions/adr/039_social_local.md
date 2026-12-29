@@ -1,0 +1,15 @@
+# ADR-039 · Local SOCIAL delivery
+
+Status: Accepted
+
+Owner decision, 2026-12-29. Supersedes [ADR-034](034_define_shared_jap_product_and_runtime_coexistence.md).
+A cloud migration and general connector factory are outside the current product.
+The largest gap is a reliable original vacancy URL reaching the existing UI.
+
+Deliver [SOCIAL local](../../current/SOCIAL.md). Retain reusable discovery,
+evidence and presentation code. Separate NOVI and Codex development coordination
+from the shipped product. Simplify storage after migration evidence. Costs include
+local persistence, backup and availability. Online research remains necessary.
+
+Existing CI declarations and runtime code remain evidence of migration work.
+This decision grants no infrastructure removal, activation or data deletion permission.

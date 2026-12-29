@@ -1,10 +1,13 @@
 # JAP Classic — Job Application Pipeline
 
-Status: Connector Factory development, benchmark and experiment lab for JAP Cloud.
-The current operator priority is a usable Christina SOCIAL profile in the existing
-Classic GUI, alongside reusable Factory development. The lab execution contract and
-RCC gate remain documented in [Multi-Region Connector Factory Lab](docs/current/HANNOVER-CONNECTOR-MASS-CENSUS.md).
-See [source integration status](docs/current/URLFINDER-SOURCE-INTEGRATION.md); source publication is not daily-delivery acceptance.
+**Target · SOCIAL local** — one private profile, one local Windows application.
+Discover through market sensors and the regional employer census. Open verified
+vacancy detail pages from the existing Classic UI.
+
+Start with [agent instructions](AGENTS.md), [scope and acceptance](docs/current/SOCIAL.md)
+and [evidence rules](docs/current/REENTRY.md). The following inventory describes
+the inherited implementation. The redesign has not passed live acceptance.
+
 Project character: **A — Intent Locked**. Theme: **Deep Ocean / Search Intelligence**.
 
 ## Why this project exists
@@ -24,7 +27,7 @@ application preparation and tracking. Jens owns product intent.
 | Windows app | .NET 8/WebView2 shell; Python/private environment through WSL. |
 | Updates | Immutable desktop/runtime assets; staged verification, consent, transactional cutover. |
 | CI and packaging | RCC General Pool; JAP declares demand and verifies exact assignment. |
-| Cloud direction | Cloud parity and verified migration, then one normal Cloud product path. |
+| Migration gap | Remove hosted product dependencies and RCC coupling from the local delivery path. |
 
 Desktop product version: **1.2.6** in this repository (not proof of the installed operator build). Published packages are listed in
 [GitHub Releases](https://github.com/jenshaberle-dotcom/job-application-pipeline/releases).
@@ -32,7 +35,7 @@ Desktop product version: **1.2.6** in this repository (not proof of the installe
 The root `VERSION` and frontend package version identify other components; they are not
 interchangeable release authorities. A version file never proves an installed runtime.
 
-CI targets are RCC-dispatched workflows. A pull request does not itself prove a running
+Existing repository CI targets are RCC-dispatched workflows. A pull request does not itself prove a running
 validation job; admission and execution evidence come from RCC. Automatic PR validation
 uses `pr-validation.yml` with the exact `source_sha` and RCC-assigned facade/assignment.
 It requires JAP registration in RCC's CI consumer catalog. Windows release and Product

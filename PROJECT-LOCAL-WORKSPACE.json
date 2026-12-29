@@ -5,13 +5,13 @@
   "canonical_branch": "main",
   "canonical_checkout": {
     "authority": "WSL_ONLY",
-    "path": "$HOME/projects/job-application-pipeline",
+    "path": "$HOME/development/repositories/job-application-pipeline",
     "cardinality": "EXACTLY_ONE_PERSISTENT_ACTIVE",
     "must_track_canonical_branch": true,
     "duplicate_persistent_checkout": "CHECK"
   },
   "project_workspaces": {
-    "root": "$HOME/worktrees/job-application-pipeline",
+    "root": "$HOME/development/worktrees/job-application-pipeline",
     "non_main_or_mutating_work_requires_declared_worktree": true,
     "lease_required_for_integrated_creators": true,
     "arbitrary_persistent_clone_outside_declared_roots": false

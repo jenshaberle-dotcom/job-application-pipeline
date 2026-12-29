@@ -1,13 +1,13 @@
 # JAP Classic product
 
-Status: current product summary. Project character: **A — Intent Locked**.
+Inherited capabilities. [SOCIAL local](SOCIAL.md) governs delivery scope. Project character: **A — Intent Locked**.
 
 JAP supports evidence-based job discovery, assessment, review and application preparation.
 Jens owns desired behavior. The [product contract](../reference/product-contract/README.md),
 accepted decisions and approved private Candidate Facts govern intent; open PRD decisions
 remain open only where a later accepted contract has not resolved them.
 
-## Operator journey
+## Inherited journey beyond the first release
 
 1. Discover employers and search spaces through bounded market sensors.
 2. Verify direct Employer-Origin/ATS evidence and controlled connector readiness.
@@ -33,9 +33,4 @@ Source activation, recurring execution, provider spend and ranking mutation reta
 effect boundaries. In particular, [Freeze-II activation restrictions](FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md)
 constrain the standing [A1 connector policy](connector_autonomy_policy.md).
 
-## Cloud direction
-
-Classic supplies reusable product contracts, code and real migration evidence. Cloud parity
-and migration acceptance precede the switch to the sole normal Cloud runtime. During that
-transition, maintaining the installed Classic product does not justify a second independent
-feature roadmap. See [ADR-034](../decisions/adr/034_define_shared_jap_product_and_runtime_coexistence.md).
+See [local acceptance](SOCIAL.md) for the subset in delivery.

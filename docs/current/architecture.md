@@ -1,6 +1,7 @@
 # Current system architecture
 
-Status: implemented Classic boundaries and approved Cloud transition direction.
+**Target** — [SOCIAL local](SOCIAL.md). [Diagrams](system-diagrams.md) distinguish
+product and development. Below is the implementation inherited from Classic.
 
 ## Components
 
@@ -43,18 +44,12 @@ Product runtime execution is local; CI and release packaging use RCC-assigned Ge
 members. No JAP-owned pool, physical member selection or hosted fallback is supported.
 See [execution contract](ci-max-execution.md) and [Windows guide](../guides/jap_control_center_windows_app.md).
 
-## Cloud succession
+## Local transition
 
-One accepted product contract must survive migration. The approved target is Cloud parity,
-verified transfer/reuse of real data, then Cloud as the sole normal product path. Classic's
-local implementation is maintained for continuity and migration, not a parallel feature track.
-No live mirroring or duplicated ranking/gate authority is introduced by this documentation.
-
-Cloud runtime topology belongs to the Cloud repository. Do not copy old Azure PostgreSQL,
-React or fallback assumptions into Classic as Cloud implementation facts. Cloud parity,
-deployment and migration require current Cloud evidence and operator acceptance.
-
-See [ADR-034](../decisions/adr/034_define_shared_jap_product_and_runtime_coexistence.md).
+Preserve the React and Windows interaction model. Replace mandatory external
+persistence with one local store. Compare read models, provenance, saved status
+and deduplication before cutover. Remove old runtime paths only after an isolated
+migration, rollback and absence check. See [ADR-039](../decisions/adr/039_social_local.md).
 
 ## URL-Finder source reconciliation
 

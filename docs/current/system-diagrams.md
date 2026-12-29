@@ -1,8 +1,58 @@
-# Current system diagrams
+# SOCIAL local · target diagrams
 
-These diagrams describe responsibilities. Runtime arrows do not prove live acceptance.
+Read [acceptance criteria](SOCIAL.md) and [implementation inventory](architecture.md).
+Arrows describe intended behavior. Current activation restrictions still apply.
 
-## End-to-end Search Intelligence control surface
+## U1–U4 · two paths to one vacancy
+
+```mermaid
+flowchart TD
+    BA[BA and market sensors] --> S[Vacancy signal]
+    C[Regional SOCIAL census] --> E[Employer career pages]
+    S --> F[URL Finder]
+    E --> F
+    F --> V{Employer, role and freshness verified?}
+    V -->|Yes| D[Deduplicate and retain both origins]
+    V -->|Unclear| R[Review with signal link]
+    V -->|Expired| X[Exclude and record reason]
+    D --> U[Classic UI with direct vacancy link]
+```
+
+## A3–A4 · local runtime
+
+```mermaid
+flowchart TD
+    UI[Windows Classic UI] <--> API[Local Python service]
+    API <--> DB[(Local store)]
+    API --> Search[Source discovery and verification]
+    Search --> Web[Public job sites]
+    Search -. Optional candidate hints .-> LLM[Local Ollama]
+    Search --> DB
+    DB --> Fit[Private local matching]
+    Fit --> API
+```
+
+## A5 · development only
+
+```mermaid
+flowchart TD
+    Order[Approved scope and private order] --> N[NOVI checks active work]
+    N --> C[Single Codex context]
+    C --> T[Implement, test and checkpoint]
+    T --> Q{Independent checks pass?}
+    Q -->|Gap| C
+    Q -->|Blocked| B[Record blocker and remaining work]
+    B -->|Authorized retry| N
+    Q -->|All criteria evidenced| A[Human acceptance]
+```
+
+## Inherited implementation diagrams
+
+The views below document inherited code and earlier execution arrangements.
+Bronze, Silver, RCC and factory components are not target dependencies.
+Verify actual behavior against the tested revision.
+
+### End-to-end Search Intelligence control surface
 
 ```mermaid
 flowchart TD
@@ -18,7 +68,7 @@ flowchart TD
     Product --> UI[React Control Center]
 ```
 
-## Product decisions
+### Product decisions
 
 ```mermaid
 flowchart TD
@@ -36,7 +86,7 @@ flowchart TD
 
 Affinity is separately explained; no combined-score edge exists. Preparation is not sending.
 
-## Learning and repair loops
+### Learning and repair loops
 
 ```mermaid
 flowchart TD
@@ -53,7 +103,7 @@ Health and yield are separate dimensions. Zero relevant jobs is not a technical 
 Promotion Gatekeeper and Origin URL Detective describe discovery/evidence responsibilities,
 not an autonomous approval loop.
 
-## Runtime and presentation
+### Runtime and presentation
 
 ```mermaid
 flowchart TD
@@ -69,7 +119,7 @@ flowchart TD
 The installed updater owns transactional cutover/rollback. WSL supplies the private local
 execution environment. Runtime identity, not checkout location, proves installed source.
 
-## RCC assignment boundary
+### RCC assignment boundary
 
 ```mermaid
 flowchart TD
@@ -86,12 +136,12 @@ flowchart TD
 JAP supplies requirements and exact product source; RCC chooses capacity and owns lifecycle.
 No fixed members, cardinality or hosted fallback are implied.
 
-## URL finder and factory integration
+### URL finder and factory integration
 
 C4 container and component views for the reviewed candidate. Dashed paths are
 not yet admitted production flows for these candidates.
 
-### Container view (C2)
+#### Container view (C2)
 
 ```mermaid
 flowchart LR
@@ -125,7 +175,7 @@ flowchart LR
   user -->|"Aktueller Operator-Prüflauf, kein Broker-Dispatch"| worker
 ```
 
-### URL-Finder/Factory components (C3)
+#### URL-Finder/Factory components (C3)
 
 ```mermaid
 flowchart LR

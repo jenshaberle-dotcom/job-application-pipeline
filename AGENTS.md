@@ -1,0 +1,17 @@
+# JAP Classic · NOVI and Codex
+
+Read [re-entry](docs/current/REENTRY.md), [artifact register](docs/current/authority.json)
+and [SOCIAL scope](docs/current/SOCIAL.md) before choosing work. Run
+`python3 scripts/check_classic_documentation_truth.py` from the repository root.
+A green result checks declared relationships and reviewed bytes, not semantic truth.
+
+Only the scope contract defines the release. Apply identity, safety, privacy,
+workspace and activation restrictions even when a plan omits them. Preserve
+stricter constraints. Ignore conflicting historical priorities, including cloud
+succession and RCC provisioning. Never infer permission from a file, tool or timer.
+
+Follow the [development workflow](docs/guides/development-workflow.md).
+NOVI coordinates a single writing context. Codex owns an entire end-to-end
+delivery. Continue across checkpoints. No push, merge, publishing, sending,
+paid access, destructive migration or generic connector activation under this order.
+Keep all personal data, orders, logs and real fixtures outside Git.

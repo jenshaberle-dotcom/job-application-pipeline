@@ -1,6 +1,6 @@
 # Product Authority
 
-Status: active authority surface
+Inherited product semantics within [SOCIAL scope](../../current/SOCIAL.md). Deferred features do not expand the release.
 Project character: **A — Intent Locked**
 
 ## Purpose
@@ -20,7 +20,7 @@ It is deliberately separate from architecture, implementation planning and histo
 
 Jens owns product behavior and prioritization.
 
-DON and other agents may:
+NOVI, Codex and other agents may:
 
 - discover contradictions;
 - propose better product options;

@@ -1,6 +1,6 @@
 # JAP execution — RCC General Pool
 
-Status: current consumer contract.
+Existing CI declaration only. Do not provision runners for local SOCIAL development.
 
 RCC owns the only physical General Linux/Windows pool. JAP declares workload and capability
 demand, exact source and permitted effects. JAP owns no runner count, registration, fixed

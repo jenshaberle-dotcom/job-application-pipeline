@@ -1,5 +1,6 @@
 # Current governance
 
+[SOCIAL local](SOCIAL.md) sets current scope. Legacy runner rules apply only to existing CI.
 Jens owns product intent. Engineering can simplify implementation inside approved requirements.
 A dated plan, former MCP outage or closed demo campaign cannot become permanent steering.
 

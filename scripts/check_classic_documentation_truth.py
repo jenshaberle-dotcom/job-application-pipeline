@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -53,11 +54,68 @@ def check_truth(root: Path) -> list[str]:
     return issues
 
 
+def check_authority(root: Path) -> list[str]:
+    """Fail closed on unknown maintained inputs and unreviewed content."""
+    register = 'docs/current/authority.json'
+    try:
+        index = json.loads((root / register).read_text(encoding='utf-8'))
+    except (OSError, ValueError) as error:
+        return [f'{register}: {error}']
+    if not isinstance(index, dict) or index.get('default') != 'reference-only':
+        return ['unlisted artifacts must be reference-only']
+    files = index.get('files')
+    if not isinstance(files, dict):
+        return ['invalid authority register']
+    required = {
+        'AGENTS.md': 'workflow',
+        'PROJECT_CHARACTER.md': 'constraint',
+        'PROJECT-REENTRY.json': 'constraint',
+        'PROJECT-LOCAL-WORKSPACE.json': 'constraint',
+        'PROJECT-HYGIENE.json': 'constraint',
+        'PROJECT-DRJ.json': 'constraint',
+        'docs/current/SOCIAL.md': 'scope',
+        'docs/current/REENTRY.md': 'workflow',
+        'docs/current/FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md': 'constraint',
+        'docs/current/system-diagrams.md': 'explanation',
+        'docs/decisions/adr/039_social_local.md': 'decision',
+        'docs/decisions/adr_status_table.md': 'decision',
+        'docs/planning/active/roadmap.md': 'plan',
+        'docs/guides/development-workflow.md': 'workflow',
+        'README.md': 'entry',
+        'docs/README.md': 'entry',
+    }
+    issues = []
+    for path, role in required.items():
+        if not isinstance(files.get(path), dict) or files[path].get('use') != role:
+            issues.append(f'expected {role}: {path}')
+    for path in (root / 'docs/current').rglob('*'):
+        key = path.relative_to(root).as_posix()
+        if path.is_file() and key != register and key not in files:
+            issues.append(f'unclassified: {key}')
+    for key, row in files.items():
+        path = root / key
+        if not path.resolve().is_relative_to(root.resolve()) or not path.is_file() or path.is_symlink():
+            issues.append(f'missing or unsafe: {key}')
+            continue
+        role = row.get('use') if isinstance(row, dict) else None
+        if key not in required and role not in ('entry', 'constraint', 'baseline', 'historical', 'reference-only'):
+            issues.append(f'invalid use: {key}')
+            continue
+        if not role:
+            continue
+        digest = hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+        if digest != row.get('sha256'):
+            issues.append(f'review required: {key} {digest}')
+    return issues
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('.'))
     args = parser.parse_args()
-    issues = check_truth(args.root.resolve())
+    issues = check_authority(args.root.resolve())
+    if not issues:
+        issues = check_truth(args.root.resolve())
     print(json.dumps({'status': 'fail' if issues else 'pass', 'issues': issues}, indent=2))
     return 1 if issues else 0
 

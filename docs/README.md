@@ -1,14 +1,15 @@
 # JAP Classic documentation
 
-Start with the current system, then the task-specific guide. This documentation describes
-Classic's implemented local product and the transition to Cloud; open PRs are proposals.
+For SOCIAL local, read [AGENTS](../AGENTS.md), [re-entry](current/REENTRY.md)
+and [the scope contract](current/SOCIAL.md). The [artifact register](current/authority.json)
+assigns permitted uses. Its default for unlisted material is reference only.
 
 ## Read first
 
 | Need | Entry point |
 |---|---|
 | Product scope and private-data boundaries | [Product](current/product.md) |
-| Components and Cloud transition | [Architecture](current/architecture.md) |
+| Existing components and local target | [Architecture](current/architecture.md) |
 | Acquisition and decision flow | [Pipeline](current/pipeline.md) |
 | Engineering values | [Principles](current/engineering_principles.md) |
 | Architecture diagrams | [Diagrams](current/system-diagrams.md) |
@@ -17,7 +18,7 @@ Classic's implemented local product and the transition to Cloud; open PRs are pr
 | Change code and validate | [Workflow](guides/development-workflow.md), [testing](guides/testing.md) |
 | Runner and release execution | [RCC contract](current/ci-max-execution.md), [release management](../.github/RELEASE_MANAGEMENT.md) |
 | Continue engineering | [Re-entry](current/REENTRY.md), [roadmap](planning/active/roadmap.md) |
-| Exact product intent | [Product contracts](reference/product-contract/README.md) |
+| Inherited contracts within SOCIAL scope | [Product contracts](reference/product-contract/README.md) |
 
 ## Structure and authority
 

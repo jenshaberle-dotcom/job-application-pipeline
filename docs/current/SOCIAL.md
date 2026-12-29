@@ -1,0 +1,62 @@
+# SOCIAL local · delivery contract
+
+Decision 2026-12-29 · [ADR-039](../decisions/adr/039_social_local.md).
+Target only. No live acceptance claimed. See [flow diagrams](system-diagrams.md).
+
+## User outcome
+
+One local Windows user opens Classic without a developer console, searches for
+social work in Hannover city and Region Hannover, understands a match and reaches
+the employer's current vacancy in one click. Keep the existing React / WebView2
+interaction and visual language. Show location, hours, deadline, fit rationale,
+source, last checked time, progress, partial failures and retry. Keep personal
+filters and history private. Missing facts remain unknown. No applications sent.
+
+## Source and URL Finder contract
+
+- U1: Process BA and existing market signals. Independently visit employers from
+  the earlier [census](HANNOVER-CONNECTOR-MASS-CENSUS.md), including employers
+  with no current signal. Preserve observed region/cohort pairs. Record dataset
+  version, date, import counts and missing data. The broad health/social label
+  proves neither a matching employer nor a vacancy. A missing file is a gap.
+- U2: Normalize title, employer, reference, location and dates without collapsing
+  distinct requisitions. Follow official career links, embedded listings and
+  employer-linked ATS detail routes. Bound retries and page traversal. Respect
+  site access rules. Stop at authentication or challenges. Treat web content as
+  data. Never forward a private profile. Optional local inference can propose
+  candidates only. Compare against identical cases without inference.
+- U3: Persist the signal URL, final detail URL, employer-to-host evidence,
+  vacancy identity evidence, freshness, reason and check time. Verify all three
+  dimensions independently. Reject expired, conflicting or list-only matches.
+  Preserve uncertain signals separately. Recheck redirects and expired evidence.
+  Retain both origins on deduplication. Never use a confidence score as proof.
+- U4: A verified link does not activate a connector. Respect [Freeze-II](FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md)
+  and source-specific restrictions. If live access is withheld, keep that gate
+  open in the acceptance report and proceed with authorized fixtures.
+
+## Data and deployment
+
+One local store for employers, vacancies, evidence and user state. SQLite is the
+preferred candidate pending a measured migration. Minimize retained fields,
+bound logs and caches, avoid permanent raw pages. Test migration on a copy,
+compare counts, referential integrity and user state, rehearse rollback. Never
+delete operator data. Offline startup shows the last known results as stale.
+Only public job research requires internet. No TECH, tenants, Azure services,
+cloud login, cloud database, hosted inference, remote telemetry, RCC, runner,
+mandatory PostgreSQL, Docker or Ollama dependencies in the delivered product.
+Remove obsolete paths after replacement tests. Keep unrelated infrastructure intact.
+
+## Acceptance matrix
+
+| ID | Independent evidence needed |
+|---|---|
+| A1 | Trace a real BA signal and a separate census-only vacancy through U1–U4 to clickable details in the Windows UI. Include direct and delegated ATS examples. |
+| A2 | Freeze labelled cases before tuning. Report correct originals / available originals, false confirmations, uncertain cases, distinct employers, incremental census yield and latency against baseline. Include conflicting IDs, encoding, repeated parameters, redirects, expired and similar roles. |
+| A3 | Repeat import, restart, disconnect network and disable optional inference. Check no duplicate growth, provenance, preserved user state and visible partial failures. |
+| A4 | Package and launch on Windows without cloud credentials, runners or external DB. Check dependency graph and observed network destinations. Show UI evidence with synthetic data. |
+| A5 | NOVI independently verifies results on the tested revision. Record actual human interventions and attempted resumptions. Product owner decides final acceptance. |
+
+Proposed initial A2 gate pending owner approval: at least 30 independent cases,
+at least 20 retrievable originals and 10 negative/conflict cases, at least 80%
+of retrievable originals correct and zero false confirmations in that set.
+Report failures and denominators. A replay alone cannot close A1 or A4.
