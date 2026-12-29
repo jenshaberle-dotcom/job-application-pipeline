@@ -12,6 +12,7 @@ import "./operator-demo-hardening.css";
 
 type Job = {
   employer_url?: string;
+  board_url?: string;
   comparison_url?: string;
   origin?: string; last_checked?: string; review_reason?: string;
   silver_job_id: number;
@@ -988,6 +989,9 @@ function Jobs({
             <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
               <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>
           </>}
+          {selected.product_readiness_status === "review" && selected.board_url &&
+            /^https:\/\/karriere\.bethel\.de\/bin\/job\/Hannover-(?:[a-zA-Z0-9_-]|%(?:28|29|C3|[89AB][0-9A-F]))+-30\d{3}\/[1-9]\d+\/$/.test(selected.board_url) &&
+            <a className="ow-primary-link" href={selected.board_url} target="_blank" rel="noreferrer">Stellenmarkt vergleichen</a>}
           {selected.product_readiness_status === "review" && selected.comparison_url &&
             /^https:\/\/sewo-online\.de\/(?:[a-z0-9-]+\/){1,6}$/.test(selected.comparison_url) &&
             <a className="ow-primary-link" href={selected.comparison_url} target="_blank" rel="noreferrer">Arbeitgeberkandidat vergleichen</a>}

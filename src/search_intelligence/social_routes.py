@@ -93,3 +93,48 @@ def save(conn, evidence):
             ref TEXT PRIMARY KEY, root TEXT, listing TEXT, url TEXT, start TEXT, hours TEXT,
             overlap INTEGER, checked TEXT)''')
         conn.execute('INSERT OR REPLACE INTO comparison_routes VALUES (?,?,?,?,?,?,?,?)', evidence)
+
+
+BETHEL = 'Stiftung Bethel'
+BOARD = 'https://karriere.bethel.de/bin/go/BiN_Stellensuchergebnis/9743801/'
+JOB = re.compile(r'https://karriere\.bethel\.de/bin/job/Hannover-(?:[a-zA-Z0-9_-]|%(?:28|29|C3|[89AB][0-9A-F]))+-30\d{3}/[1-9]\d+/')
+
+
+def bethel(signal, ref):
+    """Reviewed regional listing. Employer ID is independent of the BA reference."""
+    if signal.employer != BETHEL or signal.town != 'Hannover' or not re.fullmatch('[A-Za-z0-9_-]+', ref):
+        return None
+    sensor = SENSOR + ref
+    job, = read(sensor).jobs
+    marker = job['identifier']
+    key = str(marker['value'])
+    address = job['jobLocation']['address']
+    postal = address['postalCode']
+    today = datetime.now(timezone.utc).date()
+    if (job['url'] != sensor or marker['name'] != BETHEL or job['hiringOrganization']['name'] != BETHEL
+            or job['title'] != signal.title or key == ref or not re.fullmatch('[1-9][0-9]{3,9}', key)
+            or address['addressLocality'] != signal.town or address['addressCountry'] != 'DE'
+            or not re.fullmatch('30[0-9]{3}', postal)
+            or not 0 <= (today-date.fromisoformat(job['datePosted'])).days <= 30
+            or (job.get('validThrough') and datetime.fromisoformat(job['validThrough']).date() <= today)):
+        return None
+    board = read(BOARD)
+    links = [url for url, title in board.links.items() if JOB.fullmatch(url)
+             and title.strip() == signal.title and '-'+postal+'/' in url]
+    if len(links) != 1:
+        return None
+    detail = read(links[0])
+    text = visible(detail.source)
+    if (BOARD not in detail.links or detail.title.strip() != signal.title
+            or re.findall(r'stellen id:\s*(\d+)', text) != [key]
+            or 'standort: hannover, de, '+postal not in text or 'bethel im norden' not in text
+            or re.search(r'abgelaufen|bereits besetzt|nicht mehr verfügbar|bewerbungsfrist', text)):
+        return None
+    return (ref, links[0], key, postal, datetime.now(timezone.utc).isoformat()), detail.source
+
+
+def save_board(conn, evidence):
+    with conn:
+        conn.execute('''CREATE TABLE IF NOT EXISTS board_candidates(
+            ref TEXT PRIMARY KEY, url TEXT, identifier TEXT, postal TEXT, checked TEXT)''')
+        conn.execute('INSERT OR REPLACE INTO board_candidates VALUES (?,?,?,?,?)', evidence)

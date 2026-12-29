@@ -100,6 +100,24 @@ def preview_payload(connection):
                                              if len({ba, external, posted}) > 1 else 'Zuordnung offen')
             except (ValueError, TypeError):
                 continue
+    if 'board_candidates' in tables:
+        from .social_routes import BETHEL, JOB, BOARD as regional_board
+        for key, url, identifier, postal, stamp in connection.execute(
+                '''SELECT r.id,c.url,c.identifier,c.postal,c.checked FROM board_candidates c
+                   JOIN social_reviews r ON r.ref=c.ref AND r.checked=c.checked
+                   WHERE r.origin='BA' AND r.status='review' '''):
+            row = reviews[1-2*key]
+            try:
+                age = datetime.now(timezone.utc) - datetime.fromisoformat(stamp)
+                if (row['company_name'] == BETHEL and row['city'] == 'Hannover' and JOB.fullmatch(url)
+                        and '-'+postal+'/' in url and timedelta(0) <= age < timedelta(hours=24)):
+                    row['board_url'] = url
+                    row['source_details'] = {'Arbeitgeberkandidat': {'Liste': regional_board,
+                                             'Stellen-ID': identifier, 'PLZ': postal}}
+                else:
+                    row['review_reason'] = 'Stellenmarkt erneut prüfen'
+            except (ValueError, TypeError):
+                row['review_reason'] = 'Stellenmarkt offen'
     if 'comparison_routes' in tables:
         from .social_routes import ROOTS, local
         for key, root, listing, url, start, hours, overlap, stamp in connection.execute(

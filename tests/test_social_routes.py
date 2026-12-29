@@ -65,3 +65,38 @@ class RouteTests(unittest.TestCase):
         self.job['description']+=' test'
         self.job['description']=self.job['description'].replace('@verein.example','@verein.example.other')
         self.assertRaises(ValueError,self.find)
+
+
+class RegionalBoardTests(unittest.TestCase):
+    def setUp(self):
+        self.signal = Signal(routes.BETHEL, 'Teststelle', 'Hannover')
+        self.url = 'https://karriere.bethel.de/bin/job/Hannover-Test-30111/123/'
+        self.job = dict(url=routes.SENSOR+'ref', title='Teststelle',
+                        identifier=dict(name=routes.BETHEL, value='4567'),
+                        hiringOrganization=dict(name=routes.BETHEL),
+                        jobLocation=dict(address=dict(addressLocality='Hannover', addressCountry='DE',
+                                                      postalCode='30111')),
+                        datePosted=datetime.now(timezone.utc).date().isoformat())
+        self.detail = SimpleNamespace(title='Teststelle', links=[routes.BOARD],
+            source='Stellen ID: 4567 Standort: Hannover, DE, 30111 Bethel im Norden')
+        self.links = {self.url:'Teststelle',self.url.replace('123','888'):'Anderer Beruf'}
+
+    def find(self):
+        with patch.object(routes,'read',side_effect=[SimpleNamespace(jobs=[self.job]),
+                          SimpleNamespace(links=self.links),self.detail]):
+            return routes.bethel(self.signal,'ref')
+
+    def test_identifier_and_ambiguity(self):
+        self.assertEqual(self.find()[0][1], self.url)
+        self.job['identifier']['value']='1234'
+        self.assertIsNone(self.find())
+        self.job['identifier']['value']='4567'
+        self.links[self.url.replace('123','888')]='Teststelle'
+        self.assertIsNone(self.find())
+
+    def test_host_and_expiry(self):
+        self.links = {self.url.replace('bethel.de','bethel.de.example'):'Teststelle'}
+        self.assertIsNone(self.find())
+        self.links = {self.url:'Teststelle'}
+        self.job['validThrough']='2020-01-01'
+        self.assertIsNone(self.find())

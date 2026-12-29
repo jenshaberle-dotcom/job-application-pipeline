@@ -69,7 +69,21 @@ def acquire(conn, archive, publish):
         reason = 'BA-Hinweis ohne freigegebene Arbeitgeberroute'
         agency = None
         comparison = None
-        if signal.employer in social_routes.ROOTS and signal.employer not in visited_roots:
+        board_match = None
+        if signal.employer == social_routes.BETHEL and signal.employer not in visited_roots:
+            visited_roots.add(signal.employer)
+            report('Regionaler Stellenmarkt')
+            try:
+                found = social_routes.bethel(signal, ref)
+                if found:
+                    board_match = found[0]
+                    reason = 'Stellen-ID, Titel und PLZ stimmen überein. Rechtsträger und Frist offen.'
+                else:
+                    reason = 'Kein eindeutiger Vergleich im regionalen Stellenmarkt'
+            except SOURCE_ERRORS:
+                reason = 'Regionaler Stellenmarkt oder BA-Detail nicht prüfbar'
+                state['issues'].append('Regionaler Stellenmarkt')
+        elif signal.employer in social_routes.ROOTS and signal.employer not in visited_roots:
             visited_roots.add(signal.employer)
             report('Arbeitgeberseite und Stellenliste')
             try:
@@ -128,6 +142,9 @@ def acquire(conn, archive, publish):
             state['verified'] += 1
         else:
             stamp = comparison[-1] if comparison else agency[-1] if agency else now()
+            if board_match:
+                stamp = board_match[-1]
+                social_routes.save_board(conn, board_match)
             if comparison:
                 social_routes.save(conn, comparison)
             save_review(conn, 'BA', ref, signal, stamp, reason)
