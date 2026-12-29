@@ -85,3 +85,10 @@ class SocialResearchTests(unittest.TestCase):
                              search=lambda _: [Link(URL+"2", "Beratung"), Link(URL, "Rolle")])
         self.assertEqual(result.detail_url, URL)
         conn.assert_called_once_with("127.0.0.1", 11434, timeout=12)
+
+    def test_fifth_result_survives_four_unbound_pages(self):
+        hits = [Link(PORTAL + str(i), "") for i in range(4)] + [Link(URL, "")]
+        result = self.lookup(replace(SOURCE, candidate_url=None),
+                             search=Mock(side_effect=[hits, [], []]),
+                             observe=lambda url: JOB if url == URL else Page(url))
+        self.assertEqual(result.detail_url, URL)

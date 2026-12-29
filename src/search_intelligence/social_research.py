@@ -136,7 +136,7 @@ def research(target: Signal, *, search: Callable[[str], Iterable[Link]],
             trace.append(("search_error", query))
             continue
         # Reserve capacity for reformulation, even on a portal full of links.
-        for _ in range(4 if query else 2):
+        for _ in range(5 if query else 2):
             queue = [link for link in queue if not link.aggregator
                      and _eligible(link.url) and link.url not in visited
                      and urlsplit(link.url).hostname not in blocked]
