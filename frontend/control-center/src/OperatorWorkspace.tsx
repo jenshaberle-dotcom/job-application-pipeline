@@ -1414,7 +1414,35 @@ export default function OperatorWorkspace() {
   const [selectedApplicationId, setSelectedApplicationId] = useState<number | null>(null);
   const [requestedJobFilter, setRequestedJobFilter] = useState<JobFilter | null>(null);
 
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState("");
   const refresh = refreshProductTruth;
+  async function recheck() {
+    setChecking(true);
+    const start = Date.now();
+    setNotice("Prüfe eine bekannte Stelle …");
+    const timer = window.setInterval(() => setNotice(
+      "BA und Arbeitgeber · 0/1 · " + Math.floor((Date.now() - start) / 1000) + " s"), 1000);
+    try {
+      const response = await fetch("/api/v1/product-v1/recheck", {
+        method: "POST", headers: { "X-JAP-Action": "recheck" },
+      });
+      if (response.status === 429 || response.status === 409) {
+        setNotice("Bitte 30 Sekunden warten.");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const { status } = await response.json();
+      await refresh();
+      setNotice(status === "verified" ? "1/1 · Original bestätigt" :
+        status === "review" ? "1/1 · Prüfung offen" : "Keine bekannte Arbeitgeberroute");
+    } catch {
+      setNotice("Prüfung fehlgeschlagen · gespeicherter Stand");
+    } finally {
+      window.clearInterval(timer);
+      setChecking(false);
+    }
+  }
   const openApplication = (applicationId: number | null) => {
     setSelectedApplicationId(applicationId);
     setView("applications");
@@ -1459,8 +1487,12 @@ export default function OperatorWorkspace() {
       <header className="ow-topline">
         <div><b>{navItems.find((item) => item.id === view)?.label}</b><span>{socialPreview ? "Lokaler Prüfstand" : "Live job data"}</span></div>
         <div className="ow-topline-actions">
+          {socialPreview && <><span role="status">{notice}</span>
+            <button type="button" disabled={checking || refreshing} onClick={() => void recheck()}>
+              Eine Stelle nachprüfen
+            </button></>}
           {refreshWarning && <><span className="ow-refresh-warning" role="status" title={refreshWarning}>Mailbox sync needs attention</span><button type="button" title={refreshWarning} onClick={() => setView("applications")}>Review tracker →</button></>}
-          <button type="button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "↻ Refresh"}</button>
+          <button type="button" disabled={refreshing} onClick={() => void refresh()}>{socialPreview ? "Stand laden" : refreshing ? "Refreshing…" : "↻ Refresh"}</button>
         </div>
       </header>
       <main className="ow-main">{view === "overview" && <Overview payload={payload} onNavigate={setView} />}{view === "jobs" && <Jobs payload={payload} refresh={refresh} selectedJobId={selectedJobId} onSelectJob={setSelectedJobId} onOpenApplication={openApplication} requestedFilter={requestedJobFilter} />}{view === "top5" && <TopFive payload={payload} refresh={refresh} onReviewJobs={() => openJobs(null)} />}{view === "application" && <Application payload={payload} refresh={refresh} />}{view === "applications" && <Applications payload={payload} focusApplicationId={selectedApplicationId} onOpenJob={openJob} onSelectApplication={setSelectedApplicationId} refresh={refresh} />}{view === "sources" && <Sources payload={payload} />}{view === "operations" && <Operations payload={payload} />}</main>
