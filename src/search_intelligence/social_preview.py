@@ -96,9 +96,15 @@ def preview_payload(connection):
                           and now.date() < date.fromisoformat(deadline))
             except (TypeError, ValueError):
                 active = False
-            if (not active or not re.fullmatch(re.escape(BOARD) + 'hannover/[A-Za-z0-9_*-]+/?', url)
-                    or listing != BOARD or not url.startswith(BOARD+'hannover/') or not identifier
-                    or row['company_name'] != ASSOCIATION or row['city'] != 'Hannover'):
+            from . import social_state
+            state = social_state.DETAIL.fullmatch(url)
+            approved = (listing == BOARD and row['company_name'] == ASSOCIATION and
+                        re.fullmatch(re.escape(BOARD) + 'hannover/[A-Za-z0-9_*-]+/?', url))
+            if state and listing == social_state.OFFICE and 'state_routes' in tables:
+                approved = (row['company_name'] == social_state.EMPLOYER and identifier == state[1]
+                            and connection.execute('SELECT 1 FROM state_routes WHERE url=? AND checked=?',
+                                                   (url, checked)).fetchone())
+            if not active or not approved or not identifier or row['city'] != 'Hannover':
                 continue
             same = [j for j in jobs if j['origin'] == 'BA' and j['source_url'] == url]
             if same:

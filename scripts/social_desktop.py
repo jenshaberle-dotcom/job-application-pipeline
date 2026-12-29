@@ -20,6 +20,9 @@ def original(db, url):
         if not any(r['source_url'] == url for r in rows):
             return None
         if any(r['source_url'] == url and r['origin'] == 'Census' for r in rows):
+            from src.search_intelligence import social_state
+            if social_state.DETAIL.fullmatch(url):
+                return social_state.reopen(conn, url)
             from datetime import datetime, timezone
             from src.search_intelligence.social_search import ASSOCIATION, BOARD, census_identity
             saved = conn.execute('SELECT identifier,deadline FROM census_details WHERE url=?', (url,)).fetchone()

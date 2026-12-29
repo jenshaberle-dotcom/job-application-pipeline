@@ -32,7 +32,18 @@ def acquire(conn, archive, publish):
         publish(snapshot)
         return snapshot
 
+    from . import social_state
     started = now()
+    rows = []
+    try:
+        rows = import_preview(archive, conn)
+        if any(row['employer'] == social_state.EMPLOYER and
+               ('REGION_HANNOVER', 'SOCIAL') in map(tuple, row['memberships']) for row in rows):
+            report('Census Land')
+            state['census'] += social_state.scan(conn)
+    except SOURCE_ERRORS:
+        if rows:
+            state['issues'].append('Landesportal')
     report('BA')
     try:
         # Same public client identifier as src.config, without dotenv in desktop.
@@ -76,7 +87,6 @@ def acquire(conn, archive, publish):
 
     report('Census')
     try:
-        rows = import_preview(archive, conn)
         if not any(row['employer'] == ASSOCIATION and
                    ('REGION_HANNOVER', 'SOCIAL') in map(tuple, row['memberships']) for row in rows):
             raise ValueError('no approved member')
