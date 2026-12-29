@@ -231,3 +231,22 @@ def select_exact_target_plans(
         selected.append(plan)
         selected_ids.add(candidate_id)
     return tuple(selected)
+
+
+def research_social_vacancy(candidate: OriginUrlBridgeCandidate, *, title: str,
+                            town: str, employer_ref: str = "", search, observe,
+                            choose=None):
+    """Read-only vacancy lookup independent of company URL persistence.
+
+    A census employer alone is not a vacancy. The caller must supply a public
+    vacancy signal from an authorized listing. No activation or database writes.
+    """
+    from src.search_intelligence.social_research import Result, Signal, research
+
+    allowed = (*SUPPORTED_DISCOVERY_SOURCE_CLASSES, "census")
+    if (candidate.discovery_source_class not in allowed or candidate.status != "discovery"
+            or not normalize_company_key(candidate.company_key)):
+        return Result("blocked_provenance_or_state", None, ())
+    return research(Signal(candidate.company_name, title, town, employer_ref,
+                           candidate.candidate_url or ""),
+                    search=search, observe=observe, choose=choose)

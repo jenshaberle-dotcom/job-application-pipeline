@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "38d6e994939ce86c16dc64f8d4f90154f103226ec9e974991ccc56057ea13a76",
+      "sha256": "fd3041eb379e35f473a635169f412ee1def39ca0441d46f5ebeb708795753a31",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -111,6 +111,10 @@
     },
     "docs/current/product.md": {
       "sha256": "d838c326643943de64620138572e08e0eb82c75cf5f9d377eb6824cb1ce971c7",
+      "use": "baseline"
+    },
+    "docs/current/social-research.md": {
+      "sha256": "45565b5257fdc3fcef0212d7520b1b7a96df1b063a072e9fcfb002b3ba47b6e6",
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {

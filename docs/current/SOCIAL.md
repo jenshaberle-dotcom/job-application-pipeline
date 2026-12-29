@@ -60,3 +60,12 @@ Proposed initial A2 gate pending owner approval: at least 30 independent cases,
 at least 20 retrievable originals and 10 negative/conflict cases, at least 80%
 of retrievable originals correct and zero false confirmations in that set.
 Report failures and denominators. A replay alone cannot close A1 or A4.
+
+## U5 · human-style search for unresolved vacancies
+
+Use [the research loop](social-research.md) as the primary route for unresolved
+signals. Keep the existing deterministic company bridge for comparison and
+reuse verified routes first. A stored portal never completes a vacancy lookup.
+Benchmark A/B/C on 50 independent real BA signals when access permits, reporting
+portal success separately from confirmed original vacancies. Keep the A2
+negative cases even if the live cohort lacks sufficient conflicts.
