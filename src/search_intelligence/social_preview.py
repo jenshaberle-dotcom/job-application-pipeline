@@ -57,6 +57,25 @@ def preview_payload(connection):
             jobs.append(dict(silver_job_id=1-2*key, origin=origin, title=title, company_name=employer,
                              city=city, last_checked=checked, review_reason=reason,
                              product_readiness_status=status, source_url=None))
+    if 'agency_evidence' in tables:
+        import re
+        from .social_agency import COMPANY, DETAIL
+        reviews = {j['silver_job_id']: j for j in jobs}
+        for key, url, number, checked, expires in connection.execute(
+                '''SELECT r.id,e.url,e.number,e.checked,e.expires FROM agency_evidence e
+                   JOIN social_reviews r ON r.ref=e.ref AND r.checked=e.checked
+                   WHERE r.origin='BA' AND r.status='review' '''):
+            row = reviews[1-2*key]
+            now = datetime.now(timezone.utc)
+            try:
+                if (row['company_name'] == COMPANY and row['city'] == 'Hannover'
+                        and re.fullmatch('[1-9][0-9]{2,9}', number)
+                        and re.fullmatch(re.escape(DETAIL)+'[a-z0-9-]+-'+number, url)
+                        and timedelta(0) <= now-datetime.fromisoformat(checked) < timedelta(hours=24)
+                        and now.date() < date.fromisoformat(expires)):
+                    row['employer_url'] = url
+            except (ValueError, TypeError):
+                continue
     if 'social_direct' in tables:
         now = datetime.now(timezone.utc)
         for row in connection.execute('SELECT * FROM social_direct'):

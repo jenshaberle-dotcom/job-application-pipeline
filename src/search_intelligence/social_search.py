@@ -32,7 +32,9 @@ def acquire(conn, archive, publish):
         publish(snapshot)
         return snapshot
 
-    from . import social_state, social_ats
+    from . import social_state, social_ats, social_agency
+    agency_index = None
+    agency_count = 0
     ats_attempted = False
     started = now()
     rows = []
@@ -64,7 +66,28 @@ def acquire(conn, archive, publish):
         listing = DIRECT.get(signal.employer)
         evidence = None
         reason = 'BA-Hinweis ohne freigegebene Arbeitgeberroute'
-        if signal.employer == social_ats.HOLDING and not ats_attempted:
+        agency = None
+        if signal.employer == social_agency.COMPANY and agency_count < 8:
+            report('Arbeitgeber')
+            try:
+                if agency_index is None:
+                    agency_index = {}
+                    agency_index = social_agency.listing()
+                if not any(title == social_agency.norm(signal.title)
+                           for entries in agency_index.values() for _, _, title in entries):
+                    raise ValueError('not listed')
+                agency_count += 1
+                agency, _ = social_agency.check(signal, ref, agency_index)
+                reason = ('Aktuelle Arbeitgeberanzeige Nr. ' + agency[5]
+                          + ' gefunden. Zuordnung zur BA-Meldung offen (Ver\u00f6ffentlichungsdaten).')
+            except OSError:
+                state['issues'].append('Arbeitgeber')
+                agency_count = 8
+                reason = 'Arbeitgeberabruf unterbrochen'
+            except SOURCE_ERRORS as exc:
+                reason = ('Abweichende Postleitzahl' if str(exc) == 'postal conflict'
+                          else 'Keine eindeutige Arbeitgeberanzeige')
+        elif signal.employer == social_ats.HOLDING and not ats_attempted:
             ats_attempted = True
             report('ATS')
             try:
@@ -89,7 +112,9 @@ def acquire(conn, archive, publish):
             save_direct(conn, ref, signal, listing, evidence)
             state['verified'] += 1
         else:
-            save_review(conn, 'BA', ref, signal, now(), reason)
+            save_review(conn, 'BA', ref, signal, agency[-1] if agency else now(), reason)
+            if agency:
+                social_agency.save(conn, agency)
         state['ba'] += 1
         if len(seen) == 50:
             break

@@ -17,6 +17,16 @@ def original(db, url):
     conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)
     try:
         rows = preview_payload(conn)['job_readiness']
+        if url and any(r.get('employer_url') == url for r in rows):
+            from src.search_intelligence import social_agency
+            linked = conn.execute('''SELECT r.ref,r.employer,r.title,r.city,e.external,e.number
+                FROM agency_evidence e JOIN social_reviews r ON r.ref=e.ref AND r.checked=e.checked
+                WHERE e.url=? AND r.origin='BA' AND r.status='review' ''', (url,)).fetchall()
+            if len(linked) != 1:
+                return None
+            ref, employer, title, city, external, number = linked[0]
+            evidence, body = social_agency.check(Signal(employer, title, city), ref, social_agency.listing())
+            return body if (evidence[2], evidence[4], evidence[5]) == (external, url, number) else None
         if not any(r['source_url'] == url for r in rows):
             return None
         if any(r['source_url'] == url and r['origin'] == 'Census' for r in rows):

@@ -56,3 +56,13 @@ class SearchTests(unittest.TestCase):
         self.assertEqual((result['issues'], result['census']), (['Original'], 3))
         self.find_direct.assert_called_once()
         self.assertEqual([e['phase'] for e in self.events[:3]], ['BA', 'Original', 'Census'])
+
+    def test_only_listed_titles_consume_agency_budget(self):
+        from src.search_intelligence import social_agency
+        first = search.Signal(social_agency.COMPANY, 'Other', 'Hannover')
+        target = search.Signal(social_agency.COMPANY, 'Test role', 'Hannover')
+        self.ba_signals.return_value = [('other', first)] + [(str(i), target) for i in range(10)]
+        with patch.object(social_agency, 'listing', return_value={'1234': [('a','b','test role')]}), \
+                patch.object(social_agency, 'check', side_effect=ValueError()) as check:
+            self.lookup()
+            self.assertEqual([c.args[1] for c in check.call_args_list], [str(i) for i in range(8)])

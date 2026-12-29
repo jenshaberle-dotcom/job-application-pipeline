@@ -10,6 +10,7 @@ import "./operator-workspace-v2.css";
 import "./operator-demo-hardening.css";
 
 type Job = {
+  employer_url?: string;
   origin?: string; last_checked?: string; review_reason?: string;
   silver_job_id: number;
   product_rank?: number;
@@ -946,6 +947,9 @@ function Jobs({
           <div className="ow-detail-head"><span>{selected.origin}</span><h2>{selected.title}</h2><p>{selected.company_name} · {selected.city}</p></div>
           <section className="ow-facts"><div><span>Letzte Prüfung</span><b>{new Date(selected.last_checked || "").toLocaleString("de-DE")}</b></div></section>
           <p>{selected.review_reason}</p>
+          {selected.product_readiness_status === "review" && selected.employer_url &&
+            /^https:\/\/www\.perso-plankontor\.de\/jobs\/job\/[a-z0-9-]+-[1-9][0-9]+$/.test(selected.employer_url) &&
+            <a className="ow-primary-link" href={selected.employer_url} target="_blank" rel="noreferrer">Arbeitgeberanzeige vergleichen</a>}
           {selected.product_readiness_status === "exact_match" && selected.source_url?.startsWith("https://") &&
             <a className="ow-primary-link" href={selected.source_url} target="_blank" rel="noreferrer">Originalstelle öffnen ↗</a>}
         </aside> : <JobDetail job={selected} payload={payload} refresh={refresh} applicationStage={applicationByJobId.get(selected.silver_job_id)?.effective_stage || null} onOpenApplications={() => onOpenApplication(applicationByJobId.get(selected.silver_job_id)?.application_id ?? null)} />
