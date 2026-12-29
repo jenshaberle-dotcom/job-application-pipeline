@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 import json
 import re
+from dataclasses import replace
 from urllib.parse import quote, urljoin, urlsplit
 
 from .social_research import Link, Page, Signal, research
@@ -120,7 +121,7 @@ class Portal:
             prefix = urlsplit(self.listing).path.rstrip('/') + '/'
             slug = u.path.removeprefix(prefix)
             if (u.hostname == self.host and u.path.startswith(prefix) and not u.query
-                    and re.fullmatch(r'(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+', slug)
+                    and re.fullmatch(r'(?:(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+/){0,1}(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+/?', slug)
                     or url in self.ats):
                 self.routes[url] = label
         self.reader.allowed = frozenset([self.listing, *self.routes])
@@ -152,8 +153,13 @@ class Portal:
             title = job['title']
             company = job['hiringOrganization']['name']
             town = job['jobLocation']['address']['addressLocality']
-            ref = job['identifier']['value']
-            if (not all(isinstance(x, str) and x.strip() for x in (title, company, town, ref))
+            identifier = job.get('identifier', {})
+            if not isinstance(identifier, dict):
+                return Page(url)
+            ref = identifier.get('value', '')
+            if not isinstance(ref, str):
+                return Page(url)
+            if (not all(isinstance(x, str) and x.strip() for x in (title, company, town))
                     or company != self.employer or job['url'] != url
                     or title != doc.title.strip() or title != self.routes[url]):
                 return Page(url)
@@ -161,7 +167,9 @@ class Portal:
             active = date.fromisoformat(job['datePosted']) <= today < date.fromisoformat(job['validThrough'])
         except (KeyError, TypeError, ValueError):
             return Page(url)
-        return Page(url, employer_bound=True, detail=Signal(company, title, town, ref), active=active)
+        return Page(url, employer_bound=True, detail=Signal(
+            company, title, town, ref, original_url=url, posted=job['datePosted'],
+            deadline=job['validThrough']), active=active)
 
     def lookup(self, signal):
         if signal.employer != self.employer:
@@ -170,5 +178,13 @@ class Portal:
             raise Blocked("create a fresh portal for revalidation")
         self.target = signal
         result = research(signal, search=self.search, observe=self.observe)
+        # Only this adapter can corroborate the alternative with observed listing
+        # and detail evidence. A caller-supplied Page alone is insufficient.
+        if (not signal.employer_ref and signal.original_url and signal.posted and signal.deadline
+                and not self.reader.stopped
+                and ('review_identity', signal.original_url) in result.trace
+                and signal.original_url in self.routes and signal.original_url in self.cache):
+            result = replace(result, status='exact_match', detail_url=signal.original_url,
+                             trace=result.trace + (('verified_url_and_dates', signal.original_url),))
         self.cache.clear()
         return result

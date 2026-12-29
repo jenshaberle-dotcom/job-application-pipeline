@@ -19,6 +19,10 @@ class Signal:
     town: str
     employer_ref: str = ""  # Never substitute a BA record number.
     portal: str = ""
+    # Independently supplied sensor evidence, never inferred from search results.
+    original_url: str = ""
+    posted: str = ""
+    deadline: str = ""
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,10 @@ def assess(target: Signal, page: Page) -> str:
         return "inactive_or_unknown"
     for field in ("employer", "town", "title"):
         if _clean(getattr(target, field)) != _clean(getattr(detail, field)):
+            return "conflict"
+    for field in ("original_url", "posted", "deadline"):
+        value = getattr(target, field)
+        if value and value != getattr(detail, field):
             return "conflict"
     expected = normalize_vacancy_identifier(target.employer_ref)
     actual = normalize_vacancy_identifier(detail.employer_ref)

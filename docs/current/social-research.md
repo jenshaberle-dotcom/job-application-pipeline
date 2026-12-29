@@ -43,15 +43,22 @@ results per query, at most ten page opens. Optional local Qwen may choose only
 an observed index. Missing inference falls back to label ranking.
 An exact match requires active, employer-bound detail, matching employer, role,
 town and explicit employer reference. A BA ID cannot replace that reference.
-Missing references stay in review until independent evidence rules are tested.
+When the signal lacks that reference, only the reviewed portal adapter may
+substitute an independently supplied exact original URL, publication date and
+closing date. Require all three to match a single active JobPosting with the
+same title in listing and heading, verified employer, location and authorized
+route. Never derive signal evidence from the observed page. A missing date,
+conflicting identifier or ambiguous posting stays in review.
 Retain signal URL, verified final URL, evidence, timestamp and reason separately.
 Inspect traces privately. Do not persist whole pages or raw query strings in Git.
 
 ## Evidence still required
 
 Run `python3 -B -m unittest discover -s tests -p test_social_research.py`.
-Synthetic fixtures exercise the loop and mock Ollama. Live search, permitted
-browser navigation, actual Ollama execution, persistent storage, UI handoff and
+Synthetic fixtures exercise the loop and mock Ollama. A limited BA pilot and
+a separate historical census listing probe reached public pages. Neither
+proved a confirmed vacancy. Broad live search, permitted browser navigation,
+actual Ollama execution, vacancy storage, UI handoff and
 Windows acceptance are open. No result here demonstrates live recall.
 
 Freeze the cohort before tuning. Compare A existing retrieval, B fresh research

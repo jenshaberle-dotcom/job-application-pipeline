@@ -96,3 +96,26 @@ class PortalTests(unittest.TestCase):
         for url in ('https://user:secret@employer.example/', 'https://employer.example:444/'):
             self.assertRaises(Blocked, Reader([url]).read, url)
         conn.assert_not_called()
+
+    def test_without_employer_id_requires_independent_url_and_dates(self):
+        signal = replace(TARGET, employer_ref='', original_url=DETAIL,
+                         posted='2020-01-01', deadline='2099-01-01')
+        html = posting(identifier={})
+        self.assertEqual(portal(html).lookup(signal).detail_url, DETAIL)
+        for change in (dict(original_url=''), dict(original_url=LIST), dict(original_url=DETAIL+'3'),
+                       dict(deadline=''), dict(posted='2021-01-01'), dict(deadline='2098-01-01'),
+                       dict(town='Berlin'), dict(employer_ref='ID73')):
+            with self.subTest(change=change):
+                self.assertIsNone(portal(html).lookup(replace(signal, **change)).detail_url)
+        self.assertIsNone(portal(posting(identifier={'value': 'ID73'})).lookup(
+            replace(signal, employer_ref='ID72')).detail_url)
+
+    def test_same_title_different_jobs_not_collapsed(self):
+        p = Portal('Verein', LIST)
+        other = LIST + '/73'
+        pages = {LIST: ''.join(f'<a href="{u}">Beratung</a>' for u in (other, DETAIL)),
+                 other: posting(other, identifier={'value': 'ID73'}), DETAIL: posting()}
+        p.reader.read = Mock(side_effect=lambda u: (u, pages[u]))
+        result = p.lookup(TARGET)
+        self.assertEqual(result.detail_url, DETAIL)
+        self.assertIn(('conflict', other), result.trace)
