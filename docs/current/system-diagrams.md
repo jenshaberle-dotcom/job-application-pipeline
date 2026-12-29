@@ -46,6 +46,20 @@ flowchart TD
     Q -->|All criteria evidenced| A[Human acceptance]
 ```
 
+## A6 · isolated Preview target
+
+```mermaid
+flowchart LR
+    Shortcut[JAP Classic Preview] --> Host[.NET WebView2 host]
+    Host --> UI[Classic React UI]
+    Host --> Runtime[Local research runtime]
+    UI <--> Runtime
+    Runtime <--> DB[(Preview state only)]
+    Runtime -. optional .-> Model[Shared Ollama]
+    Runtime --> Public[Permitted job sources]
+    Close[Close window] --> Stop[Stop owned processes only]
+```
+
 ## Inherited implementation diagrams
 
 The views below document inherited code and earlier execution arrangements.

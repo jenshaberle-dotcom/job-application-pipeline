@@ -30,6 +30,15 @@ def check_truth(root: Path) -> list[str]:
     architecture = (root / 'docs/current/architecture.md').read_text()
     if 'react' in package['dependencies'] and 'React' not in architecture:
         issues.append('React implementation missing from current architecture')
+    scope = (root / 'docs/current/SOCIAL.md').read_text(encoding='utf-8')
+    diagrams = (root / 'docs/current/system-diagrams.md').read_text(encoding='utf-8')
+    for token in ('## U5', '## A6', 'JAP Classic Preview', '14 days', '500 MB', '2 GB',
+                  r'C:\Development\Applications\JAP', r'C:\Development\Runtime\JAP',
+                  *(f'- P{i}.' for i in range(1, 7))):
+        if token not in scope:
+            issues.append(f'missing SOCIAL requirement: {token}')
+    if 'Acceptance A6' not in architecture or 'JAP Classic Preview' not in diagrams:
+        issues.append('missing Preview architecture or launch diagram')
     desktop_version = (root / 'windows/JAP.ControlCenter.Desktop/VERSION').read_text().strip()
     readme = (root / 'README.md').read_text()
     if f'Desktop product version: **{desktop_version}**' not in readme:
@@ -77,6 +86,8 @@ def check_authority(root: Path) -> list[str]:
         'docs/current/REENTRY.md': 'workflow',
         'docs/current/FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md': 'constraint',
         'docs/current/system-diagrams.md': 'explanation',
+        'docs/current/architecture.md': 'baseline',
+        'docs/current/social-research.md': 'baseline',
         'docs/decisions/adr/039_social_local.md': 'decision',
         'docs/decisions/adr_status_table.md': 'decision',
         'docs/planning/active/roadmap.md': 'plan',

@@ -69,3 +69,32 @@ reuse verified routes first. A stored portal never completes a vacancy lookup.
 Benchmark A/B/C on 50 independent real BA signals when access permits, reporting
 portal success separately from confirmed original vacancies. Keep the A2
 negative cases even if the live cohort lacks sufficient conflicts.
+
+## A6 · isolated Windows Preview acceptance
+
+The owner authorizes local packaging, an isolated Preview and its desktop
+shortcut only. Production installation, changing production data and final
+release each require separate consent. Legacy installer paths, updater flows
+and server requirements are historical. Keep the repository separate.
+
+- P1. Build a reproducible package. Under C:\Development\Applications\JAP
+  keep at most one each of Preview, Production and Rollback. No other install
+  roots. Keep personal state under C:\Development\Runtime\JAP with separate
+  Preview and Production databases outside all application versions.
+- P2. Double-click JAP Classic Preview to start all local components and open
+  Classic automatically. No manual PowerShell, WSL, server or developer steps.
+  Reuse the existing .NET WebView2 host and React UI where compatible.
+- P3. No runtime dependency on ChatGPT, NOVI, Codex, GitHub, Azure, RCC,
+  Docker or external database servers. Only authorized public job research
+  uses the internet. Show last local results offline. Shared Ollama is optional.
+- P4. Limit logs to 14 days and 500 MB, cache to 2 GB. Automatically clean
+  disposable temporary files. No page archives, unbounded build artifacts or
+  automatic deletion of personal data.
+- P5. Close only application-owned processes gracefully on exit. Preserve
+  shared services. No persistent watchdog, auto-login, autostart registration
+  or changes to power settings.
+- P6. Before technical acceptance record package and revision, actual Preview
+  deployment, shortcut launch, loaded UI, core research and detail clicks,
+  offline data, shutdown and successful second launch without manual steps.
+  Keep private test logs and synthetic screenshots where possible. Verify P1–P5
+  and A1–A5 independently. A passing unit suite alone cannot establish readiness.

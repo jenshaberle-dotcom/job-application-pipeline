@@ -3,7 +3,15 @@
 **Target** — [SOCIAL local](SOCIAL.md). [Diagrams](system-diagrams.md) distinguish
 product and development. Below is the implementation inherited from Classic.
 
-## Components
+## Windows Preview target
+
+[Acceptance A6](SOCIAL.md) governs installation and lifecycle. Adapt the
+.NET WebView2 host to open the bundled Classic React UI with a local runtime
+and isolated Preview database. Resolve paths from the application channel,
+never the checkout. Exclude the inherited remote updater and external database.
+The host owns startup and shutdown. Shared optional inference stays independent.
+
+## Inherited components
 
 | Component | Responsibility | Source |
 |---|---|---|
