@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.client import HTTPConnection, HTTPException
 from itertools import islice
 from urllib.parse import urlsplit
@@ -23,6 +23,7 @@ class Signal:
     original_url: str = ""
     posted: str = ""
     deadline: str = ""
+    sensor_fields: tuple = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)

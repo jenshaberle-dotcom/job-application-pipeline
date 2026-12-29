@@ -59,6 +59,8 @@ type Job = {
   uncertainties?: string[];
   profile_fit_coverage_status?: string;
   profile_fit_decision?: string;
+  source_details?: Record<string,Record<string,string>>;
+  source_warning?: string;
   observations?: {posted:string; fields:Record<string,{BA:string[]; Original:string[]}>};
   local_key?: string;
   local_facts?: Record<string,string>;
@@ -957,6 +959,15 @@ function Jobs({
           <div className="ow-detail-head"><span>{selected.origin}</span><h2>{selected.title}</h2><p>{selected.company_name} · {selected.city}</p></div>
           <section className="ow-facts"><div><span>Letzte Prüfung</span><b>{new Date(selected.last_checked || "").toLocaleString("de-DE")}</b></div></section>
           <p>{selected.review_reason}</p>
+          {selected.source_details && <details key={selected.local_key + "-sources"}>
+            <summary>Quellenangaben vergleichen</summary>
+            <p>{selected.source_warning} · Stand siehe letzte Prüfung</p>
+            {Object.entries(selected.source_details).map(([source,fields]) => <section key={source}>
+              <b>{source}</b>
+              {Object.entries(fields).map(([key,value]) => <p key={key}>{key.replace("_"," ")}: {value}</p>)}
+            </section>)}
+            <small>Fehlende Angaben bleiben offen. Vergleiche ändern die Profilwertung nicht.</small>
+          </details>}
           {selected.observations && <details>
             <summary>Belege aus BA und Original</summary>
             <p>Veröffentlicht: {selected.observations.posted} · Stand siehe letzte Prüfung</p>
@@ -971,6 +982,7 @@ function Jobs({
           </details>}
           {selected.local_key && selected.local_facts && <>
             <p><b>Profil: {decisions[selected.profile_fit_decision || "open"]} {affinityDisplayScore(selected) != null && ("(" + affinityDisplayScore(selected) + " P.)")}</b></p>
+            {selected.local_facts.review && <p>Meine Bewertung: {({interesting:"Interessant", not_relevant:"Nicht relevant", unsure:"Unsicher"} as Record<string,string>)[selected.local_facts.review]}</p>}
             <Preferences key={selected.local_key} id={selected.local_key} values={selected.local_facts} refresh={refresh}/>
             <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
               <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>

@@ -64,3 +64,35 @@ class AgencyTests(unittest.TestCase):
         later = (datetime.now(timezone.utc)+timedelta(seconds=1)).isoformat()
         save_review(db, 'BA', 'ref', self.target, later, 'Conflict')
         self.assertNotIn('employer_url', preview_payload(db)['job_readiness'][0])
+
+    def test_unverified_sources_remain_distinct(self):
+        from src.search_intelligence.social_fit import enrich
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        evidence = self.check()
+        save_review(db, 'BA', 'ref', self.target, evidence[-1], 'Open')
+        agency.save(db, evidence)
+        row, = enrich(db, preview_payload(db))['job_readiness']
+        self.assertIn('Abweichende', row['source_warning'])
+        self.assertEqual(row['source_details']['BA-Hinweis']['Veröffentlichung'], evidence[6])
+        self.assertEqual(row['source_details']['Arbeitgebervergleich']['Veröffentlichung'], evidence[8])
+        self.assertEqual(row['profile_fit_factors']['Vertrag']['reason'], 'offen')
+        self.assertIsNone(row['source_url'])
+
+    def test_ba_unknown_and_stale(self):
+        from src.search_intelligence.social_preview import save_ba_fields
+        from src.search_intelligence.social_portal import ba_fields
+        from dataclasses import replace
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        signal = replace(self.target, sensor_fields=ba_fields(dict(arbeitszeitVollzeit=False,
+                         arbeitszeitTeilzeitAbend=True, datumErsteVeroeffentlichung='invalid')))
+        for days in [2, 0]:
+            stamp = (datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
+            save_review(db, 'BA', 'ref', signal, stamp, 'Open')
+            save_ba_fields(db, 'ref', stamp, signal)
+            row, = preview_payload(db)['job_readiness']
+            if days:
+                self.assertNotIn('source_details', row)
+            else:
+                self.assertEqual(row['source_details'], {'BA-Suche': {'Arbeitszeitmodelle':'Teilzeit abends'}})

@@ -48,3 +48,15 @@ class StatePortalTests(TestCase):
                                  state.HOME: '', self.doc.url: self.title, self.target: self.title})]
         self.assertEqual(state.discover(), [(self.doc.url, self.title)])
         self.assertEqual([c.args[1] for c in fetch.call_args_list], [state.HOME, state.CAREER, state.OFFICE])
+
+    def test_structured_terms_do_not_invent_salary_or_hours(self):
+        self.job['employmentType'] = 'PART_TIME'
+        self.doc.source += (' Befristung: 30.11.2028 Besoldungs-/Entgeltgruppe: S 10 TV-L S '
+                            'Vergütung bis zur Entgeltgruppe S12 gemäß TV-SuE möglich')
+        result = state.state_fields(self.doc, '2026-11-01')
+        self.assertEqual(result['Umfang'], 'Teilzeit')
+        self.assertEqual(result['Vertrag'], 'befristet')
+        self.assertIn('S12', result['Tarifhinweis'])
+        self.assertIn('S 10', result['Entgeltgruppe'])
+        self.assertNotIn('Gehalt', result)
+        self.assertNotIn('Arbeitsende', result)

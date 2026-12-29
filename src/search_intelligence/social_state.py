@@ -70,6 +70,29 @@ def verify(doc, title, today):
         return None
 
 
+def state_fields(doc, posted):
+    visible = re.sub(r'<(script|style|template|noscript)\b[^>]*>.*?</\1>', ' ', doc.source, flags=re.S | re.I)
+    text = ' '.join(unescape(re.sub('<[^>]+>', ' ', visible)).split())
+    values = {'Veröffentlichung': posted}
+    kind = doc.jobs[0].get('employmentType')
+    if kind in ('FULL_TIME', 'PART_TIME'):
+        values['Umfang'] = 'Vollzeit' if kind == 'FULL_TIME' else 'Teilzeit'
+    patterns = {
+        'Tarifhinweis': r'Vergütung bis zur Entgeltgruppe S\s?\d+ gemäß TV-SuE möglich',
+        'Entgeltgruppe': r'Besoldungs-/Entgeltgruppe: S\s?\d+ TV-L S\b',
+        'Aufgabenhinweis': r'Ihre Aufgaben Casemanagement\b',
+        'Qualifikationshinweis': r'abgeschlossenes \(Fach-\)Hochschulstudium der Sozialen Arbeit',
+        'Befristung': r'Befristung: \d\d\.\d\d\.\d{4}\b',
+    }
+    for label, pattern in patterns.items():
+        hits = set(re.findall(pattern, text, re.I))
+        if len(hits) == 1:
+            values[label] = hits.pop()
+    if 'Befristung' in values:
+        values['Vertrag'] = 'befristet'
+    return values
+
+
 def scan(conn):
     links = discover()
     reader = Reader([url for url, _ in links])
@@ -80,8 +103,10 @@ def scan(conn):
         save_review(conn, 'Census', url, Signal(EMPLOYER, title, 'Hannover'), checked.isoformat(),
                     'Landesportal: Identit\u00e4t oder Frist offen')
         if evidence:
+            from .social_preview import save_census_fields
             ref, deadline, target, posted = evidence
             with conn:
+                save_census_fields(conn, url, checked.isoformat(), state_fields(doc, posted))
                 conn.execute('''CREATE TABLE IF NOT EXISTS census_details (
                     url TEXT PRIMARY KEY, listing TEXT, identifier TEXT, deadline TEXT, checked TEXT)''')
                 conn.execute('''CREATE TABLE IF NOT EXISTS state_routes (

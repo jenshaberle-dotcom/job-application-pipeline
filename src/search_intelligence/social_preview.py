@@ -47,6 +47,21 @@ def save_review(connection, origin, reference, signal, checked, reason, *, exclu
                             checked, reason, 'excluded' if excluded else 'review'))
 
 
+def save_ba_fields(conn, ref, checked, signal):
+    with conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS ba_fields(
+            ref TEXT PRIMARY KEY, checked TEXT, data TEXT)""")
+        conn.execute("INSERT OR REPLACE INTO ba_fields VALUES (?,?,?)",
+                     (ref, checked, json.dumps(dict(signal.sensor_fields))))
+
+
+def save_census_fields(conn, url, checked, values):
+    conn.execute("""CREATE TABLE IF NOT EXISTS census_fields(
+        url TEXT PRIMARY KEY, checked TEXT, data TEXT)""")
+    conn.execute("INSERT OR REPLACE INTO census_fields VALUES (?,?,?)",
+                 (url, checked, json.dumps(values)))
+
+
 def preview_payload(connection):
     tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     jobs = []
@@ -58,12 +73,12 @@ def preview_payload(connection):
             jobs.append(dict(silver_job_id=1-2*key, origin=origin, title=title, company_name=employer,
                              city=city, last_checked=checked, review_reason=reason,
                              product_readiness_status=status, source_url=None))
+    reviews = {j['silver_job_id']: j for j in jobs}
     if 'agency_evidence' in tables:
         import re
         from .social_agency import COMPANY, DETAIL
-        reviews = {j['silver_job_id']: j for j in jobs}
-        for key, url, number, checked, expires in connection.execute(
-                '''SELECT r.id,e.url,e.number,e.checked,e.expires FROM agency_evidence e
+        for key, url, number, checked, expires, ba, external, posted in connection.execute(
+                '''SELECT r.id,e.url,e.number,e.checked,e.expires,e.ba_posted,e.external_posted,e.posted FROM agency_evidence e
                    JOIN social_reviews r ON r.ref=e.ref AND r.checked=e.checked
                    WHERE r.origin='BA' AND r.status='review' '''):
             row = reviews[1-2*key]
@@ -75,8 +90,27 @@ def preview_payload(connection):
                         and timedelta(0) <= now-datetime.fromisoformat(checked) < timedelta(hours=24)
                         and now.date() < date.fromisoformat(expires)):
                     row['employer_url'] = url
+                    values = {'Umfang': 'Vollzeit aufgeführt', 'Vertrag': 'unbefristet',
+                              'Tarifhinweis': 'GVP-Tarifvertrag'}
+                    row['source_details'] = {
+                        'BA-Hinweis': dict(values, Veröffentlichung=ba),
+                        'Zwischenportal': dict(values, Veröffentlichung=external, Gültig_bis=expires),
+                        'Arbeitgebervergleich': dict(values, Veröffentlichung=posted)}
+                    row['source_warning'] = ('Abweichende Daten · Zuordnung offen'
+                                             if len({ba, external, posted}) > 1 else 'Zuordnung offen')
             except (ValueError, TypeError):
                 continue
+    if 'ba_fields' in tables:
+        for key, stamp, raw in connection.execute('''SELECT r.id,b.checked,b.data FROM ba_fields b
+                JOIN social_reviews r ON r.ref=b.ref AND r.checked=b.checked
+                WHERE r.origin='BA' AND r.status='review' '''):
+            try:
+                age = datetime.now(timezone.utc) - datetime.fromisoformat(stamp)
+            except (TypeError, ValueError):
+                continue
+            if timedelta(0) <= age < timedelta(hours=24):
+                row = reviews[1-2*key]
+                row.setdefault('source_details', {})['BA-Suche'] = json.loads(raw)
     if 'social_direct' in tables:
         now = datetime.now(timezone.utc)
         for row in connection.execute('SELECT * FROM social_direct'):
@@ -141,6 +175,17 @@ def preview_payload(connection):
                         same[0]['origin'] = 'BA + Census'
                         jobs.remove(row)
                 continue
+            fields = {}
+            if 'census_fields' in tables:
+                saved = connection.execute('SELECT data FROM census_fields WHERE url=? AND checked=?',
+                                           (url, checked)).fetchone()
+                if saved:
+                    fields = json.loads(saved[0])
+            row['source_details'] = {'Census-Original': dict(fields, Bewerbungsfrist=deadline)}
+            if fields.get('Vertrag') in ('befristet', 'unbefristet'):
+                row['contract'] = fields['Vertrag']
+            if fields.get('Tarifhinweis') and fields.get('Entgeltgruppe'):
+                row['source_warning'] = 'Tarifangaben vergleichen · Betrag offen'
             row.update(source_url=url, product_readiness_status='exact_match',
                        review_reason='Census | Bewerbungsfrist ' + deadline)
     if 'social_preview_ba' in tables:

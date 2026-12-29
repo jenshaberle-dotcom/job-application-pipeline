@@ -3,7 +3,7 @@ import json
 import re
 
 PROFILE = dict(prefer='', lower='', exclude='', ideal='', latest='', salary='', permanent='', flexible='', view='')
-FACTS = dict(end='', travel='', pay='', flexible='', activity='')
+FACTS = dict(review='', note='', end='', travel='', pay='', flexible='', activity='')
 CLOCK = r'(?:[01]\d|2[0-3]):[0-5]\d'
 
 
@@ -15,7 +15,7 @@ def validate(values, schema):
             raise ValueError
         if not val:
             continue
-        rule = {'ideal': CLOCK, 'latest': CLOCK, 'end': CLOCK, 'travel': r'[0-9]{1,3}',
+        rule = {'review': 'interesting|not_relevant|unsure', 'ideal': CLOCK, 'latest': CLOCK, 'end': CLOCK, 'travel': r'[0-9]{1,3}',
                 'pay': r'[1-9][0-9]{0,5}', 'salary': r'[1-9][0-9]{0,5}',
                 'flexible': 'ja|nein', 'permanent': 'ja', 'view': 'open|excluded|preferred'}.get(key)
         if rule and not re.fullmatch(rule, val, re.ASCII):
@@ -120,7 +120,7 @@ def enrich(conn, payload):
     profile = payload['local_profile'] = saved.get('profile', PROFILE)
     for job in payload['job_readiness']:
         key = f"{job['silver_job_id']}@{job['last_checked']}"
-        facts = saved.get(key, FACTS)
+        facts = {**FACTS, **saved.get(key, {})}
         job.update(local_key=key, local_facts=facts)
         evaluate(job, profile, facts)
     return payload

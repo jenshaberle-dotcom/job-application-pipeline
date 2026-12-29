@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 type Fields = Record<string, string>;
 const labels: Fields = {
+  review: "Meine Bewertung", note: "Privater Vermerk",
   prefer: "Bevorzugt (+2)", lower: "Nachrangig (-1)", exclude: "Ausschluss",
   ideal: "Abholung ideal bis (+1 / -1)", latest: "Regulär spätestens (hart)",
   salary: "Wunsch brutto EUR/Monat (+1 / -1)", permanent: "Unbefristet bevorzugen (+1)",
@@ -36,7 +37,7 @@ export function Preferences({values, id, refresh}: {values: Fields; id: string; 
         <small>{profile ? "Kommagetrennte Wortteile in Titel und Tätigkeit. Verneinungen und Kooperationen werden teilweise erkannt. Bitte prüfen. Pluspunkte sind keine Eignungszusage." :
           "Nur belegte Angaben eintragen. Einzelne späte Termine zählen nicht als reguläres Ende. Gilt bis zur nächsten Quellenprüfung."}</small>
         {Object.entries(values).map(([key,value]) => {
-          const choices = key === "view" ? decisions : key === "permanent" || key === "flexible" ?
+          const choices = key === "review" ? {interesting:"Interessant",not_relevant:"Nicht relevant",unsure:"Unsicher"} : key === "view" ? decisions : key === "permanent" || key === "flexible" ?
             (profile ? {ja:"Ja (+1)"} : {ja:"Ja",nein:"Nein"}) : null;
           const kind = ["end","ideal","latest"].includes(key) ? "time" : ["salary","travel","pay"].includes(key) ? "number" : "text";
           return <label key={key} style={{display:"grid",gridTemplateColumns:"1fr 48%",gap:8}}>

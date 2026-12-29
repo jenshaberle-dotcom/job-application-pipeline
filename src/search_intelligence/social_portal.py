@@ -10,6 +10,20 @@ from .social_research import Link, Page, Signal, research
 from .social_transport import BA, Blocked, Reader, endpoint
 
 
+def ba_fields(row):
+    modes = [name for suffix, name in (
+        ('Vollzeit', 'Vollzeit'), ('TeilzeitVormittag', 'Teilzeit vormittags'),
+        ('TeilzeitNachmittag', 'Teilzeit nachmittags'), ('TeilzeitAbend', 'Teilzeit abends'),
+        ('TeilzeitFlexibel', 'Teilzeit flexibel'), ('SchichtNachtWochenende', 'Schicht/Nacht/Wochenende')
+    ) if row.get('arbeitszeit' + suffix) is True]
+    fields = {'Arbeitszeitmodelle': ', '.join(modes)} if modes else {}
+    try:
+        fields['Erstveröffentlichung'] = date.fromisoformat(row.get('datumErsteVeroeffentlichung')).isoformat()
+    except (ValueError, TypeError):
+        pass
+    return tuple(fields.items())
+
+
 def ba_signals(api_key, endpoint_url=BA):
     if not api_key:
         raise Blocked("missing BA access")
@@ -21,7 +35,7 @@ def ba_signals(api_key, endpoint_url=BA):
         town = locations[0].get('adresse', {}).get('ort')
         if town and row.get('firma') and row.get('stellenangebotsTitel'):
             # Sensor reference stays separate from the employer identifier.
-            yield row.get('referenznummer'), Signal(row['firma'], row['stellenangebotsTitel'], town)
+            yield row.get('referenznummer'), Signal(row['firma'], row['stellenangebotsTitel'], town, sensor_fields=ba_fields(row))
 
 
 class Document(HTMLParser):

@@ -7,7 +7,7 @@ import re
 from .social_census import import_preview
 from .social_direct import find_direct
 from .social_portal import Portal, Signal, ba_signals
-from .social_preview import save_direct, save_review
+from .social_preview import save_direct, save_review, save_ba_fields
 from .social_transport import BA_SAMPLE
 
 # Independently reviewed public listings. The regional association and the
@@ -112,7 +112,10 @@ def acquire(conn, archive, publish):
             save_direct(conn, ref, signal, listing, evidence)
             state['verified'] += 1
         else:
-            save_review(conn, 'BA', ref, signal, agency[-1] if agency else now(), reason)
+            stamp = agency[-1] if agency else now()
+            save_review(conn, 'BA', ref, signal, stamp, reason)
+            if signal.sensor_fields:
+                save_ba_fields(conn, ref, stamp, signal)
             if agency:
                 social_agency.save(conn, agency)
         state['ba'] += 1
@@ -173,7 +176,14 @@ def observe_census(conn, board, link):
                 checked.isoformat(), 'Personalwesen oder Arbeitsrecht' if excluded else
                 'Portalhinweis: Rechtstr\u00e4ger, SOCIAL-Eignung oder Frist offen', excluded=excluded)
     if identity:
+        from .social_direct import facts, attributes
+        from .social_preview import save_census_fields
+        details, _ = facts(doc, Signal(ASSOCIATION, title, 'Hannover'))
+        fields = {k: ' / '.join(v) for k, v in attributes(doc).items()}
+        fields.update(Veröffentlichung=details[0].isoformat(), Umfang=details[2]+' Wochenstunden',
+                      Vertrag=details[3])
         with conn:
+            save_census_fields(conn, link.url, checked.isoformat(), fields)
             conn.execute('''CREATE TABLE IF NOT EXISTS census_details (
                 url TEXT PRIMARY KEY, listing TEXT, identifier TEXT, deadline TEXT, checked TEXT)''')
             conn.execute('INSERT OR REPLACE INTO census_details VALUES (?,?,?,?,?)',
