@@ -54,8 +54,8 @@ class Reader:
         self.last = 0
         self.deadline = None
 
-    def read(self, url, *, api_key=None):
-        if api_key and url != BA:
+    def read(self, url, *, api_key=None, asset=None):
+        if api_key and url not in (BA, BA_SAMPLE):
             raise Blocked("invalid credential destination")
         if self.deadline is None:
             self.deadline = time.monotonic() + 40
@@ -84,7 +84,10 @@ class Reader:
                         raise Blocked("redirect denied")
                     url = urljoin(url, r.getheader('Location'))
                     continue
-                if r.status != 200 or r.headers.get_content_type() != ('application/json' if api_key else 'text/html'):
+                types = {"script": ("application/javascript", "text/javascript"),
+                         "stylesheet": ("text/css",),
+                         None: ("application/json" if api_key else "text/html",)}[asset]
+                if r.status != 200 or r.headers.get_content_type() not in types:
                     raise Blocked(f"unexpected response {r.status}")
                 data = bytearray()
                 while chunk := r.read1(16384):
@@ -101,3 +104,4 @@ class Reader:
 
 BA = ('https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs'
       '?was=Sozialarbeit&wo=Hannover&umkreis=10&page=1&size=5&angebotsart=1')
+BA_SAMPLE = BA.replace('size=5&', 'size=100&')
