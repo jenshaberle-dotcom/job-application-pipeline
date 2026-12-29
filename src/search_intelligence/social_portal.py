@@ -107,6 +107,7 @@ class Portal:
         self.checked = {}
         self.target = None
         self.reasons = {}
+        self.sensor_requests = 0
 
     def document(self, url):
         if self.reader.stopped:
@@ -198,7 +199,7 @@ class Portal:
             company, title, town, ref, original_url=url, posted=job['datePosted'],
             deadline=job['validThrough']), active=active)
 
-    def lookup(self, signal):
+    def lookup(self, signal, *, ba_ref=None):
         if signal.employer != self.employer:
             raise Blocked("wrong employer")
         if self.target is not None:
@@ -213,5 +214,20 @@ class Portal:
                 and signal.original_url in self.routes and signal.original_url in self.cache):
             result = replace(result, status='exact_match', detail_url=signal.original_url,
                              trace=result.trace + (('verified_url_and_dates', signal.original_url),))
+        if (ba_ref and result.status == 'review' and not self.reader.stopped and not self.ats
+                and not any((signal.employer_ref, signal.original_url, signal.posted, signal.deadline))
+                and any(url in self.cache for url in self.routes)):
+            from .social_search import DIRECT
+            from .social_direct import find_direct
+            if DIRECT.get(signal.employer) == self.listing:
+                try:
+                    evidence, _ = find_direct(self, signal, ba_ref, observed_only=True)
+                except (OSError, ValueError, TypeError, KeyError):
+                    evidence = None
+                if evidence:
+                    result = replace(result, status='exact_match', detail_url=evidence.url,
+                                     trace=result.trace + (('direct_corroborated', evidence.url),))
+                else:
+                    result = replace(result, trace=result.trace + (('direct_unresolved', self.listing),))
         self.cache.clear()
         return result

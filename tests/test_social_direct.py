@@ -122,3 +122,29 @@ class CensusOriginalTests(unittest.TestCase):
                 self.assertEqual(original(db, self.link.url), self.detail.source)
                 self.board.routes.clear()
                 self.assertIsNone(original(db, self.link.url))
+
+
+class ObservedOnlyTests(unittest.TestCase):
+    def lookup(self, ref='123', second=False, approved=True):
+        sensor = 'https://www.arbeitsagentur.de/jobsuche/jobdetail/123'
+        detail = ROOT+'/detail'
+        portal = Portal('Verein', ROOT)
+        body = f'<a href="{detail}">{TARGET.title}</a>'
+        if second:
+            body += f'<a href="{ROOT}/other">{TARGET.title}</a>'
+        portal.cache[ROOT] = Document(ROOT, body)
+        portal.cache[detail] = doc(detail)
+        if second:
+            portal.cache[ROOT+'/other'] = doc(ROOT+'/other')
+        with patch.dict('src.search_intelligence.social_search.DIRECT',
+                        {'Verein': ROOT} if approved else {}, clear=True), patch(
+                'src.search_intelligence.social_direct.Reader.read', return_value=(sensor, '')), patch(
+                'src.search_intelligence.social_direct.Document',
+                return_value=doc(sensor, url=sensor, identifier={'name':'Verein','value':ref})):
+            return portal.lookup(TARGET, ba_ref='123')
+
+    def test_only_observed_and_corroborated(self):
+        self.assertEqual(self.lookup().detail_url, ROOT+'/detail')
+        self.assertIsNone(self.lookup(ref='other').detail_url)
+        self.assertIsNone(self.lookup(second=True).detail_url)
+        self.assertIsNone(self.lookup(approved=False).detail_url)

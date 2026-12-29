@@ -30,7 +30,7 @@ def grade(ref, expected, result):
     return 'false_confirmation'
 
 
-def compare(candidate, signal, new_portal, legacy=None):
+def compare(candidate, signal, new_portal, legacy=None, *, ba_ref=None):
     """No cross-arm result reuse. A requires a real legacy retrieval callback."""
     if (candidate.company_name != signal.employer or candidate.status != 'discovery'
             or candidate.discovery_source_class != 'public_job_api_discovery'):
@@ -60,10 +60,13 @@ def compare(candidate, signal, new_portal, legacy=None):
                                     ((verdict, page.final_url),))
             else:
                 route = candidate.candidate_url if arm == 'C' else ''
-                result = portal.lookup(replace(signal, portal=route or ''))
+                target = replace(signal, portal=route or '')
+                result = portal.lookup(target, ba_ref=ba_ref) if ba_ref else portal.lookup(target)
         except OSError:
             result = Result('unavailable', None, ())
-        reports[arm] = dict(result=result, seconds=monotonic()-started,
-                            requests=portal.reader.requests if portal is not None else 0,
+        requests = portal.reader.requests if portal is not None else 0
+        if ba_ref and portal is not None:
+            requests += portal.sensor_requests
+        reports[arm] = dict(result=result, seconds=monotonic()-started, requests=requests,
                             actions=len(result.trace), model_calls=0)
     return reports

@@ -73,15 +73,28 @@ def corroborate(signal, sensor, detail, checked):
         return None
 
 
-def find_direct(portal, signal, ref):
+def find_direct(portal, signal, ref, *, observed_only=False):
     """Portal must already have an independently approved direct employer binding."""
     if signal.employer != portal.employer or not re.fullmatch(r'[A-Za-z0-9_-]+', ref):
         raise Blocked('invalid route')
     sensor_url = 'https://www.arbeitsagentur.de/jobsuche/jobdetail/' + ref
-    final, body = Reader([sensor_url]).read(sensor_url)
+    sensor_reader = Reader([sensor_url])
+    try:
+        final, body = sensor_reader.read(sensor_url)
+    finally:
+        if observed_only:
+            portal.sensor_requests += sensor_reader.requests
     sensor = Document(final, body)
     if sensor.challenge:
         raise Blocked('sensor challenge')
+    if observed_only:
+        if final != sensor_url or len(sensor.jobs) != 1:
+            return None, []
+        job = sensor.jobs[0]
+        marker = job.get('identifier')
+        if (job.get('url') != sensor_url or not isinstance(marker, dict)
+                or marker.get('value') != ref or marker.get('name') != signal.employer):
+            return None, []
     terms = {w for w in words(signal.title) if len(w) >= 4}
     if len(terms) < 3:
         return None, []
@@ -94,6 +107,8 @@ def find_direct(portal, signal, ref):
     ranked.sort(reverse=True)
     plausible = [u for score, u in ranked if score >= max(3, len(terms) * .6)]
     if len(plausible) != 1:
+        return None, ranked[:5]
+    if observed_only and plausible[0] not in portal.cache:
         return None, ranked[:5]
     doc = portal.document(plausible[0])
     return corroborate(signal, sensor, doc, datetime.now(timezone.utc)), ranked[:5]
