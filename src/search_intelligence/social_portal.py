@@ -137,8 +137,10 @@ class Portal:
             prefix = urlsplit(self.listing).path.rstrip('/') + '/'
             slug = u.path.removeprefix(prefix)
             # Some reviewed job indexes link to numeric siblings, not children.
-            indexed = (prefix == '/jobs/index.php/' and u.hostname == self.host and not u.query
-                       and re.fullmatch(r'/jobs/[1-9][0-9]*/[a-z0-9-]+/?', u.path))
+            indexed = (u.hostname == self.host and not u.query and (
+                (prefix == '/jobs/index.php/' and re.fullmatch(r'/jobs/[1-9][0-9]*/[a-z0-9-]+/?', u.path))
+                or (prefix in ('/karriere/index.htm/', '/karriere/index.html/')
+                    and re.fullmatch(r'/karriere/[1-9][0-9]*-[a-z0-9-]+[.]html?', u.path))))
             if (indexed or u.hostname == self.host and u.path.startswith(prefix) and not u.query
                     and re.fullmatch(r'(?:(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+/){0,1}(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+/?', slug)
                     or url in self.ats or tenant_detail(self.listing, url)):

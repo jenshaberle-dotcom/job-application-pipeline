@@ -149,3 +149,15 @@ class IndexTests(unittest.TestCase):
         self.assertEqual([link.url for link in p.discover()], [others[0], detail])
         p.target = TARGET
         self.assertEqual([link.url for link in p.observe(index).links], [detail])
+
+    def test_static_career_index_accepts_only_observed_numbered_siblings(self):
+        root = 'https://employer.example/karriere/'
+        listing = root+'index.htm'
+        detail = root+'80-beratung.htm'
+        rejected = [root+'kontakt.htm', root+'80-beratung.pdf', detail+'?apply=1',
+                    detail.replace('employer.', 'other.'), root+'80-beratung.htm/extra']
+        p = Portal('Verein', listing)
+        page = ''.join(f'<a href="{u}">Beratung</a>' for u in [detail, *rejected])
+        p.reader.read = Mock(return_value=(listing, page))
+        self.assertEqual([link.url for link in p.discover()], [detail])
+        self.assertEqual(p.reader.allowed, {listing, detail})
