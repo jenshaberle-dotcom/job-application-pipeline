@@ -135,7 +135,10 @@ class Portal:
                 continue
             prefix = urlsplit(self.listing).path.rstrip('/') + '/'
             slug = u.path.removeprefix(prefix)
-            if (u.hostname == self.host and u.path.startswith(prefix) and not u.query
+            # Some reviewed job indexes link to numeric siblings, not children.
+            indexed = (prefix == '/jobs/index.php/' and u.hostname == self.host and not u.query
+                       and re.fullmatch(r'/jobs/[1-9][0-9]*/[a-z0-9-]+/?', u.path))
+            if (indexed or u.hostname == self.host and u.path.startswith(prefix) and not u.query
                     and re.fullmatch(r'(?:(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+/){0,1}(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+/?', slug)
                     or url in self.ats or tenant_detail(self.listing, url)):
                 self.routes[url] = label
@@ -154,7 +157,11 @@ class Portal:
 
     def observe(self, url):
         if url == self.listing:
-            return Page(url, self.discover(), True)
+            links = self.discover()
+            if self.target:
+                exact = tuple(link for link in links if link.label.casefold() == self.target.title.casefold())
+                links = exact or links
+            return Page(url, links, True)
         if url not in self.routes:
             self.discover()
         if url not in self.routes:

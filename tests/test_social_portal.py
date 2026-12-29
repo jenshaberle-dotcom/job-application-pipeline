@@ -135,3 +135,17 @@ class ReviewedTenantTests(unittest.TestCase):
         p.reader.read.return_value = (detail, posting(detail,
             hiringOrganization={'name': TARGET.employer, '@id': 'ID72'}))
         self.assertIsNone(p.observe(detail).detail)
+
+
+class IndexTests(unittest.TestCase):
+    def test_index_numeric_sibling_and_reuse(self):
+        index = LIST+'/index.php'
+        p = Portal(TARGET.employer, index)
+        detail = LIST+'/35/beratung'
+        others = [LIST+'/37/other', detail+'?apply=1', LIST+'/apply/form',
+                  'https://other.example/jobs/35/beratung', LIST+'/35/../beratung']
+        page = ''.join(f'<a href="{u}">Other</a>' for u in others)
+        p.reader.read = Mock(return_value=(index, page+f'<a href="{detail}">Beratung</a>'))
+        self.assertEqual([link.url for link in p.discover()], [others[0], detail])
+        p.target = TARGET
+        self.assertEqual([link.url for link in p.observe(index).links], [detail])
