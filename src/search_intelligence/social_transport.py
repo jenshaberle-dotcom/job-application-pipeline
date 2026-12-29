@@ -1,0 +1,103 @@
+"""Read-only HTTPS for individually reviewed public research routes."""
+import http.client
+import ipaddress
+import re
+import socket
+import time
+from urllib.parse import urljoin, urlsplit
+
+
+class Blocked(OSError):
+    pass
+
+
+def endpoint(url):
+    if not url.isascii() or re.search(r'[\\\s\x00-\x1f\x7f#]|%(?![a-fA-F0-9]{2})', url):
+        raise Blocked("invalid URL")
+    try:
+        u = urlsplit(url)
+        if (u.scheme != 'https' or not u.hostname or u.netloc != u.hostname
+                or not re.fullmatch(r'[a-z0-9.-]+\.[a-z]{2,}', u.hostname)
+                or u.hostname.endswith(('.local', '.localhost', '.internal'))
+                or u.path.startswith('//')):
+            raise Blocked("invalid origin")
+    except ValueError as exc:
+        raise Blocked("invalid URL") from exc
+    return u
+
+
+def public_address(host):
+    answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    if not answers:
+        raise Blocked("no address")
+    for answer in answers:
+        ip = ipaddress.ip_address(answer[4][0])
+        if (not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_link_local
+                or (ip.version == 6 and (ip.ipv4_mapped or ip.sixtofour or ip.teredo))):
+            raise Blocked("non-public address")
+    return answers[0][4][0]
+
+
+class PinnedHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        # Connect only to the reviewed numeric answer. Keep TLS and Host on the DNS name.
+        ip = public_address(self.host)
+        with socket.create_connection((ip, 443), timeout=self.timeout) as raw:
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+
+class Reader:
+    def __init__(self, allowed):
+        self.allowed = frozenset(allowed)
+        self.stopped = False
+        self.requests = 0
+        self.last = 0
+        self.deadline = None
+
+    def read(self, url, *, api_key=None):
+        if api_key and url != BA:
+            raise Blocked("invalid credential destination")
+        if self.deadline is None:
+            self.deadline = time.monotonic() + 40
+        for hop in range(4):
+            if self.stopped or url not in self.allowed or self.requests >= 14:
+                raise Blocked("outside authorization or budget")
+            u = endpoint(url)
+            time.sleep(max(0, self.last + 1 - time.monotonic()))
+            self.last = time.monotonic()
+            remaining = self.deadline - self.last
+            if remaining <= 0:
+                raise Blocked("time budget")
+            self.requests += 1
+            conn = PinnedHTTPS(u.hostname, timeout=min(4, remaining))
+            try:
+                headers = {'User-Agent': 'JAP-Classic/1.0 (public job research)'}
+                if api_key:
+                    headers['X-API-Key'] = api_key
+                conn.request('GET', (u.path or '/') + ('?' + u.query if u.query else ''), headers=headers)
+                r = conn.getresponse()
+                if r.status in (401, 403, 407, 429, 503):
+                    self.stopped = True
+                    raise Blocked("access restriction")
+                if r.status in (301, 302, 303, 307, 308):
+                    if api_key or not r.getheader('Location'):
+                        raise Blocked("redirect denied")
+                    url = urljoin(url, r.getheader('Location'))
+                    continue
+                if r.status != 200 or r.headers.get_content_type() != ('application/json' if api_key else 'text/html'):
+                    raise Blocked(f"unexpected response {r.status}")
+                data = bytearray()
+                while chunk := r.read1(16384):
+                    data.extend(chunk)
+                    if len(data) > 1_000_000 or time.monotonic() > self.deadline:
+                        raise Blocked("response budget")
+                return url, data.decode('utf-8')
+            except (http.client.HTTPException, UnicodeError, ValueError) as exc:
+                raise Blocked("invalid response") from exc
+            finally:
+                conn.close()
+        raise Blocked("redirect limit")
+
+
+BA = ('https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs'
+      '?was=Sozialarbeit&wo=Hannover&umkreis=10&page=1&size=5&angebotsart=1')

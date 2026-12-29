@@ -1,0 +1,174 @@
+"""Read-only search of a reviewed public employer listing, scoped to one lookup."""
+from datetime import date, datetime, timezone
+from html.parser import HTMLParser
+import json
+import re
+from urllib.parse import quote, urljoin, urlsplit
+
+from .social_research import Link, Page, Signal, research
+from .social_transport import BA, Blocked, Reader, endpoint
+
+
+def ba_signals(api_key):
+    if not api_key:
+        raise Blocked("missing BA access")
+    payload = json.loads(Reader([BA]).read(BA, api_key=api_key)[1])
+    for row in payload.get('ergebnisliste', payload.get('stellenangebote', [])):
+        locations = row.get('stellenlokationen', [])
+        if len(locations) != 1:
+            continue
+        town = locations[0].get('adresse', {}).get('ort')
+        if town and row.get('firma') and row.get('stellenangebotsTitel'):
+            # Sensor reference stays separate from the employer identifier.
+            yield row.get('referenznummer'), Signal(row['firma'], row['stellenangebotsTitel'], town)
+
+
+class Document(HTMLParser):
+    def __init__(self, url, body):
+        super().__init__()
+        self.url = url
+        self.links = {}
+        self.jobs = []
+        self.title = ''
+        self.anchor = None
+        self.heading = self.ld = self.skip = self.challenge = False
+        self.feed(body)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == 'input' and a.get('type') == 'password':
+            self.challenge = True
+        if tag in ('script', 'style', 'template', 'noscript'):
+            self.skip = True
+            self.ld = tag == 'script' and a.get('type') == 'application/ld+json'
+        if self.skip:
+            return
+        if tag == 'h1':
+            self.heading = True
+        if tag == 'a' and a.get('href') and 'hidden' not in a and a.get('aria-hidden') != 'true':
+            self.anchor = urljoin(self.url, quote(a['href'], safe=':/?&=%*+@,;-_#'))
+            self.label = ''
+
+    def handle_endtag(self, tag):
+        if tag in ('script', 'style', 'template', 'noscript'):
+            self.ld = self.skip = False
+        if tag == 'h1':
+            self.heading = False
+        if tag == 'a' and self.anchor:
+            if self.label.strip():
+                self.links.setdefault(self.anchor, ' '.join(self.label.split()))
+            self.anchor = None
+
+    def handle_data(self, data):
+        if self.ld:
+            try:
+                obj = json.loads(data)
+            except (ValueError, RecursionError):
+                return
+            if isinstance(obj, dict) and obj.get('@type') == 'JobPosting':
+                self.jobs.append(obj)
+        if self.skip:
+            return
+        if re.search(r'captcha|verify you are human|access denied|anmeldung erforderlich', data, re.I):
+            self.challenge = True
+        if self.heading:
+            self.title += data
+        if self.anchor:
+            self.label += data
+
+
+class Portal:
+    """Use only with an independently approved employer listing and explicit ATS routes."""
+    def __init__(self, employer, listing, *, ats=()):
+        self.employer = employer
+        self.listing = listing
+        self.host = endpoint(listing).hostname
+        self.ats = frozenset(ats)  # exact delegated detail URLs, including tenant
+        self.reader = Reader([listing])
+        self.cache = {}
+        self.routes = {}
+        self.checked = {}
+        self.target = None
+        self.reasons = {}
+
+    def document(self, url):
+        if self.reader.stopped:
+            raise Blocked("challenge")
+        if url not in self.cache:
+            final, body = self.reader.read(url)
+            if final != url:
+                raise Blocked("changed identity")
+            try:
+                doc = Document(final, body)
+            except (ValueError, AssertionError) as exc:
+                raise Blocked("invalid document") from exc
+            if doc.challenge:
+                self.reader.stopped = True
+                raise Blocked("challenge")
+            self.cache[url] = doc
+            self.checked[url] = datetime.now(timezone.utc).isoformat()
+        return self.cache[url]
+
+    def discover(self):
+        listing = self.document(self.listing)
+        for url, label in listing.links.items():
+            try:
+                u = endpoint(url)
+            except Blocked:
+                continue
+            prefix = urlsplit(self.listing).path.rstrip('/') + '/'
+            slug = u.path.removeprefix(prefix)
+            if (u.hostname == self.host and u.path.startswith(prefix) and not u.query
+                    and re.fullmatch(r'(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+', slug)
+                    or url in self.ats):
+                self.routes[url] = label
+        self.reader.allowed = frozenset([self.listing, *self.routes])
+        return tuple(Link(k, v) for k, v in self.routes.items())
+
+    def search(self, query):
+        words = set(re.findall(r'\w+', query.casefold()))
+        links = self.discover()
+        if self.target is not None:
+            exact = [link for link in links if link.label.casefold() == self.target.title.casefold()]
+            if exact:
+                return exact[:5]
+        return sorted(links, key=lambda link: -len(
+            words.intersection(re.findall(r'\w+', link.label.casefold()))))[:5]
+
+    def observe(self, url):
+        if url == self.listing:
+            return Page(url, self.discover(), True)
+        if url not in self.routes:
+            self.discover()
+        if url not in self.routes:
+            raise Blocked("no employer delegation")
+        doc = self.document(url)
+        if len(doc.jobs) != 1:
+            self.reasons[url] = 'missing_or_ambiguous_jobposting'
+            return Page(url)
+        job = doc.jobs[0]
+        try:
+            title = job['title']
+            company = job['hiringOrganization']['name']
+            town = job['jobLocation']['address']['addressLocality']
+            ref = job['identifier']['value']
+            if (not all(isinstance(x, str) and x.strip() for x in (title, company, town, ref))
+                    or company != self.employer or job['url'] != url
+                    or title != doc.title.strip() or title != self.routes[url]):
+                return Page(url)
+            today = datetime.now(timezone.utc).date()
+            active = date.fromisoformat(job['datePosted']) <= today < date.fromisoformat(job['validThrough'])
+        except (KeyError, TypeError, ValueError):
+            return Page(url)
+        return Page(url, employer_bound=True, detail=Signal(company, title, town, ref), active=active)
+
+    def lookup(self, signal):
+        if signal.employer != self.employer:
+            raise Blocked("wrong employer")
+        if self.target is not None:
+            raise Blocked("create a fresh portal for revalidation")
+        self.target = signal
+        result = research(signal, search=self.search, observe=self.observe)
+        self.cache.clear()
+        return result

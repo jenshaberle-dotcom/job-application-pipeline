@@ -1,0 +1,98 @@
+from dataclasses import replace
+import json
+import socket
+import unittest
+from unittest.mock import Mock, patch
+
+from src.search_intelligence.social_portal import Portal, Signal, ba_signals
+from src.search_intelligence.social_transport import Blocked, Reader, public_address
+
+LIST = 'https://employer.example/jobs'
+DETAIL = LIST + '/72'
+ATS = 'https://ats.example/unit/72'
+TARGET = Signal('Verein', 'Beratung', 'Hannover', 'ID72')
+
+
+def posting(url=DETAIL, **changes):
+    facts = dict(title=TARGET.title, hiringOrganization={'name': TARGET.employer},
+                 identifier={'value': TARGET.employer_ref}, url=url,
+                 jobLocation={'address': {'addressLocality': TARGET.town}},
+                 datePosted='2020-01-01', validThrough='2099-01-01')
+    facts.update(changes)
+    return '<h1>Beratung</h1><script type="application/ld+json">' + json.dumps(
+        {'@type': 'JobPosting', **facts}) + '</script>'
+
+
+def portal(body, url=DETAIL, ats=()):
+    p = Portal(TARGET.employer, LIST, ats=ats)
+    pages = {LIST: f'<a href="{url}">Beratung</a>', url: body}
+    p.reader.read = Mock(side_effect=lambda u: (u, pages[u]))
+    return p
+
+
+class PortalTests(unittest.TestCase):
+    def test_census_discovery_before_detail(self):
+        p = portal(posting())
+        self.assertEqual(p.discover()[0].url, DETAIL)
+        self.assertEqual(p.reader.read.call_count, 1)
+        self.assertEqual(p.lookup(TARGET).detail_url, DETAIL)
+        self.assertEqual(p.reader.read.call_count, 2)
+
+    def test_no_assertion_without_observation(self):
+        for html in ('<h1>Beratung</h1>', '{"active":true,"employer_bound":true}',
+                     posting(validThrough='2021-01-01'), posting(validThrough=None),
+                     posting(identifier={'value': 'ID73'}), posting(url=LIST),
+                     posting(hiringOrganization={'name': 'Other'}), posting() * 2):
+            with self.subTest(html=html):
+                self.assertIsNone(portal(html).lookup(TARGET).detail_url)
+
+    def test_tenant_and_host_and_official_link(self):
+        for url in (ATS.replace('unit', 'other'), ATS.replace('ats.', 'other.')):
+            p = portal(posting(url), url, [ATS])
+            self.assertFalse(p.discover())
+            self.assertRaises(Blocked, p.observe, ATS)
+        self.assertEqual(portal(posting(ATS), ATS, [ATS]).lookup(TARGET).detail_url, ATS)
+
+    def test_challenge_and_no_invented_links(self):
+        p = portal('CAPTCHA')
+        self.assertIsNone(p.lookup(TARGET).detail_url)
+        self.assertTrue(p.reader.stopped)
+        self.assertEqual(p.reader.read.call_count, 2)
+        self.assertRaises(Blocked, portal(posting()).observe, LIST + '/invented')
+
+    @patch.object(Reader, 'read')
+    def test_ba_id_stays_separate(self, read):
+        row = dict(firma='Verein', stellenangebotsTitel='Beratung', referenznummer='ID72',
+                   stellenlokationen=[{'adresse': {'ort': 'Hannover'}}])
+        read.return_value = ('', json.dumps({'ergebnisliste': [row]}))
+        ref, signal = next(ba_signals('fixture'))
+        self.assertEqual(ref, 'ID72')
+        self.assertEqual(signal.employer_ref, '')
+        self.assertEqual(portal(posting()).lookup(signal).trace[1][0], 'review_identity')
+
+    @patch.object(socket, 'getaddrinfo')
+    def test_mixed_dns(self, dns):
+        for ip in ('::1', '10.0.0.1', '169.254.169.254', 'fe80::1', '127.0.0.1', '::ffff:127.0.0.1'):
+            dns.return_value = [(0, 0, 0, '', (x, 443)) for x in ('8.8.8.8', ip)]
+            self.assertRaises(Blocked, public_address, 'employer.example')
+
+    @patch('src.search_intelligence.social_transport.PinnedHTTPS')
+    def test_redirect_outside_policy(self, conn):
+        r = conn.return_value.getresponse.return_value
+        r.status = 302
+        for url in ('https://169.254.169.254/', 'https://other.example/', 'http://employer.example'):
+            r.getheader.return_value = url
+            self.assertRaises(Blocked, Reader([LIST]).read, LIST)
+        self.assertEqual(conn.call_count, 3)
+
+    def test_fresh_revalidation_required(self):
+        p = portal(posting())
+        p.lookup(TARGET)
+        self.assertFalse(p.cache)
+        self.assertRaises(Blocked, p.lookup, TARGET)
+
+    @patch('src.search_intelligence.social_transport.PinnedHTTPS')
+    def test_reject_credentials_before_open(self, conn):
+        for url in ('https://user:secret@employer.example/', 'https://employer.example:444/'):
+            self.assertRaises(Blocked, Reader([url]).read, url)
+        conn.assert_not_called()
