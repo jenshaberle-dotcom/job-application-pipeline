@@ -12,6 +12,7 @@ import "./operator-demo-hardening.css";
 
 type Job = {
   employer_url?: string;
+  comparison_url?: string;
   origin?: string; last_checked?: string; review_reason?: string;
   silver_job_id: number;
   product_rank?: number;
@@ -987,6 +988,9 @@ function Jobs({
             <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
               <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>
           </>}
+          {selected.product_readiness_status === "review" && selected.comparison_url &&
+            /^https:\/\/sewo-online\.de\/(?:[a-z0-9-]+\/){1,6}$/.test(selected.comparison_url) &&
+            <a className="ow-primary-link" href={selected.comparison_url} target="_blank" rel="noreferrer">Arbeitgeberkandidat vergleichen</a>}
           {selected.product_readiness_status === "review" && selected.employer_url &&
             /^https:\/\/www\.perso-plankontor\.de\/jobs\/job\/[a-z0-9-]+-[1-9][0-9]+$/.test(selected.employer_url) &&
             <a className="ow-primary-link" href={selected.employer_url} target="_blank" rel="noreferrer">Arbeitgeberanzeige vergleichen</a>}

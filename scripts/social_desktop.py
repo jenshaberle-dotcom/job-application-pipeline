@@ -17,6 +17,16 @@ def original(db, url):
     conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)
     try:
         rows = preview_payload(conn)['job_readiness']
+        if url and any(r.get('comparison_url') == url for r in rows):
+            from src.search_intelligence import social_routes
+            matches = conn.execute('''SELECT r.employer,r.title,r.city,c.* FROM comparison_routes c
+                JOIN social_reviews r ON r.ref=c.ref AND r.checked=c.checked
+                WHERE r.origin='BA' AND r.status='review' AND c.url=?''', (url,)).fetchall()
+            if len(matches) != 1:
+                return None
+            row = matches[0]
+            current = social_routes.discover(Signal(*row[:3]), row[3])
+            return current[1] if current and current[0][:6] == row[3:9] else None
         if url and any(r.get('employer_url') == url for r in rows):
             from src.search_intelligence import social_agency
             linked = conn.execute('''SELECT r.ref,r.employer,r.title,r.city,e.external,e.number

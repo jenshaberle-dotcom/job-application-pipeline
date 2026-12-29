@@ -100,6 +100,28 @@ def preview_payload(connection):
                                              if len({ba, external, posted}) > 1 else 'Zuordnung offen')
             except (ValueError, TypeError):
                 continue
+    if 'comparison_routes' in tables:
+        from .social_routes import ROOTS, local
+        for key, root, listing, url, start, hours, overlap, stamp in connection.execute(
+                '''SELECT r.id,c.root,c.listing,c.url,c.start,c.hours,c.overlap,c.checked
+                   FROM comparison_routes c JOIN social_reviews r ON r.ref=c.ref AND r.checked=c.checked
+                   WHERE r.origin='BA' AND r.status='review' '''):
+            row = reviews[1-2*key]
+            try:
+                now = datetime.now(timezone.utc)
+                if (ROOTS.get(row['company_name']) == root and row['city'] == 'Hannover'
+                        and local(root, listing) and local(root, url) and url != listing
+                        and timedelta(0) <= now-datetime.fromisoformat(stamp) < timedelta(hours=24)
+                        and now.date() < date.fromisoformat(start) and overlap >= 35):
+                    row['comparison_url'] = url
+                    row['source_warning'] = 'Arbeitgeberkandidat · keine bestätigte Zuordnung'
+                    row['source_details'] = {'Arbeitgeberseite → Stellenliste → Detail':
+                        {'Herkunft': listing, 'Beginn': start, 'Wochenstunden': hours,
+                         'Gemeinsame Wortfolgen': str(overlap)}}
+                else:
+                    row['review_reason'] = 'Arbeitgebervergleich erneut prüfen'
+            except (ValueError, TypeError):
+                row['review_reason'] = 'Arbeitgebervergleich offen'
     if 'ba_fields' in tables:
         for key, stamp, raw in connection.execute('''SELECT r.id,b.checked,b.data FROM ba_fields b
                 JOIN social_reviews r ON r.ref=b.ref AND r.checked=b.checked

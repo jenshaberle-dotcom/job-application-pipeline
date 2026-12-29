@@ -32,9 +32,10 @@ def acquire(conn, archive, publish):
         publish(snapshot)
         return snapshot
 
-    from . import social_state, social_ats, social_agency
+    from . import social_state, social_ats, social_agency, social_routes
     agency_index = None
     agency_count = 0
+    visited_roots = set()
     ats_attempted = False
     started = now()
     rows = []
@@ -67,7 +68,21 @@ def acquire(conn, archive, publish):
         evidence = None
         reason = 'BA-Hinweis ohne freigegebene Arbeitgeberroute'
         agency = None
-        if signal.employer == social_agency.COMPANY and agency_count < 8:
+        comparison = None
+        if signal.employer in social_routes.ROOTS and signal.employer not in visited_roots:
+            visited_roots.add(signal.employer)
+            report('Arbeitgeberseite und Stellenliste')
+            try:
+                found = social_routes.discover(signal, ref)
+                if found:
+                    comparison = found[0]
+                    reason = 'Arbeitgeberkandidat · Beginn, Stunden und Text stimmen überein. Frist und Identität offen.'
+                else:
+                    reason = 'Kein eindeutiger Stellenvergleich über die Arbeitgeberseite'
+            except SOURCE_ERRORS:
+                reason = 'Arbeitgeberroute nicht verifizierbar'
+                state['issues'].append('Arbeitgeberseite')
+        elif signal.employer == social_agency.COMPANY and agency_count < 8:
             report('Arbeitgeber')
             try:
                 if agency_index is None:
@@ -112,7 +127,9 @@ def acquire(conn, archive, publish):
             save_direct(conn, ref, signal, listing, evidence)
             state['verified'] += 1
         else:
-            stamp = agency[-1] if agency else now()
+            stamp = comparison[-1] if comparison else agency[-1] if agency else now()
+            if comparison:
+                social_routes.save(conn, comparison)
             save_review(conn, 'BA', ref, signal, stamp, reason)
             if signal.sensor_fields:
                 save_ba_fields(conn, ref, stamp, signal)
