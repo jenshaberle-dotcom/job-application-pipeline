@@ -19,6 +19,14 @@ def original(db, url):
         rows = preview_payload(conn)['job_readiness']
         if not any(r['source_url'] == url for r in rows):
             return None
+        if any(r['source_url'] == url and r['origin'] == 'Census' for r in rows):
+            from datetime import datetime, timezone
+            from src.search_intelligence.social_search import ASSOCIATION, BOARD, census_identity
+            saved = conn.execute('SELECT identifier,deadline FROM census_details WHERE url=?', (url,)).fetchone()
+            board = Portal(ASSOCIATION, BOARD)
+            board.discover()
+            identity = census_identity(board, url, datetime.now(timezone.utc))
+            return board.document(url).source if identity and identity == saved else None
         matches = conn.execute('SELECT ref, employer, title, city, listing, identifier FROM social_direct WHERE url=?',
                                (url,)).fetchall()
     finally:

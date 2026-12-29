@@ -82,6 +82,35 @@ def preview_payload(connection):
                                             if valid else 'Erneute Prüfung erforderlich'),
                              product_readiness_status='exact_match' if valid else 'review',
                              source_url=url if valid else None))
+    if 'census_details' in tables:
+        from .social_search import BOARD, ASSOCIATION
+        now = datetime.now(timezone.utc)
+        by_id = {j['silver_job_id']: j for j in jobs}
+        for key, url, listing, identifier, deadline, checked in connection.execute(
+                """SELECT r.id,d.* FROM census_details d JOIN social_reviews r
+                   ON r.origin='Census' AND r.ref=d.url AND r.checked=d.checked WHERE r.status='review'"""):
+            row = by_id[1-2*key]
+            import re
+            try:
+                active = (timedelta(0) <= now-datetime.fromisoformat(checked) < timedelta(hours=24)
+                          and now.date() < date.fromisoformat(deadline))
+            except (TypeError, ValueError):
+                active = False
+            if (not active or not re.fullmatch(re.escape(BOARD) + 'hannover/[A-Za-z0-9_*-]+/?', url)
+                    or listing != BOARD or not url.startswith(BOARD+'hannover/') or not identifier
+                    or row['company_name'] != ASSOCIATION or row['city'] != 'Hannover'):
+                continue
+            same = [j for j in jobs if j['origin'] == 'BA' and j['source_url'] == url]
+            if same:
+                if len(same) == 1 and all(row[k] == same[0][k] for k in ('company_name','title','city')):
+                    direct = connection.execute('SELECT identifier,listing FROM social_direct WHERE id=?',
+                                                (-same[0]['silver_job_id']//2,)).fetchone()
+                    if direct and tuple(direct) == (identifier, listing):
+                        same[0]['origin'] = 'BA + Census'
+                        jobs.remove(row)
+                continue
+            row.update(source_url=url, product_readiness_status='exact_match',
+                       review_reason='Census | Bewerbungsfrist ' + deadline)
     if 'social_preview_ba' in tables:
         refs = dict(connection.execute('SELECT id,sensor_ref FROM social_preview_ba'))
         for job in classic_rows(connection):

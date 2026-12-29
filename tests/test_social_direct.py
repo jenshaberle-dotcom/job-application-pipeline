@@ -63,3 +63,62 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(link(), match.url)
         save_review(db, 'BA', 'ref', TARGET, NOW.isoformat(), 'conflict')
         self.assertIsNone(link())
+
+
+class CensusOriginalTests(unittest.TestCase):
+    def setUp(self):
+        from src.search_intelligence.social_search import BOARD, ASSOCIATION
+        from src.search_intelligence.social_research import Link
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.link = Link(BOARD+'hannover/test-role/', 'Sozialarbeiter Beratung')
+        self.board = Portal(ASSOCIATION, BOARD)
+        self.board.routes[self.link.url] = self.link.label
+        self.detail = doc(self.link.url, title=self.link.label, hiringOrganization={'name': ASSOCIATION},
+                          identifier={'name': ASSOCIATION, 'value': '42'},
+                          jobLocation={'address': {'addressLocality': 'Hannover'}})
+        self.detail.title = self.link.label
+        self.board.cache[self.link.url] = self.detail
+
+    def test_source_order_and_replay(self):
+        from src.search_intelligence.social_search import observe_census
+        from src.search_intelligence.social_direct import Evidence
+        for _ in range(2):
+            observe_census(self.db, self.board, self.link)
+        row, = preview_payload(self.db)['job_readiness']
+        self.assertEqual((row['origin'], row['source_url']), ('Census', self.link.url))
+        signal = Signal(self.board.employer, self.link.label, 'Hannover')
+        evidence = Evidence(self.link.url, '42', NOW.date(), NOW.date()+timedelta(days=2), '18', 'test', NOW)
+        save_direct(self.db, 'sensor', signal, self.board.listing, evidence)
+        row, = preview_payload(self.db)['job_readiness']
+        self.assertEqual(row['origin'], 'BA + Census')
+        self.db.execute("UPDATE social_direct SET identifier='different'")
+        self.assertEqual(len(preview_payload(self.db)['job_readiness']), 2)
+
+    def test_withdrawn_expired_or_wrong_employer(self):
+        from src.search_intelligence.social_search import census_identity
+        for field, value in [('identifier', {'name': 'Other', 'value': 42}),
+                             ('validThrough', '2001-01-01'), ('title', 'Other')]:
+            with patch.dict(self.detail.jobs[0], {field: value}):
+                self.assertIsNone(census_identity(self.board, self.link.url, NOW))
+        self.board.routes.clear()
+        self.assertIsNone(census_identity(self.board, self.link.url, NOW))
+
+    def test_desktop_revalidates_after_reopen(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.social_desktop import original
+        from src.search_intelligence.social_search import observe_census
+        self.detail.source = '<h1>Test</h1>'
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / 'preview.db'
+            conn = sqlite3.connect(db)
+            try:
+                observe_census(conn, self.board, self.link)
+            finally:
+                conn.close()
+            with patch('scripts.social_desktop.Portal', return_value=self.board), \
+                    patch.object(self.board, 'discover'):
+                self.assertEqual(original(db, self.link.url), self.detail.source)
+                self.board.routes.clear()
+                self.assertIsNone(original(db, self.link.url))

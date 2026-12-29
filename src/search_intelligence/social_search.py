@@ -32,6 +32,7 @@ def acquire(conn, archive, publish):
         publish(snapshot)
         return snapshot
 
+    started = now()
     report('BA')
     try:
         # Same public client identifier as src.config, without dotenv in desktop.
@@ -83,12 +84,53 @@ def acquire(conn, archive, publish):
         local = [link for link in board.discover() if '/hannover/' in link.url.lower()]
         for link in local[:3]:
             report('Census')
-            title = board.document(link.url).title.strip() or link.label
-            if not title:
-                continue
-            save_review(conn, 'Census', link.url, Signal(ASSOCIATION, title, 'Hannover'),
-                        now(), 'Portalhinweis: Rechtstr\u00e4ger, SOCIAL-Eignung und Frist offen')
+            observe_census(conn, board, link)
             state['census'] += 1
     except SOURCE_ERRORS:
         state['issues'].append('Census')
+    from .social_preview import preview_payload
+    state['verified'] = sum(bool(row['source_url']) and row['last_checked'] >= started for row in preview_payload(conn)['job_readiness'])
     return report('Ende', 'partial' if state['issues'] else 'done')
+
+
+def census_identity(board, url, checked):
+    """A listed first-party detail must carry its own employer ID and deadline."""
+    from .social_direct import facts
+    try:
+        if (board.listing != BOARD or board.employer != ASSOCIATION
+                or not url.startswith(BOARD + 'hannover/') or url not in board.routes):
+            return None
+        doc = board.document(url)
+        title = board.routes[url]
+        if (doc.url != url or not re.search(r'\bsozial(?:arbeit|p[a\u00e4]dagog|paedagog)', title, re.I)
+                or re.search(r'abgelaufen|nicht mehr verf\u00fcgbar|bereits besetzt', doc.source, re.I)):
+            return None
+        details, _ = facts(doc, Signal(ASSOCIATION, title, 'Hannover'))
+        identifier = doc.jobs[0]['identifier']
+        value = identifier['value']
+        if (identifier['name'] == ASSOCIATION and type(value) in (int, str)
+                and str(value).strip() and details[0] <= checked.date() < details[1]):
+            return str(value), details[1].isoformat()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def observe_census(conn, board, link):
+    doc = board.document(link.url)
+    title = link.label or doc.title.strip()
+    if not title:
+        return
+    excluded = bool(re.search(r'\b(?:arbeitsrecht|personalsachbearbeitung|leitung personal)\b', title, re.I)
+                    and title in doc.title and not re.search('sozial', title, re.I))
+    checked = datetime.now(timezone.utc)
+    identity = None if excluded else census_identity(board, link.url, checked)
+    save_review(conn, 'Census', link.url, Signal(ASSOCIATION, title, 'Hannover'),
+                checked.isoformat(), 'Personalwesen oder Arbeitsrecht' if excluded else
+                'Portalhinweis: Rechtstr\u00e4ger, SOCIAL-Eignung oder Frist offen', excluded=excluded)
+    if identity:
+        with conn:
+            conn.execute('''CREATE TABLE IF NOT EXISTS census_details (
+                url TEXT PRIMARY KEY, listing TEXT, identifier TEXT, deadline TEXT, checked TEXT)''')
+            conn.execute('INSERT OR REPLACE INTO census_details VALUES (?,?,?,?,?)',
+                         (link.url, BOARD, *identity, checked.isoformat()))
