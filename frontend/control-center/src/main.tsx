@@ -1,3 +1,4 @@
+import { socialPreview } from "./preview";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import AboutPanel from "./AboutPanel";
@@ -26,13 +27,13 @@ createRoot(root).render(
     <RuntimeErrorBoundary>
       <ProductTruthProvider>
         <App />
-        <DataLayersTab />
+        {!socialPreview && <><DataLayersTab />
         <AboutPanel />
         <DemoOperatorHardening />
         <DemoProductPolish />
         <DemoTruthRibbon />
         <F4cSourceHealthSurface />
-        <ApplicationWorkspace />
+        <ApplicationWorkspace /></>}
       </ProductTruthProvider>
     </RuntimeErrorBoundary>
   </StrictMode>

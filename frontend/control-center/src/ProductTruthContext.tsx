@@ -1,3 +1,4 @@
+import { socialPreview } from "./preview";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { readProductTruth } from "./productPayloadRuntimeAdapter";
 
@@ -25,7 +26,7 @@ export function ProductTruthProvider({ children }: { children: ReactNode }) {
       setRefreshing(true);
       try {
         let mailboxSyncWarning: string | null = null;
-        try {
+        if (!socialPreview) try {
           const sync = await window.fetch("/api/v1/product-v1/mailbox-sync", {
             method: "POST",
             headers: { Accept: "application/json" },

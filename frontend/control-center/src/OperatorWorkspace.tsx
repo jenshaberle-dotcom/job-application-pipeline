@@ -1,3 +1,4 @@
+import { socialPreview } from "./preview";
 import { useEffect, useMemo, useState } from "react";
 import ApplicationSourceUpload from "./ApplicationSourceUpload";
 import JobReviewLabelControls, {
@@ -9,6 +10,7 @@ import "./operator-workspace-v2.css";
 import "./operator-demo-hardening.css";
 
 type Job = {
+  origin?: string; last_checked?: string; review_reason?: string;
   silver_job_id: number;
   product_rank?: number;
   title?: string | null;
@@ -675,7 +677,7 @@ function JobDetail({ job, payload, refresh, applicationStage, onOpenApplications
     <JobReviewLabelControls silverJobId={job.silver_job_id} currentLabel={job.review_label} captureAvailable={payload.review_label_capture?.available === true} refreshProductTruth={refresh} />
     <section className="ow-facts"><div><span>Candidate fit</span><b>{candidateFitText(job)}</b></div><div><span>Fit evidence</span><Status value={job.profile_fit_coverage_status === "profile_fit_complete" ? "complete" : "incomplete"} /></div>{profileFitFactorRows.map(([name, value]) => <div key={name}><span>{name}</span><Status value={value || "unknown"} /></div>)}</section>
     <section className="ow-score-card"><h3>Affinity</h3>{scoreRows.map(([name, value]) => <div key={name}><span>{name}</span><i><b style={{ width: `${Math.max(0, Math.min(100, value || 0))}%` }} /></i><strong>{scoreText(value)}</strong></div>)}{job.affinity_authority_status !== "authoritative" && <p className="ow-score-note">Affinity is not authoritative yet. Candidate Fit is evaluated separately above.</p>}</section>
-    <section className="ow-facts"><div><span>Lifecycle</span><Status value={job.lifecycle_status} /></div><div><span>Live availability</span><Status value={liveCheck.status === "checking" ? "checking" : liveCheck.status === "idle" ? "not checked" : liveCheck.status} /></div><div><span>Top 5 readiness</span><b>{top5ReadinessText(job)}</b></div><div><span>Application</span>{applicationStage ? <b className={`ow-application-status ${applicationStage}`}>{applicationStageLabel[applicationStage]}</b> : <b>—</b>}</div><div><span>Work model</span><b>{label(job.work_model)}</b></div><div><span>Commute</span><b>{job.commute_minutes == null ? "—" : `${job.commute_minutes} min`}</b></div><div><span>Published</span><b>{displayDate(job.publication_date)}</b></div><div><span>First JAP observed</span><b>{displayDate(job.first_jap_observed_at)}</b></div></section>
+    <section className="ow-facts"><div><span>Lifecycle</span><Status value={job.lifecycle_status} /></div><div><span>Live availability</span><Status value={liveCheck.status === "checking" ? "checking" : liveCheck.status === "idle" ? "not checked" : liveCheck.status} /></div><div><span>Top 5 readiness</span><b>{top5ReadinessText(job)}</b></div><div><span>Application</span>{applicationStage ? <b className={`ow-application-status ${applicationStage}`}>{applicationStageLabel[applicationStage]}</b> : <b>—</b>}</div><div><span>Work model</span><b>{label(job.work_model)}</b></div><div><span>Commute</span><b>{job.commute_minutes == null ? "—" : `${job.commute_minutes} min`}</b></div><div><span>Published</span><b>{socialPreview ? "—" : displayDate(job.publication_date)}</b></div><div><span>First JAP observed</span><b>{displayDate(job.first_jap_observed_at)}</b></div></section>
     <section className="ow-evidence"><div><span>Verified</span>{job.explanations?.length ? <ul>{job.explanations.map((item) => <li key={item}>{item}</li>)}</ul> : <p>No verified explanation available yet.</p>}</div><div><span>Unknown / review</span>{job.uncertainties?.length ? <ul>{job.uncertainties.map((item) => <li key={item}>{item}</li>)}</ul> : <p>No unresolved fit question recorded.</p>}</div></section>
   </aside>;
 }
@@ -793,12 +795,13 @@ function Jobs({
   return <div className="ow-stack">
     <header className="ow-page-header">
       <div>
-        <span>Review surface</span>
+        {socialPreview ? <><span>JAP Classic Preview · Region Hannover</span><h1>SOCIAL · Stellenprüfung</h1>
+        <p>Gespeicherter Stand. Nur bestätigte Originalstellen lassen sich öffnen. Offene und ausgeschlossene Hinweise bleiben zur Prüfung sichtbar.</p></> : <><span>Review surface</span>
         <h1>All Jobs</h1>
         <p>
           Current employer-origin vacancies only. Market sensors and historical jobs remain auditable outside this review list.
           A real Profile Fit exists only after detail evidence, capability fit and hard gates.
-        </p>
+        </p></>}
       </div>
     </header>
 
@@ -812,7 +815,7 @@ function Jobs({
           ["needs_assessment", "Needs assessment"],
           ["rankable", "Ready to rank"],
           ["applied", "Applied"],
-        ] as Array<[JobFilter, string]>).map(([id, text]) =>
+        ] as Array<[JobFilter, string]>).filter(([id]) => !socialPreview || id === "all").map(([id, text]) =>
           <button
             type="button"
             key={id}
@@ -855,9 +858,10 @@ function Jobs({
       </div>
     </section>
 
-    <section className="ow-job-workspace">
+    <section className={socialPreview ? "ow-job-workspace social-preview" : "ow-job-workspace"}>
       <div className="ow-job-list">
         <div className="ow-job-list-head">
+          {socialPreview ? <><span>Quelle</span><span>Status</span>{sortHeader("job", "Stelle")}{sortHeader("location", "Ort")}<span>Geprüft</span></> : <>
           {sortHeader("fit", "Affinity")}
           {sortHeader("review", "Review")}
           {sortHeader("job", "Job")}
@@ -865,7 +869,7 @@ function Jobs({
           {sortHeader("published", "Published")}
           {sortHeader("observed", "First JAP observed")}
           {sortHeader("gate", "Candidate Fit")}
-          <span>Application</span>
+          <span>Application</span></>}
         </div>
 
         {filtered.map((job) => {
@@ -888,8 +892,9 @@ function Jobs({
             ].filter(Boolean).join(" ")}
             onClick={() => onSelectJob(job.silver_job_id)}
           >
+            {socialPreview ? <><strong>{job.origin}</strong><span>{job.source_url ? "Bestätigt" : job.product_readiness_status === "excluded" ? "Ausgeschlossen" : "Offen"}</span></> : <>
             <strong title={affinityDisplayTitle(job)}>{scoreText(affinityDisplayScore(job))}{affinityScore(job) == null && affinityDisplayScore(job) != null ? "*" : ""}</strong>
-            <Status value={job.review_label?.label || "unreviewed"} />
+            <Status value={job.review_label?.label || "unreviewed"} /></>}
 
             <span className="ow-job-name">
               <b>{job.title || "Untitled job"}</b>
@@ -898,7 +903,7 @@ function Jobs({
 
             <span className="ow-location">
               <b>{locationText(job)}</b>
-              <small>{label(job.work_model)}</small>
+              <small>{socialPreview ? "" : label(job.work_model)}</small>
             </span>
 
             <span className="ow-published">
@@ -906,9 +911,10 @@ function Jobs({
             </span>
 
             <span className="ow-observed">
-              {displayDate(job.first_jap_observed_at)}
+              {socialPreview ? new Date(job.last_checked || "").toLocaleDateString("de-DE") : displayDate(job.first_jap_observed_at)}
             </span>
 
+            {socialPreview ? <><span className="ow-gate-state">{job.review_reason}</span><span>{job.source_url ? "Verfügbar" : "—"}</span></> : <>
             <span className="ow-gate-state"><span className="ow-fit-summary">{candidateFitText(job)}</span><small>{top5ReadinessText(job)}</small></span>
 
             {linkedApplication
@@ -927,7 +933,7 @@ function Jobs({
               : <span
                   className="ow-application-status none"
                   title="No safe match exists between this JAP job and a known application. This does not mean that no application was submitted."
-                >Unresolved</span>}
+                >Unresolved</span>}</>}
           </button>;
         })}
 
@@ -936,7 +942,13 @@ function Jobs({
       </div>
 
       {selected
-        ? <JobDetail job={selected} payload={payload} refresh={refresh} applicationStage={applicationByJobId.get(selected.silver_job_id)?.effective_stage || null} onOpenApplications={() => onOpenApplication(applicationByJobId.get(selected.silver_job_id)?.application_id ?? null)} />
+        ? socialPreview ? <aside className="ow-job-detail">
+          <div className="ow-detail-head"><span>{selected.origin}</span><h2>{selected.title}</h2><p>{selected.company_name} · {selected.city}</p></div>
+          <section className="ow-facts"><div><span>Letzte Prüfung</span><b>{new Date(selected.last_checked || "").toLocaleString("de-DE")}</b></div></section>
+          <p>{selected.review_reason}</p>
+          {selected.product_readiness_status === "exact_match" && selected.source_url?.startsWith("https://") &&
+            <a className="ow-primary-link" href={selected.source_url} target="_blank" rel="noreferrer">Originalstelle öffnen ↗</a>}
+        </aside> : <JobDetail job={selected} payload={payload} refresh={refresh} applicationStage={applicationByJobId.get(selected.silver_job_id)?.effective_stage || null} onOpenApplications={() => onOpenApplication(applicationByJobId.get(selected.silver_job_id)?.application_id ?? null)} />
         : <aside className="ow-job-detail">
             <p className="ow-empty">Select a job.</p>
           </aside>}
@@ -1397,7 +1409,7 @@ const navItems: Array<{ id: View; label: string; glyph: string }> = [
 
 export default function OperatorWorkspace() {
   const { payload, error, refreshing, refreshWarning, refreshProductTruth } = useProductTruth<ProductPayload>();
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(socialPreview ? "jobs" : "overview");
   const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
   const [selectedApplicationId, setSelectedApplicationId] = useState<number | null>(null);
   const [requestedJobFilter, setRequestedJobFilter] = useState<JobFilter | null>(null);
@@ -1437,15 +1449,15 @@ export default function OperatorWorkspace() {
     sources: payload.source_connector_overview.summary.attention_count,
   };
 
-  return <div className="ow-shell">
+  return <div className={socialPreview ? "ow-shell social-mode" : "ow-shell"}>
     <aside className="ow-sidebar">
-      <div className="ow-brand"><div>DO</div><span><b>Deep Ocean</b><small>Intelligence</small></span></div>
-      <nav aria-label="Primary navigation">{navItems.map((item, index) => <div key={item.id} className={index === 5 ? "ow-nav-break" : undefined}><button type="button" className={view === item.id ? "active" : ""} onClick={() => item.id === "jobs" ? openJobs(null) : setView(item.id)}><i>{item.glyph}</i><span>{item.label}</span>{navBadges[item.id] != null && <b>{navBadges[item.id]}</b>}</button></div>)}</nav>
-      <footer><span><i /> Live data</span><small>Review-first · no automatic applications</small></footer>
+      <div className="ow-brand"><div>DO</div><span><b>{socialPreview ? "JAP Classic" : "Deep Ocean"}</b><small>{socialPreview ? "Preview" : "Intelligence"}</small></span></div>
+      <nav aria-label="Primary navigation">{navItems.filter(item => !socialPreview || item.id === "jobs").map((item, index) => <div key={item.id} className={index === 5 ? "ow-nav-break" : undefined}><button type="button" className={view === item.id ? "active" : ""} onClick={() => item.id === "jobs" ? openJobs(null) : setView(item.id)}><i>{item.glyph}</i><span>{item.label}</span>{navBadges[item.id] != null && <b>{navBadges[item.id]}</b>}</button></div>)}</nav>
+      <footer><span><i /> {socialPreview ? "Lokale Daten" : "Live data"}</span><small>Review-first · no automatic applications</small></footer>
     </aside>
     <div className="ow-content-shell">
       <header className="ow-topline">
-        <div><b>{navItems.find((item) => item.id === view)?.label}</b><span>Live job data</span></div>
+        <div><b>{navItems.find((item) => item.id === view)?.label}</b><span>{socialPreview ? "Lokaler Prüfstand" : "Live job data"}</span></div>
         <div className="ow-topline-actions">
           {refreshWarning && <><span className="ow-refresh-warning" role="status" title={refreshWarning}>Mailbox sync needs attention</span><button type="button" title={refreshWarning} onClick={() => setView("applications")}>Review tracker →</button></>}
           <button type="button" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "↻ Refresh"}</button>

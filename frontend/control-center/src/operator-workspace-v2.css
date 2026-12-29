@@ -355,3 +355,16 @@ button, input { font: inherit; }
       54px 82px minmax(210px, 1fr) 115px 80px 110px 112px 92px;
   }
 }
+
+/* Keep review-only rows in the Classic grid without empty application columns. */
+.social-mode .social-preview .ow-job-list > :is(.ow-job-list-head, button) {
+  grid-template-columns: 64px 116px minmax(165px, 1fr) 105px 95px !important;
+  min-width: 610px !important;
+  font-size: 12px;
+}
+.social-mode .social-preview .ow-job-list > button > :is(.ow-published,.ow-gate-state,span:last-child) {
+  display: none !important;
+}
+.social-mode .social-preview .ow-job-list-head span:last-child,
+.social-mode .social-preview .ow-job-list > button .ow-observed { display: block !important; }
+.social-mode .social-preview .ow-job-detail > p { line-height: 1.55; color: #bdd3e1; }
