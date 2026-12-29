@@ -43,13 +43,20 @@ results per query, at most ten page opens. Optional local Qwen may choose only
 an observed index. Missing inference falls back to label ranking.
 An exact match requires active, employer-bound detail, matching employer, role,
 town and explicit employer reference. A BA ID cannot replace that reference.
-When the signal lacks that reference, only the reviewed portal adapter may
+When the signal lacks that reference, the reviewed portal adapter may
 substitute an independently supplied exact original URL, publication date and
 closing date. Require all three to match a single active JobPosting with the
 same title in listing and heading, verified employer, location and authorized
 route. Never derive signal evidence from the observed page. A missing date,
 conflicting identifier or ambiguous posting stays in review.
 Retain signal URL, verified final URL, evidence, timestamp and reason separately.
+For a reviewed direct employer route, an independent BA detail can also
+corroborate a unique listing candidate. Require canonical URLs, a single
+JobPosting on each page, matching employer, town, role, posting date, explicit
+application deadline, weekly hours, contract and employment type, plus strong
+description overlap. Check a separate employer identifier on the employer page.
+Never apply this rule to an unverified ATS. Ambiguity, missing facts and expiry
+require review. Suppress verified links after 24 hours or at the deadline.
 Inspect traces privately. Do not persist whole pages or raw query strings in Git.
 
 ## Evidence still required
@@ -57,9 +64,11 @@ Inspect traces privately. Do not persist whole pages or raw query strings in Git
 Run `python3 -B -m unittest discover -s tests -p test_social_research.py`.
 Synthetic fixtures exercise the loop and mock Ollama. A limited BA pilot and
 a separate historical census listing probe reached public pages. Neither
-proved a confirmed vacancy. Broad live search, permitted browser navigation,
-actual Ollama execution, vacancy storage, UI handoff and
-Windows acceptance are open. No result here demonstrates live recall.
+proved a confirmed vacancy. A later labelled pilot reached a direct original through the
+Preview SQLite projection and Classic React surface. A separate browser test
+opened the original. WebView2 intercepted the outbound request for inspection.
+Broad live search, representative accuracy, actual optional inference testing
+and installed Windows acceptance remain open. No result here demonstrates live recall.
 
 Freeze the cohort before tuning. Compare A existing retrieval, B fresh research
 without stored shortcuts, C verified route reuse plus research. Apply the same

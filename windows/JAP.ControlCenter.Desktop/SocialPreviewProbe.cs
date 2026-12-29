@@ -23,18 +23,29 @@ internal static class SocialPreviewProbe
                 var environment = await CoreWebView2Environment.CreateAsync(null, args[1]);
                 await view.EnsureCoreWebView2Async(environment);
                 var core = view.CoreWebView2;
-                core.NewWindowRequested += (_, e) => e.Handled = true;
+                string? requested = null;
+                core.NewWindowRequested += (_, e) => { requested = e.Uri; e.Handled = true; };
                 core.NavigationStarting += (_, e) => e.Cancel = e.Uri != url.AbsoluteUri;
                 core.Navigate(url.AbsoluteUri);
                 for (int i = 0; i < 40; i++)
                 {
                     await Task.Delay(250);
-                    if (await core.ExecuteScriptAsync("document.querySelectorAll('.ow-job-list > button').length") == "6")
+                    if (await core.ExecuteScriptAsync("document.querySelectorAll('.ow-job-list > button').length > 0") == "true")
                     {
                         await core.ExecuteScriptAsync("Array.from(document.querySelectorAll('.ow-job-list > button')).find(x => x.innerText.includes('Census'))?.click()");
                         await Task.Delay(400);
                         var ok = await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail').innerText.includes('Stadthagen') && !document.querySelector('.ow-job-detail a')");
                         if (ok != "true") break;
+                        if (args.Contains("--positive"))
+                        {
+                            await core.ExecuteScriptAsync("Array.from(document.querySelectorAll('.ow-job-list > button')).find(x => x.innerText.includes('Bestätigt'))?.click()");
+                            await Task.Delay(400);
+                            var expected = await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail a')?.href");
+                            await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail a')?.click()");
+                            await Task.Delay(500);
+                            if (requested == null || !requested.StartsWith("https://") ||
+                                requested != System.Text.Json.JsonSerializer.Deserialize<string>(expected)) break;
+                        }
                         await using var file = File.Open(args[2], FileMode.CreateNew);
                         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
                         result = 0;

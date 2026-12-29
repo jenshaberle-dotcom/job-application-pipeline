@@ -30,6 +30,7 @@ class Document(HTMLParser):
         self.url = url
         self.links = {}
         self.jobs = []
+        self.canonicals = []
         self.title = ''
         self.anchor = None
         self.heading = self.ld = self.skip = self.challenge = False
@@ -45,6 +46,8 @@ class Document(HTMLParser):
             self.ld = tag == 'script' and a.get('type') == 'application/ld+json'
         if self.skip:
             return
+        if tag == 'link' and a.get('rel') == 'canonical':
+            self.canonicals.append(a.get('href'))
         if tag == 'h1':
             self.heading = True
         if tag == 'a' and a.get('href') and 'hidden' not in a and a.get('aria-hidden') != 'true':

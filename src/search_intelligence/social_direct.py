@@ -1,0 +1,99 @@
+"""Corroborate a BA detail against a current direct employer listing, never an ATS guess."""
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from html import unescape
+import re
+from urllib.parse import unquote, urlsplit
+
+from .social_portal import Document, Reader
+from .social_transport import Blocked, endpoint
+
+
+@dataclass(frozen=True)
+class Evidence:
+    url: str
+    employer_id: str
+    posted: date
+    deadline: date
+    hours: str
+    contract: str
+    checked: datetime
+
+
+def words(text):
+    return re.findall(r'\w+', text.casefold())
+
+
+def single(value):
+    if isinstance(value, list):
+        if len(value) != 1:
+            raise ValueError('ambiguous')
+        return value[0]
+    return value
+
+
+def facts(doc, target):
+    if doc.challenge or doc.canonicals != [doc.url] or len(doc.jobs) != 1:
+        raise ValueError('not one canonical detail')
+    job = doc.jobs[0]
+    employer = job['hiringOrganization']['name']
+    town = single(job['jobLocation'])['address']['addressLocality']
+    if (job.get('url', doc.url) != doc.url or employer != target.employer or town != target.town
+            or job['title'] != target.title or target.title not in doc.title):
+        raise ValueError('identity conflict')
+    text = ' '.join(unescape(re.sub('<[^>]*>', ' ', job['description'])).split())
+    hours = single(re.findall(r'\b(\d{1,2}(?:\s*[-–]\s*\d{1,2})?) Wochenstunden\b', text, re.I))
+    contract = single(re.findall(r'\b(unbefristet|befristet)\b', text.casefold()))
+    limit = single(re.findall(r'Bewerbungsfrist(?: bis zum)?\s*:?\s*(\d{2}\.\d{2}\.\d{4})', text, re.I))
+    deadline = datetime.strptime(limit, '%d.%m.%Y').date()
+    if job.get('validThrough') and date.fromisoformat(job['validThrough']) != deadline:
+        raise ValueError('deadline conflict')
+    tokens = words(text)
+    if len(tokens) < 100:
+        raise ValueError('insufficient distinct detail')
+    shingles = set(zip(tokens, tokens[1:], tokens[2:], tokens[3:]))
+    return (date.fromisoformat(job['datePosted']), deadline, hours, contract,
+            single(job['employmentType'])), shingles
+
+
+def corroborate(signal, sensor, detail, checked):
+    try:
+        left, a = facts(sensor, signal)
+        right, b = facts(detail, signal)
+        identifier = detail.jobs[0]['identifier']
+        value = identifier['value']
+        if (type(value) not in (int, str) or not str(value).strip()
+                or identifier['name'] != signal.employer
+                or (signal.employer_ref and signal.employer_ref != str(value))
+                or left != right or not left[0] <= checked.date() < left[1]
+                or len(a & b) < max(60, .90 * len(a | b))):
+            return None
+        return Evidence(detail.url, str(value), *left[:4], checked)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def find_direct(portal, signal, ref):
+    """Portal must already have an independently approved direct employer binding."""
+    if signal.employer != portal.employer or not re.fullmatch(r'[A-Za-z0-9_-]+', ref):
+        raise Blocked('invalid route')
+    sensor_url = 'https://www.arbeitsagentur.de/jobsuche/jobdetail/' + ref
+    final, body = Reader([sensor_url]).read(sensor_url)
+    sensor = Document(final, body)
+    if sensor.challenge:
+        raise Blocked('sensor challenge')
+    terms = {w for w in words(signal.title) if len(w) >= 4}
+    if len(terms) < 3:
+        return None, []
+    ranked = []
+    for link in portal.discover():
+        if endpoint(link.url).hostname != portal.host:
+            continue
+        score = len(terms.intersection(words(unquote(urlsplit(link.url).path) + ' ' + link.label)))
+        ranked.append((score, link.url))
+    ranked.sort(reverse=True)
+    plausible = [u for score, u in ranked if score >= max(3, len(terms) * .6)]
+    if len(plausible) != 1:
+        return None, ranked[:5]
+    doc = portal.document(plausible[0])
+    return corroborate(signal, sensor, doc, datetime.now(timezone.utc)), ranked[:5]
