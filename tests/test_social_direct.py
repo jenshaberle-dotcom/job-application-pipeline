@@ -67,6 +67,27 @@ class DirectTests(unittest.TestCase):
         save_review(db, 'BA', 'ref', TARGET, NOW.isoformat(), 'conflict')
         self.assertIsNone(observed())
 
+    def test_note_follows_only_same_verified_vacancy(self):
+        from src.search_intelligence.social_fit import enrich, store
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        match = corroborate(TARGET, doc('https://sensor.example/1'), doc(ROOT+'/detail'), NOW)
+
+        def current():
+            return enrich(db, preview_payload(db))['job_readiness'][0]
+
+        save_direct(db, 'ref', TARGET, ROOT, replace(match, checked=NOW-timedelta(minutes=3)))
+        row = current()
+        store(db, dict(key=row['local_key'], values=dict(row['local_facts'], review='interesting',
+                                                        note='Test-42', travel='15')))
+        save_direct(db, 'ref', TARGET, ROOT, replace(match, checked=NOW-timedelta(minutes=2)))
+        facts = current()['local_facts']
+        self.assertEqual((facts['review'], facts['note'], facts['travel']), ('interesting', 'Test-42', ''))
+        save_direct(db, 'ref', TARGET, ROOT, replace(match, employer_id='999', checked=NOW-timedelta(minutes=1)))
+        self.assertEqual(current()['local_facts']['note'], '')
+        save_review(db, 'BA', 'ref', TARGET, NOW.isoformat(), 'Conflict')
+        self.assertEqual(current()['local_facts']['review'], '')
+
     def test_expiry_and_newer_review(self):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)

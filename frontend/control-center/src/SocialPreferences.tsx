@@ -35,7 +35,7 @@ export function Preferences({values, id, refresh}: {values: Fields; id: string; 
       }}>
         <b>{profile ? "Lokales Profil" : "Eigene Angaben zur Stelle"}</b>
         <small>{profile ? "Kommagetrennte Wortteile in Titel und Tätigkeit. Verneinungen und Kooperationen werden teilweise erkannt. Bitte prüfen. Pluspunkte sind keine Eignungszusage." :
-          "Nur belegte Angaben eintragen. Einzelne späte Termine zählen nicht als reguläres Ende. Gilt bis zur nächsten Quellenprüfung."}</small>
+          "Nur belegte Angaben eintragen. Einzelne späte Termine zählen nicht als reguläres Ende. Bei erneut bestätigter identischer Stelle bleiben gespeicherte Bewertung und Vermerk erhalten. Übrige Angaben gelten bis zur nächsten Prüfung."}</small>
         {Object.entries(values).map(([key,value]) => {
           const choices = key === "review" ? {interesting:"Interessant",not_relevant:"Nicht relevant",unsure:"Unsicher"} : key === "view" ? decisions : key === "permanent" || key === "flexible" ?
             (profile ? {ja:"Ja (+1)"} : {ja:"Ja",nein:"Nein"}) : null;

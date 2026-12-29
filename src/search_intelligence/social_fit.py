@@ -1,4 +1,5 @@
 """Local preferences and user observations. No network or source-status writes."""
+import hashlib
 import json
 import re
 
@@ -28,7 +29,7 @@ def store(conn, body):
     if type(body) is not dict or set(body) != {'key', 'values'}:
         raise ValueError
     key, values = body['key'], body['values']
-    if type(key) is not str or not re.fullmatch(r'profile|-?\d+@[0-9T:+.Z-]{10,45}', key):
+    if type(key) is not str or not re.fullmatch(r'profile|(?:-?\d+|v[a-f0-9]{64})@[0-9T:+.Z-]{10,45}', key):
         raise ValueError
     validate(values, PROFILE if key == 'profile' else FACTS)
     with conn:
@@ -118,9 +119,20 @@ def enrich(conn, payload):
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_fit'").fetchone():
         saved = {key: json.loads(value) for key, value in conn.execute('SELECT stamp,value FROM social_fit')}
     profile = payload['local_profile'] = saved.get('profile', PROFILE)
+    previous = {k.partition('@')[0]: v for k, v in saved.items() if k.startswith('v')}
     for job in payload['job_readiness']:
         key = f"{job['silver_job_id']}@{job['last_checked']}"
         facts = {**FACTS, **saved.get(key, {})}
+        identity = job.get('vacancy_identity')
+        if (identity and all(identity) and job.get('source_url')
+                and job['product_readiness_status'] == 'exact_match'):
+            # Row IDs can be reused. Bind personal decisions to a verified posting.
+            fields = [identity, job['source_url'], job['company_name'], job['title'], job['city']]
+            stable = 'v' + hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+            key = stable + '@' + job['last_checked']
+            if stable in previous:
+                prior = previous[stable]
+                facts = {**FACTS, **saved.get(key, {}), 'review': prior['review'], 'note': prior['note']}
         job.update(local_key=key, local_facts=facts)
         evaluate(job, profile, facts)
     return payload

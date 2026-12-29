@@ -175,7 +175,8 @@ def preview_payload(connection):
                              review_reason=(f'{hours} Wochenstunden · {contract} · Bewerbungsfrist {deadline}'
                                             if valid else 'Erneute Prüfung erforderlich'),
                              product_readiness_status='exact_match' if valid else 'review',
-                             source_url=url if valid else None))
+                             source_url=url if valid else None,
+                             vacancy_identity=(ref, identifier, deadline) if valid else None))
     if 'social_attributes' in tables:
         evidence = {(key, stamp): json.loads(value) for key, stamp, value in connection.execute(
             'SELECT d.id,a.checked,a.value FROM social_attributes a JOIN social_direct d ON d.ref=a.ref')}
@@ -226,7 +227,7 @@ def preview_payload(connection):
                 row['contract'] = fields['Vertrag']
             if fields.get('Tarifhinweis') and fields.get('Entgeltgruppe'):
                 row['source_warning'] = 'Tarifangaben vergleichen · Betrag offen'
-            row.update(source_url=url, product_readiness_status='exact_match',
+            row.update(source_url=url, vacancy_identity=(url, identifier, deadline), product_readiness_status='exact_match',
                        review_reason='Census | Bewerbungsfrist ' + deadline)
     if 'social_preview_ba' in tables:
         refs = dict(connection.execute('SELECT id,sensor_ref FROM social_preview_ba'))
