@@ -50,6 +50,23 @@ class DirectTests(unittest.TestCase):
         self.assertIsNone(find_direct(Portal('Verein', ROOT), TARGET, '123')[0])
         self.assertEqual(read.call_count, 2)
 
+    def test_attributes_follow_only_current_verified_observation(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        match = corroborate(TARGET, doc('https://sensor.example/1'), doc(ROOT+'/detail'), NOW)
+
+        def observed():
+            return preview_payload(db)['job_readiness'][0].get('observations')
+
+        save_direct(db, 'ref', TARGET, ROOT, replace(match, checked=NOW-timedelta(days=2)))
+        self.assertIsNone(observed())
+        save_direct(db, 'ref', TARGET, ROOT, match)
+        save_direct(db, 'ref', TARGET, ROOT, replace(match, attributes={'duplicate': {}}))
+        self.assertEqual(observed()['fields'], match.attributes)
+        self.assertEqual(observed()['posted'], match.posted.isoformat())
+        save_review(db, 'BA', 'ref', TARGET, NOW.isoformat(), 'conflict')
+        self.assertIsNone(observed())
+
     def test_expiry_and_newer_review(self):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)

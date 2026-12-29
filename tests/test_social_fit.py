@@ -58,3 +58,24 @@ class LocalFit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store(self.conn, dict(key='profile', values=dict(self.p, **change)))
         self.assertEqual(enrich(self.conn, dict(job_readiness=[]))['local_profile'], self.p)
+
+    def test_role_context(self):
+        from src.search_intelligence.social_fit import mentions
+        for term, text in [('Leitung','Zusammenarbeit mit der Leitung'), ('Leitung','Begleitung'),
+                           ('ASD','Kooperation mit dem ASD'), ('SPFH','keine Familienhilfe (SPFH)'),
+                           ('Leitung','ohne Führungsverantwortung'), ('Leitung','Anleitung'),
+                           ('Jugend','keine Jugendarbeit')]:
+            self.assertFalse(mentions(term, text), text)
+        for term, text in [('Leitung','Teamleiterin'), ('SPFH','Sozialpädagogische Familienhilfe'),
+                           ('ASD','Allgemeiner Sozialer Dienst'), ('Jugend','keine Nachtarbeit, aber Jugendarbeit')]:
+            self.assertTrue(mentions(term, text), text)
+
+    def test_conflicting_attributes(self):
+        from types import SimpleNamespace
+        from src.search_intelligence.social_direct import compare_attributes
+        def doc(text):
+            return SimpleNamespace(jobs=[dict(description=text)])
+        fields = compare_attributes(doc('Arbeitszeit: 09:00 bis 14:00 Uhr'),
+                                    doc('Arbeitszeit: 10:00 bis 16:00 Uhr. Nicht nach TVöD'))
+        self.assertNotEqual(fields['Arbeitszeit']['BA'], fields['Arbeitszeit']['Original'])
+        self.assertNotIn('Vergütungshinweis', fields)

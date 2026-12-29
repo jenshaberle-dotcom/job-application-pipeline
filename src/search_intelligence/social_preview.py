@@ -1,4 +1,5 @@
 """Minimal Preview-only projection. Keep unverified URLs out of Classic's Open action."""
+import json
 from datetime import date, datetime, timezone, timedelta
 from .social_transport import endpoint
 
@@ -101,6 +102,12 @@ def preview_payload(connection):
                                             if valid else 'Erneute Prüfung erforderlich'),
                              product_readiness_status='exact_match' if valid else 'review',
                              source_url=url if valid else None))
+    if 'social_attributes' in tables:
+        evidence = {(key, stamp): json.loads(value) for key, stamp, value in connection.execute(
+            'SELECT d.id,a.checked,a.value FROM social_attributes a JOIN social_direct d ON d.ref=a.ref')}
+        for job in jobs:
+            if job['product_readiness_status'] == 'exact_match':
+                job['observations'] = evidence.get((-job['silver_job_id']//2, job['last_checked']))
     if 'census_details' in tables:
         from .social_search import BOARD, ASSOCIATION
         now = datetime.now(timezone.utc)
@@ -156,7 +163,7 @@ def save_direct(connection, ref, signal, listing, evidence):
         connection.execute('''CREATE TABLE IF NOT EXISTS social_direct (
             id INTEGER PRIMARY KEY, ref TEXT UNIQUE, title TEXT, employer TEXT, city TEXT,
             listing TEXT, url TEXT, identifier TEXT, checked TEXT, deadline TEXT, hours TEXT, contract TEXT)''')
-        connection.execute('''INSERT INTO social_direct
+        saved = connection.execute('''INSERT INTO social_direct
             (ref,title,employer,city,listing,url,identifier,checked,deadline,hours,contract)
             VALUES (?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(ref) DO UPDATE SET title=excluded.title, employer=excluded.employer,
@@ -166,3 +173,12 @@ def save_direct(connection, ref, signal, listing, evidence):
                            (ref, signal.title, signal.employer, signal.town, listing, evidence.url,
                             evidence.employer_id, evidence.checked.isoformat(),
                             evidence.deadline.isoformat(), evidence.hours, evidence.contract))
+
+        if not saved.rowcount:
+            return
+        connection.execute('CREATE TABLE IF NOT EXISTS social_attributes (ref TEXT PRIMARY KEY, checked TEXT, value TEXT)')
+        payload = dict(posted=evidence.posted.isoformat(), deadline=evidence.deadline.isoformat(),
+                       hours=evidence.hours, contract=evidence.contract, fields=evidence.attributes or {})
+        connection.execute('''INSERT OR REPLACE INTO social_attributes
+                              SELECT ref,checked,? FROM social_direct WHERE ref=? AND checked=?''',
+                           (json.dumps(payload), ref, evidence.checked.isoformat()))

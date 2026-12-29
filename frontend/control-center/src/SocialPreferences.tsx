@@ -33,7 +33,7 @@ export function Preferences({values, id, refresh}: {values: Fields; id: string; 
         finally { setBusy(false); }
       }}>
         <b>{profile ? "Lokales Profil" : "Eigene Angaben zur Stelle"}</b>
-        <small>{profile ? "Kommagetrennte Wortteile in Titel und Tätigkeit. Auch verneinte Begriffe treffen. Pluspunkte sind keine Eignungszusage." :
+        <small>{profile ? "Kommagetrennte Wortteile in Titel und Tätigkeit. Verneinungen und Kooperationen werden teilweise erkannt. Bitte prüfen. Pluspunkte sind keine Eignungszusage." :
           "Nur belegte Angaben eintragen. Einzelne späte Termine zählen nicht als reguläres Ende. Gilt bis zur nächsten Quellenprüfung."}</small>
         {Object.entries(values).map(([key,value]) => {
           const choices = key === "view" ? decisions : key === "permanent" || key === "flexible" ?

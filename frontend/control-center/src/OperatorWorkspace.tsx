@@ -59,6 +59,7 @@ type Job = {
   uncertainties?: string[];
   profile_fit_coverage_status?: string;
   profile_fit_decision?: string;
+  observations?: {posted:string; fields:Record<string,{BA:string[]; Original:string[]}>};
   local_key?: string;
   local_facts?: Record<string,string>;
   profile_fit_reason?: string;
@@ -956,6 +957,18 @@ function Jobs({
           <div className="ow-detail-head"><span>{selected.origin}</span><h2>{selected.title}</h2><p>{selected.company_name} · {selected.city}</p></div>
           <section className="ow-facts"><div><span>Letzte Prüfung</span><b>{new Date(selected.last_checked || "").toLocaleString("de-DE")}</b></div></section>
           <p>{selected.review_reason}</p>
+          {selected.observations && <details>
+            <summary>Belege aus BA und Original</summary>
+            <p>Veröffentlicht: {selected.observations.posted} · Stand siehe letzte Prüfung</p>
+            {["Arbeitszeit","Vergütungshinweis","Aufgabenhinweis","Qualifikationshinweis"].map(label => {
+              const field = selected.observations?.fields[label];
+              const conflict = field && field.BA.length && field.Original.length &&
+                (field.BA.length > 1 || field.BA.join() !== field.Original.join());
+              return <p key={label}><b>{label}{conflict ? " · Abweichung prüfen" : ""}</b><br/>
+                BA: {field?.BA.join(" / ") || "offen"}<br/>
+                Original: {field?.Original.join(" / ") || "offen"}</p>;
+            })}
+          </details>}
           {selected.local_key && selected.local_facts && <>
             <p><b>Profil: {decisions[selected.profile_fit_decision || "open"]} {affinityDisplayScore(selected) != null && ("(" + affinityDisplayScore(selected) + " P.)")}</b></p>
             <Preferences key={selected.local_key} id={selected.local_key} values={selected.local_facts} refresh={refresh}/>

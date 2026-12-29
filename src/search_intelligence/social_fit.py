@@ -41,6 +41,34 @@ def minutes(value):
     return int(value[:2])*60 + int(value[3:])
 
 
+ROLE_GROUPS = [
+    ('leitung', 'leiter', 'führungskraft', 'führungsverantwortung'),
+    ('asd', 'allgemeiner sozialer dienst', 'allgemeinen sozialen dienst'),
+    ('spfh', 'sozialpädagogische familienhilfe', 'sozialpädagogischen familienhilfe'),
+]
+
+
+def mentions(term, text):
+    term = term.casefold()
+    pattern = re.escape(term)
+    for i, group in enumerate(ROLE_GROUPS):
+        if term in group:
+            pattern = (r'\b(?:team|bereichs|einrichtungs|gruppen|abteilungs|fach|projekt|schicht|gesamt)?'
+                       r'(?:leitung(?:sposition|sfunktion|saufgaben)?|leiter(?:in)?|führungskraft|führungsverantwortung)\b'
+                       if i == 0 else r'\b(?:' + '|'.join(map(re.escape, group)) + r')\b')
+            break
+    for clause in re.split(r'[.;!?\n]|\b(?:aber|sondern)\b', text.casefold()):
+        for match in re.finditer(pattern, clause):
+            before = clause[:match.start()]
+            after = clause[match.end():]
+            if re.search(r'\b(?:kein\w*|ohne|nicht|kooperation|zusammenarbeit|abstimmung|austausch|kontakt|schnittstelle|zuarbeit|rücksprache|unterstützung)\b[^,]{0,55}$', before):
+                continue
+            if re.match(r'\s+(?:ist |wird )?(?:nicht|ausgeschlossen|als partner)\b', after):
+                continue
+            return True
+    return False
+
+
 def evaluate(job, p, f):
     reasons = {}
     failures = []
@@ -54,10 +82,10 @@ def evaluate(job, p, f):
         status = 'Ausschluss' if hard else f'{weight:+}' if weight else 'Info'
         reasons[name] = dict(status=status, reason=text)
 
-    text = (job.get('title') or '') + ' ' + f['activity']
+    text = (job.get('title') or '') + '\n' + f['activity']
     for key, label, weight in [('exclude', 'Ausschlussbegriff', 0), ('prefer', 'Schwerpunkt', 2),
                                ('lower', 'Nachrangig', -1)]:
-        hits = [s.strip() for s in p[key].split(',') if s.strip() and s.strip().casefold() in text.casefold()]
+        hits = [s.strip() for s in p[key].split(',') if s.strip() and mentions(s.strip(), text)]
         if hits:
             add(label, ', '.join(hits), weight, key == 'exclude')
     contract = job.get('contract') or ''

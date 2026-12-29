@@ -18,6 +18,7 @@ class Evidence:
     hours: str
     contract: str
     checked: datetime
+    attributes: dict | None = None
 
 
 def words(text):
@@ -56,6 +57,30 @@ def facts(doc, target):
             single(job['employmentType'])), shingles
 
 
+def attributes(doc):
+    """Only bounded phrases, never names, contact blocks or the full description."""
+    text = ' '.join(unescape(re.sub('<[^>]*>', ' ', doc.jobs[0]['description'])).split())
+    patterns = {
+        'Vergütungshinweis': r'(?:auf dem Niveau des|in Anlehnung an|nach) TV[öo]D(?:-\w+)?',
+        'Arbeitszeit': r'Arbeitszeit:?\s+(?:von )?\d{1,2}:\d\d (?:bis|-) \d{1,2}:\d\d Uhr',
+        'Aufgabenhinweis': r'Ihre Aufgaben:?\s+(?:Telefonische und persönliche Beratung|Beratung und Begleitung|Gruppenarbeit)',
+        'Qualifikationshinweis': r'(?:Sie besitzen Beratungskompetenz|abgeschlossenes Studium der Sozialen Arbeit|staatliche Anerkennung als Sozialarbeiterin?)',
+    }
+    result = {}
+    for label, pattern in patterns.items():
+        hits = {m[0] for m in re.finditer(pattern, text, re.I)
+                if not re.search(r'\b(?:nicht|kein\w*|ohne)\b', text[max(0,m.start()-35):m.start()], re.I)}
+        if hits:
+            result[label] = sorted(hits)
+    return result
+
+
+def compare_attributes(sensor, detail):
+    sources = [attributes(sensor), attributes(detail)]
+    return {key: {name: row.get(key, []) for name, row in zip(('BA', 'Original'), sources)}
+            for key in sorted(set(sources[0]) | set(sources[1]))}
+
+
 def corroborate(signal, sensor, detail, checked):
     try:
         left, a = facts(sensor, signal)
@@ -68,7 +93,7 @@ def corroborate(signal, sensor, detail, checked):
                 or left != right or not left[0] <= checked.date() < left[1]
                 or len(a & b) < max(60, .90 * len(a | b))):
             return None
-        return Evidence(detail.url, str(value), *left[:4], checked)
+        return Evidence(detail.url, str(value), *left[:4], checked, compare_attributes(sensor, detail))
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 
