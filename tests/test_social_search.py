@@ -1,0 +1,58 @@
+import sqlite3
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from src.search_intelligence import social_search as search
+from src.search_intelligence.social_preview import preview_payload, save_review
+
+
+class SearchTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        for name in ('ba_signals', 'import_preview', 'Portal', 'find_direct'):
+            mock = patch.object(search, name)
+            setattr(self, name, mock.start())
+            self.addCleanup(mock.stop)
+        self.import_preview.return_value = [dict(employer=search.ASSOCIATION,
+                                               memberships=[['REGION_HANNOVER', 'SOCIAL']])]
+        self.Portal.return_value.discover.return_value = [
+            SimpleNamespace(url=f'https://board.example/hannover/{i}', label='Listing') for i in range(5)]
+        self.Portal.return_value.document.return_value.title = 'Example'
+        self.signal = search.Signal('Example', 'Social', 'Hannover')
+        self.events = []
+
+    def lookup(self):
+        return search.acquire(self.db, None, self.events.append)
+
+    def test_ba_failure_then_retry_no_duplicate_or_unverified_link(self):
+        self.ba_signals.side_effect = TimeoutError()
+        self.assertEqual(self.lookup()['issues'], ['BA'])
+        self.assertEqual(self.events[-1]['census'], 3)
+        self.ba_signals.side_effect = None
+        self.ba_signals.return_value = [('ref', self.signal)] * 2
+        self.assertEqual(self.lookup()['status'], 'done')
+        rows = preview_payload(self.db)['job_readiness']
+        self.assertEqual(len(rows), 4)
+        self.assertFalse(any(row['source_url'] for row in rows))
+        self.find_direct.assert_not_called()
+
+    def test_no_cross_region_activation_or_overwriting_exclusion(self):
+        self.import_preview.return_value[0]['memberships'] = [['OTHER', 'SOCIAL'], ['REGION_HANNOVER', 'TECH']]
+        save_review(self.db, 'BA', '0', self.signal, search.now(), 'excluded', excluded=True)
+        self.ba_signals.return_value = [(str(i), self.signal) for i in range(90)]
+        result = self.lookup()
+        self.assertEqual((result['ba'], result['issues']), (50, ['Census']))
+        self.Portal.assert_not_called()
+        self.assertEqual(self.db.execute("SELECT status FROM social_reviews WHERE ref='0'").fetchone()[0],
+                         'excluded')
+
+    def test_challenge_stops_route_and_keeps_independent_census(self):
+        signal = search.Signal(next(iter(search.DIRECT)), 'Social', 'Hannover')
+        self.ba_signals.return_value = [('ref1', signal), ('ref2', signal)]
+        self.find_direct.side_effect = OSError('challenge')
+        result = self.lookup()
+        self.assertEqual((result['issues'], result['census']), (['Original'], 3))
+        self.find_direct.assert_called_once()
+        self.assertEqual([e['phase'] for e in self.events[:3]], ['BA', 'Original', 'Census'])

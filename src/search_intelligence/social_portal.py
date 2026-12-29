@@ -10,10 +10,10 @@ from .social_research import Link, Page, Signal, research
 from .social_transport import BA, Blocked, Reader, endpoint
 
 
-def ba_signals(api_key):
+def ba_signals(api_key, endpoint_url=BA):
     if not api_key:
         raise Blocked("missing BA access")
-    payload = json.loads(Reader([BA]).read(BA, api_key=api_key)[1])
+    payload = json.loads(Reader([endpoint_url]).read(endpoint_url, api_key=api_key)[1])
     for row in payload.get('ergebnisliste', payload.get('stellenangebote', [])):
         locations = row.get('stellenlokationen', [])
         if len(locations) != 1:

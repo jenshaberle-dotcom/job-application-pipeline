@@ -1417,6 +1417,44 @@ export default function OperatorWorkspace() {
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
   const refresh = refreshProductTruth;
+  const [retrySearch, setRetrySearch] = useState(false);
+  async function searchSocial() {
+    const url = "/api/v1/product-v1/search";
+    const start = Date.now();
+    let active = true;
+    setChecking(true);
+    setNotice("Suche in Hannover startet ...");
+    const timer = window.setInterval(async () => {
+      try {
+        const result = await (await fetch(url, { cache: "no-store" })).json();
+        if (active && result.status === "running") {
+          setNotice(result.phase + " | BA " + result.ba + " | Census " + result.census +
+            " | " + Math.floor((Date.now() - start) / 1000) + " s");
+        }
+      } catch { /* The outstanding POST supplies the final state. */ }
+    }, 1000);
+    try {
+      const response = await fetch(url, {method: "POST", headers: {"X-JAP-Action": "search"}});
+      active = false;
+      if ([409, 429].includes(response.status)) {
+        setNotice("Bitte 30 Sekunden warten.");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      await refresh();
+      setRetrySearch(result.status === "partial");
+      setNotice("BA " + result.ba + " | Census " + result.census + " | Originale " +
+        result.verified + (result.issues.length ? " | Fehler bei " + result.issues.join(", ") : ""));
+    } catch {
+      setRetrySearch(true);
+      setNotice("Suchfehler | Stand neu laden");
+    } finally {
+      active = false;
+      window.clearInterval(timer);
+      setChecking(false);
+    }
+  }
   async function recheck() {
     setChecking(true);
     const start = Date.now();
@@ -1488,6 +1526,9 @@ export default function OperatorWorkspace() {
         <div><b>{navItems.find((item) => item.id === view)?.label}</b><span>{socialPreview ? "Lokaler Prüfstand" : "Live job data"}</span></div>
         <div className="ow-topline-actions">
           {socialPreview && <><span role="status">{notice}</span>
+            <button type="button" disabled={checking || refreshing} onClick={() => void searchSocial()}>
+              {retrySearch ? "Suche wiederholen" : "Neue Stellen suchen"}
+            </button>
             <button type="button" disabled={checking || refreshing} onClick={() => void recheck()}>
               Eine Stelle nachprüfen
             </button></>}

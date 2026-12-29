@@ -41,7 +41,7 @@ def save_review(connection, origin, reference, signal, checked, reason, *, exclu
             (origin,ref,title,employer,city,checked,reason,status) VALUES (?,?,?,?,?,?,?,?)
             ON CONFLICT(origin,ref) DO UPDATE SET title=excluded.title, employer=excluded.employer,
             city=excluded.city, checked=excluded.checked, reason=excluded.reason, status=excluded.status
-            WHERE excluded.checked >= social_reviews.checked''',
+            WHERE excluded.checked >= social_reviews.checked AND social_reviews.status != 'excluded' ''',
                            (origin, reference, signal.title, signal.employer, signal.town,
                             checked, reason, 'excluded' if excluded else 'review'))
 
