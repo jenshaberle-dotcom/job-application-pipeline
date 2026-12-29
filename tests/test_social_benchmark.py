@@ -24,13 +24,14 @@ class Benchmark(unittest.TestCase):
 
     def test_arms(self):
         a, b, c = Mock(), Mock(), Mock()
+        b.lookup.return_value = c.lookup.return_value = Result('review', None, ())
         a.observe.return_value = Page(URL, employer_bound=True, detail=JOB, active=True)
         results = compare(CANDIDATE, JOB, Mock(side_effect=[a, b, c]))
         self.assertEqual(results['A']['result'].status, 'exact_match')
         a.lookup.assert_not_called()
         b.lookup.assert_called_once_with(JOB)
         c.lookup.assert_called_once_with(replace(JOB, portal=URL))
-        missing = compare(replace(CANDIDATE, candidate_url=None), JOB, Mock())
+        missing = compare(replace(CANDIDATE, candidate_url=None), JOB, Mock(return_value=b))
         self.assertEqual(missing['A']['result'].status, 'unavailable')
 
     def test_preview_keeps_references_and_removes_unverified_links(self):
@@ -44,3 +45,14 @@ class Benchmark(unittest.TestCase):
         record(db, 'a', JOB, Result('review', URL, ()), '2026-12-02')
         record(db, 'a', JOB, verified, '2026-12-01')
         self.assertEqual([r['source_url'] for r in classic_rows(db)], [None, URL])
+
+
+class MissingRouteTests(unittest.TestCase):
+    def test_unavailable_arms_remain_in_denominator(self):
+        legacy = Mock(return_value=None)
+        arms = compare(replace(CANDIDATE, candidate_url=None), JOB, lambda: None, legacy)
+        legacy.assert_called_once()
+        self.assertEqual(set(arms), set('ABC'))
+        for arm in arms.values():
+            self.assertEqual(arm['result'].status, 'unavailable')
+            self.assertEqual((arm['actions'], arm['requests'], arm['model_calls']), (0, 0, 0))

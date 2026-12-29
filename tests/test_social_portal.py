@@ -119,3 +119,19 @@ class PortalTests(unittest.TestCase):
         result = p.lookup(TARGET)
         self.assertEqual(result.detail_url, DETAIL)
         self.assertIn(('conflict', other), result.trace)
+
+
+class ReviewedTenantTests(unittest.TestCase):
+    def test_only_same_tenant_job_links(self):
+        listing = 'https://provider.softgarden.io/de/vacancies'
+        detail = 'https://provider.softgarden.io/job/123/Beratung?jobDbPVId=99&l=de'
+        rejected = [detail.replace('provider.', 'other.'), detail.replace('/job/', '/apply/'),
+                    detail+'&l=en', detail+'&jobDbPVId=88', detail.replace('123', '0'),
+                    detail.replace('Beratung', '%2e%2e'), detail+'#apply']
+        p = Portal(TARGET.employer, listing)
+        body = ''.join(f'<a href="{u}">Beratung</a>' for u in [detail, *rejected])
+        p.reader.read = Mock(return_value=(listing, body))
+        self.assertEqual([x.url for x in p.discover()], [detail])
+        p.reader.read.return_value = (detail, posting(detail,
+            hiringOrganization={'name': TARGET.employer, '@id': 'ID72'}))
+        self.assertIsNone(p.observe(detail).detail)

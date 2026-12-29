@@ -83,6 +83,17 @@ class Document(HTMLParser):
             self.label += data
 
 
+def tenant_detail(listing, url):
+    """Only linked vacancy routes on the already reviewed tenant. Never apply URLs."""
+    board, target = urlsplit(listing), urlsplit(url)
+    return bool(re.fullmatch(r'[a-z0-9-]+\.softgarden\.io', board.netloc)
+                and board.path == '/de/vacancies' and not board.query
+                and target.scheme == board.scheme == 'https' and target.netloc == board.netloc
+                and re.fullmatch(r'/job/[1-9]\d*/(?:[A-Za-z0-9_-]|%[89A-Fa-f][0-9A-Fa-f])+', target.path)
+                and not target.fragment
+                and re.fullmatch(r'jobDbPVId=[1-9]\d*&l=de', target.query))
+
+
 class Portal:
     """Use only with an independently approved employer listing and explicit ATS routes."""
     def __init__(self, employer, listing, *, ats=()):
@@ -126,7 +137,7 @@ class Portal:
             slug = u.path.removeprefix(prefix)
             if (u.hostname == self.host and u.path.startswith(prefix) and not u.query
                     and re.fullmatch(r'(?:(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+/){0,1}(?:[A-Za-z0-9_*-]|%[89a-fA-F][0-9a-fA-F])+/?', slug)
-                    or url in self.ats):
+                    or url in self.ats or tenant_detail(self.listing, url)):
                 self.routes[url] = label
         self.reader.allowed = frozenset([self.listing, *self.routes])
         return tuple(Link(k, v) for k, v in self.routes.items())
@@ -161,6 +172,11 @@ class Portal:
             if not isinstance(identifier, dict):
                 return Page(url)
             ref = identifier.get('value', '')
+            if tenant_detail(self.listing, url):
+                # Organization identifiers identify the tenant, not the vacancy.
+                if ref == job['hiringOrganization'].get('@id') or doc.canonicals != [url.split('?')[0]]:
+                    self.reasons[url] = 'tenant_only_or_canonical_conflict'
+                    return Page(url)
             if not isinstance(ref, str):
                 return Page(url)
             if (not all(isinstance(x, str) and x.strip() for x in (title, company, town))

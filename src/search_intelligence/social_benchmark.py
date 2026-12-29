@@ -41,7 +41,11 @@ def compare(candidate, signal, new_portal, legacy=None):
         started = monotonic()
         portal = new_portal()
         try:
-            if arm == 'A':
+            if portal is None:
+                if arm == 'A' and legacy and plan.origin_discovery_allowed:
+                    legacy(plan)  # No approved transport for any returned route.
+                result = Result('unavailable', None, ())
+            elif arm == 'A':
                 route = plan.current_candidate_url
                 if not route and legacy and plan.origin_discovery_allowed:
                     route = legacy(plan)
@@ -60,5 +64,6 @@ def compare(candidate, signal, new_portal, legacy=None):
         except OSError:
             result = Result('unavailable', None, ())
         reports[arm] = dict(result=result, seconds=monotonic()-started,
-                            requests=portal.reader.requests, model_calls=0)
+                            requests=portal.reader.requests if portal is not None else 0,
+                            actions=len(result.trace), model_calls=0)
     return reports
