@@ -32,7 +32,8 @@ def acquire(conn, archive, publish):
         publish(snapshot)
         return snapshot
 
-    from . import social_state
+    from . import social_state, social_ats
+    ats_attempted = False
     started = now()
     rows = []
     try:
@@ -63,7 +64,15 @@ def acquire(conn, archive, publish):
         listing = DIRECT.get(signal.employer)
         evidence = None
         reason = 'BA-Hinweis ohne freigegebene Arbeitgeberroute'
-        if listing:
+        if signal.employer == social_ats.HOLDING and not ats_attempted:
+            ats_attempted = True
+            report('ATS')
+            try:
+                reason = social_ats.review(conn, signal, ref)
+            except SOURCE_ERRORS:
+                reason = 'ATS-Abruf unterbrochen'
+                state['issues'].append('ATS')
+        elif listing:
             reason = 'Originalpr\u00fcfung ausstehend'
             if attempts < 3:
                 attempts += 1
