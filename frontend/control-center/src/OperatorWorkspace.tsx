@@ -1,3 +1,4 @@
+import { Preferences, decisions } from "./SocialPreferences";
 import { socialPreview } from "./preview";
 import { useEffect, useMemo, useState } from "react";
 import ApplicationSourceUpload from "./ApplicationSourceUpload";
@@ -58,6 +59,8 @@ type Job = {
   uncertainties?: string[];
   profile_fit_coverage_status?: string;
   profile_fit_decision?: string;
+  local_key?: string;
+  local_facts?: Record<string,string>;
   profile_fit_reason?: string;
   profile_fit_factors?: Record<string, { status: string; reason: string }>;
   profile_fit_missing_factors?: string[];
@@ -165,6 +168,7 @@ type ProductPayload = {
     top_job_count: number;
     application_ready_count: number;
   };
+  local_profile?: Record<string,string>;
   job_readiness: Job[];
   top_jobs: Job[];
   application_sources_ready: {
@@ -726,6 +730,7 @@ function Jobs({
 
     return payload.job_readiness
       .filter((job) => {
+        if (socialPreview && payload.local_profile?.view && job.profile_fit_decision !== payload.local_profile.view) return false;
         if (filter === "unreviewed" && job.review_label) return false;
         if (filter === "interesting" && job.review_label?.label !== "interesting") return false;
         if (filter === "not_relevant" && job.review_label?.label !== "not_relevant") return false;
@@ -744,7 +749,7 @@ function Jobs({
         return true;
       })
       .sort((a, b) => compareJobs(a, b, sort));
-  }, [applicationByJobId, filter, payload.job_readiness, search, sort]);
+  }, [applicationByJobId, filter, payload.local_profile, payload.job_readiness, search, sort]);
 
   const selected =
     filtered.find((job) => job.silver_job_id === selectedJobId) ||
@@ -808,6 +813,10 @@ function Jobs({
 
     <section className="ow-job-toolbar">
       <div className="ow-filter-row">
+        {socialPreview && payload.local_profile && <>
+          <Preferences id="profile" values={payload.local_profile} refresh={refresh}/>
+          <span>{decisions[payload.local_profile.view] || "Alle"} ({filtered.length})</span>
+        </>}
         {([
           ["all", "All Jobs"],
           ["unreviewed", "Unreviewed"],
@@ -816,7 +825,7 @@ function Jobs({
           ["needs_assessment", "Needs assessment"],
           ["rankable", "Ready to rank"],
           ["applied", "Applied"],
-        ] as Array<[JobFilter, string]>).filter(([id]) => !socialPreview || id === "all").map(([id, text]) =>
+        ] as Array<[JobFilter, string]>).filter(() => !socialPreview).map(([id, text]) =>
           <button
             type="button"
             key={id}
@@ -899,7 +908,7 @@ function Jobs({
 
             <span className="ow-job-name">
               <b>{job.title || "Untitled job"}</b>
-              <small>{employerName(job)}</small>
+              <small>{socialPreview && job.profile_fit_decision && decisions[job.profile_fit_decision] + " | "}{employerName(job)}</small>
             </span>
 
             <span className="ow-location">
@@ -947,6 +956,12 @@ function Jobs({
           <div className="ow-detail-head"><span>{selected.origin}</span><h2>{selected.title}</h2><p>{selected.company_name} · {selected.city}</p></div>
           <section className="ow-facts"><div><span>Letzte Prüfung</span><b>{new Date(selected.last_checked || "").toLocaleString("de-DE")}</b></div></section>
           <p>{selected.review_reason}</p>
+          {selected.local_key && selected.local_facts && <>
+            <p><b>Profil: {decisions[selected.profile_fit_decision || "open"]} {affinityDisplayScore(selected) != null && ("(" + affinityDisplayScore(selected) + " P.)")}</b></p>
+            <Preferences key={selected.local_key} id={selected.local_key} values={selected.local_facts} refresh={refresh}/>
+            <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
+              <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>
+          </>}
           {selected.product_readiness_status === "review" && selected.employer_url &&
             /^https:\/\/www\.perso-plankontor\.de\/jobs\/job\/[a-z0-9-]+-[1-9][0-9]+$/.test(selected.employer_url) &&
             <a className="ow-primary-link" href={selected.employer_url} target="_blank" rel="noreferrer">Arbeitgeberanzeige vergleichen</a>}

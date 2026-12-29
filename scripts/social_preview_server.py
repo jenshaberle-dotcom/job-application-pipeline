@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+from src.search_intelligence.social_fit import enrich, store
 import sqlite3
 from datetime import datetime, timezone
 from threading import Lock
@@ -60,14 +61,26 @@ def server(dist: Path, db: Path, archive=None):
             nonlocal next_allowed
             host = f'127.0.0.1:{self.server.server_port}'
             action = self.headers.get('X-JAP-Action')
-            if (action not in ('search', 'recheck') or self.path != '/api/v1/product-v1/' + action or self.headers.get('Host') != host
+            if (action not in ('search', 'recheck', 'profile') or self.path != '/api/v1/product-v1/' + action or self.headers.get('Host') != host
                     or self.headers.get('Origin') != 'http://' + host
-                    or self.headers.get('Content-Length', '0') != '0'
+                    or (action != 'profile' and self.headers.get('Content-Length', '0') != '0')
                     or 'Transfer-Encoding' in self.headers):
                 return self.send_error(403)
             if not gate.acquire(blocking=False):
                 return self.send_error(409)
             try:
+                if action == 'profile':
+                    try:
+                        size = int(self.headers.get('Content-Length', '0'))
+                        if not 0 < size <= 8192 or self.headers.get_content_type() != 'application/json':
+                            raise ValueError
+                        self.connection.settimeout(4)
+                        with closing(sqlite3.connect(db.resolve().as_uri() + '?mode=rw', uri=True)) as conn:
+                            store(conn, json.loads(self.rfile.read(size)))
+                    except (ValueError, RecursionError):
+                        return self.send_error(400)
+                    self.send_response(204)
+                    return self.end_headers()
                 if monotonic() < next_allowed:
                     return self.send_error(429)
                 next_allowed = monotonic() + 30
@@ -95,7 +108,7 @@ def server(dist: Path, db: Path, archive=None):
             if self.path == '/api/v1/product-v1':
                 conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)
                 try:
-                    data = json.dumps(preview_payload(conn)).encode()
+                    data = json.dumps(enrich(conn, preview_payload(conn))).encode()
                 finally:
                     conn.close()
                 mime = 'application/json'

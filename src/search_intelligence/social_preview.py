@@ -96,7 +96,7 @@ def preview_payload(connection):
             except (ValueError, TypeError, OSError):
                 pass
             jobs.append(dict(silver_job_id=-2*key, origin='BA', title=title, company_name=employer,
-                             city=city, last_checked=checked,
+                             city=city, last_checked=checked, contract=contract if valid else None,
                              review_reason=(f'{hours} Wochenstunden · {contract} · Bewerbungsfrist {deadline}'
                                             if valid else 'Erneute Prüfung erforderlich'),
                              product_readiness_status='exact_match' if valid else 'review',

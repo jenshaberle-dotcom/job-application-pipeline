@@ -11,7 +11,7 @@ for folder, prefix in [(cache/'publish', ''), (root/'frontend/control-center/dis
             files[prefix+f.relative_to(folder).as_posix()] = f
 files['social_desktop.py'] = root/'scripts/social_desktop.py'
 for name in ['scripts/social_preview_server.py', 'src/search_intelligence/origin_vacancy_identity.py',
-             *['src/search_intelligence/social_'+x+'.py' for x in ('preview','transport','research','direct','portal','search','census','state','ats','agency')]]:
+             *['src/search_intelligence/social_'+x+'.py' for x in ('preview','transport','research','direct','portal','search','census','state','ats','agency','fit')]]:
     files[name] = root/name
 assert {'ui/index.html','JAP.Classic.Preview.exe'} <= files.keys()
 with zipfile.ZipFile(cache/'JAP-Classic-Preview.zip','w') as z:
