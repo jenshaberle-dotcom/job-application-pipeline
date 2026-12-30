@@ -4,7 +4,8 @@ import json
 import hmac
 import secrets
 import re
-from src.search_intelligence import social_linked, social_discovery, social_handoff
+from src.search_intelligence import social_linked, social_discovery, social_handoff, social_documents
+from src.search_intelligence.social_research import public_plan
 from pathlib import Path
 from src.search_intelligence.social_fit import enrich, store
 import sqlite3
@@ -44,6 +45,24 @@ def token(value):
     return hmac.digest(_SECRET, json.dumps(value, sort_keys=True).encode(), 'sha256').hex()
 
 
+def public_brief(job):
+    """Explicit manual transfer only. No notes, profile, source text or local identifiers."""
+    state = job['research_state']
+    ref = job.get('ba_reference','')
+    if (not social_handoff.current(job) or job['origin']!='BA'
+            or not (job.get('ba_eligible') or 'BA-Suche' in job.get('source_details',{}))
+            or not social_handoff.BA_REFERENCE.fullmatch(ref)
+            or job['product_readiness_status']!='review' or state['verification']
+            or state['disposition']!=social_discovery.REVIEW
+            or state['obstacle'] in (social_discovery.EXPIRED,social_discovery.RESTRICTED)
+            or any(job.get(field) for field in social_handoff.COMPARISONS)):
+        return
+    plan = public_plan(Signal(job['company_name'],job['title'],job['city']))
+    if plan:
+        signal, _ = plan
+        return dict(Arbeitgeber=signal.employer,Stelle=signal.title,Ort=signal.town,BA=ref)
+
+
 def selectable(conn):
     """Bind the visible projection to its backing BA observations, never list offsets."""
     payload = preview_payload(conn)
@@ -70,6 +89,9 @@ def selectable(conn):
         # A rejected or expired direct proof is not a fresh BA observation.
         if job['origin']=='BA' and not route and job.get('ba_eligible',True):
             job['ba_reference'] = ref
+        brief = public_brief(job)
+        if brief:
+            job['public_brief'] = brief
         opaque = token(['BA',ref])
         version = token([order, job, row])
         job['recheck'] = {'key': opaque, 'version': version}
@@ -81,11 +103,17 @@ def selectable(conn):
     return payload, targets
 
 
-def resolve(conn, selection, *, after_request=False):
-    target = selectable(conn)[1].get(selection['key'])
-    if not target or target[0] != selection['version']:
+def selected_observation(conn, selection, *, after_request=False):
+    payload, targets = selectable(conn)
+    target = targets.get(selection['key'])
+    rows = [job for job in payload['job_readiness'] if job.get('recheck')==selection]
+    if not target or target[0]!=selection['version'] or len(rows)!=1:
         raise SelectionConflict(after_request)
-    return target[1:]
+    return (*target[1:], rows[0])
+
+
+def resolve(conn, selection, *, after_request=False):
+    return selected_observation(conn,selection,after_request=after_request)[:3]
 
 
 def research_selected(ref, signal, route, *, session=None):
@@ -103,12 +131,25 @@ def refresh_one(db, selection, *, session=None):
     conn = preview_connection(db, 'rw')
     try:
         conn.execute('BEGIN')
-        ref, signal, route = resolve(conn, selection)
+        ref, signal, route, row = selected_observation(conn, selection)
         conn.rollback()
+        parent = row.get('parent_evidence',{})
+        replay = not route and 'document_route' in parent
+        if replay:
+            # Reuse only a still-current, projected board as a hint. The new
+            # observation must independently pass BA/profile and site checks.
+            session = social_discovery.Session(advisor=False,public_boards={ref:parent['entry']},
+                                                extract_pdf=session.extract_pdf if session else None)
+            session.observation_only = True
         options = {'session': session} if session else {}
         evidence, listing, linked, reason = research_selected(ref, signal, route, **options)
         conn.execute('BEGIN IMMEDIATE')
         resolve(conn, selection, after_request=True)
+        if replay and linked:
+            if 'document_route' in linked:
+                linked['operator_checked'] = datetime.now(timezone.utc).isoformat()
+            attach_review(conn,ref,row['last_checked'],linked,reason)
+            return 'review'
         if evidence:
             save_direct(conn, ref, signal, listing, evidence)
             return 'verified'
@@ -124,6 +165,48 @@ def refresh_one(db, selection, *, session=None):
         return 'review'
     finally:
         conn.close()
+
+
+def observation_target(conn, selection):
+    ref,signal,route,row = selected_observation(conn,selection)
+    if route or not row.get('public_brief') or row['silver_job_id']>=0 or not row['silver_job_id']%2:
+        raise SelectionConflict()
+    return ref,signal,row['last_checked']
+
+
+def attach_review(conn,ref,stamp,evidence,reason):
+    # Keep the BA timestamp, manual facts and selection binding. Commit the
+    # changed reason and new evidence in the same transaction.
+    updated = conn.execute("UPDATE social_reviews SET reason=? WHERE origin='BA' AND ref=? "
+                           "AND status='review' AND checked=?", (reason,ref,stamp))
+    if updated.rowcount!=1:
+        raise SelectionConflict(True)
+    social_linked.save(conn,ref,stamp,evidence)
+
+
+def check_observation(db, selection, board):
+    """Private desktop input, never an HTTP request, search result or shell target."""
+    social_documents.board_host(board)
+    with closing(preview_connection(db,'rw')) as conn:
+        conn.execute('BEGIN')
+        ref,signal,stamp = observation_target(conn,selection)
+        conn.rollback()
+        session = social_discovery.Session(advisor=False,public_boards={ref:board})
+        session.observation_only = True
+        evidence, _ = social_discovery.discover(signal,ref,session)
+        if evidence.get('obstacle')==social_discovery.RESTRICTED:
+            return 'restricted'
+        if (evidence.get('verification')!=social_discovery.PORTAL or evidence.get('obstacle')
+                or evidence.get('disposition')!=social_discovery.REVIEW or 'document_route' not in evidence
+                or evidence.get('entry')!=board or 'original' in evidence):
+            return 'unconfirmed'
+        evidence['operator_checked'] = datetime.now(timezone.utc).isoformat()
+        social_discovery.project({},ref,stamp,evidence)
+        conn.execute('BEGIN IMMEDIATE')
+        if observation_target(conn,selection)!=(ref,signal,stamp):
+            raise SelectionConflict(True)
+        attach_review(conn,ref,stamp,evidence,'Karriereseite geprüft · Original offen')
+        return 'portal'
 
 
 def selection_body(handler):
@@ -282,4 +365,28 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
             self.end_headers()
             self.wfile.write(data)
 
-    return ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    def observe(line):
+        # Only the private stdin reader has this entry point. Share HTTP mutation guards.
+        nonlocal next_allowed
+        match = re.fullmatch(r'/observe/([a-f0-9]{64})/([a-f0-9]{64}) ([!-~]{1,120})',line)
+        if not native or not match:
+            return 'invalid'
+        if not gate.acquire(blocking=False):
+            return 'busy'
+        try:
+            if monotonic()<next_allowed:
+                return 'busy'
+            key,version,board = match.groups()
+            social_documents.board_host(board)
+            next_allowed = monotonic()+30
+            return check_observation(db,dict(key=key,version=version),board)
+        except SelectionConflict:
+            return 'stale'
+        except (*SOURCE_ERRORS, sqlite3.Error):
+            return 'invalid'
+        finally:
+            gate.release()
+
+    http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    http.observe = observe
+    return http

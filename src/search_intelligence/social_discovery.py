@@ -51,6 +51,7 @@ def candidate(url):
 class Session:
     def __init__(self, *, parent_only=False, advisor=True, public_boards=None, extract_pdf=None):
         self.public_boards = dict(public_boards or {})
+        self.observation_only = False
         self.extract_pdf = extract_pdf
         self.advisor = advisor
         self.model_attempts = 0
@@ -482,6 +483,8 @@ def navigate(session, signal, sensor, ev):
     entries = [Link(u,label) for u,label in sensor.links.items() if candidate(u)
                and (endpoint(u).path=='/' or CAREER.fullmatch(endpoint(u).path))]
     ev['ranked'] = 0
+    if session.observation_only and entries:
+        return  # An external suggestion must not displace an observed HTTPS route.
     if not entries:
         entries = profile_entry(session, sensor.jobs[0]['hiringOrganization'], ev)
     if not entries and ev.get('profile_status')=='unsafe':
@@ -495,6 +498,8 @@ def navigate(session, signal, sensor, ev):
             homepage, = session.profiles[profile_url].homepages
             social_documents.observe(session,signal,sensor,ev,board,homepage[0],profile_url)
             return
+    if session.observation_only:
+        return  # No verified directory binding. Never fall through to web or model calls.
     if entries:
         hosts = {candidate(x.url) for x in entries}
         if len(hosts)!=1 or len({x.url for x in entries if CAREER.fullmatch(endpoint(x.url).path)})>1:
@@ -802,6 +807,9 @@ def project(row, ref, checked, ev):
         if 'document_route' in ev:
             row['parent_evidence']['document_route'] = ev['document_route']
             profile_fields['Prüfung'] = 'BA nennt nur HTTP · nicht abgerufen'
+            if ev.get('operator_checked'):
+                documents['Hinweis manuell geprüft (UTC)'] = datetime.fromisoformat(
+                    ev['operator_checked']).astimezone(timezone.utc).strftime('%d.%m.%Y %H:%M')
             documents['Portalbeleg'] = 'Öffentlicher Hinweis · Profil, gegenseitige Links und Impressum geprüft'
         row['source_details']['Stellenanzeige als PDF'] = documents
         row['source_warning'] = warning

@@ -20,7 +20,10 @@ flowchart TD
     Detail -->|Yes| UI[Verified original]
     Detail -->|No| Review
     Search -->|Unresolved| Esc[Optional public-only external review]
-    Esc -->|Observed candidates| Verify
+    Esc -->|Public fields only| Operator[Operator observes a public HTTPS board]
+    Operator --> Bind{Posting and profile agree on the homepage?}
+    Bind -->|Yes| Verify
+    Bind -->|No| Review
     Esc -->|Unavailable or unresolved| Manual[User initiated public search]
 ```
 
@@ -76,10 +79,11 @@ handoff clearly and keep it out of successful original counts.
 
 ## Discovery and transport
 
-At revision 94ed8026 the research callback loop exists, but Portal.search ranks
-a known listing. The linked route can record an entry and imprint without a
-clickable portal. No general web provider or local chooser is wired into this
-desktop acquisition path. The following is the target.
+A ranking over a known employer listing cannot discover an unknown employer.
+Use the public BA posting and its bound organization record first. The
+production discovery loop also has a bounded Wiby adapter and an optional
+local chooser for query selection and ranking. Their coverage and effect
+require separate measurements. The following capabilities remain targets.
 
 Use observed public BA links even when web search fails. For unknown employers
 rank multiple results using public employer, title, town and employer reference
@@ -180,11 +184,44 @@ as diagnostics only. Count census-only discoveries separately.
 
 ## Public employer boards with separate PDF listings
 
-A local caller may supply an independently observed HTTPS career board keyed
-by the BA reference through the server's public_boards option. Browser requests
-still carry only the selected key and version. The desktop does not populate
-this optional mapping automatically. Never guess a domain, upgrade an HTTP
-link or use a proposed document address as a search input.
+### Optional operator handoff
+
+For a current unresolved BA review, offer a selectable brief only after the
+public-field checks. Include public employer, normalized role, locality and
+BA reference. Exclude profile, contact data, notes, raw pages and local keys.
+The operator can inspect and copy it into a separate web search or optional
+web-capable assistant. No automatic transmission, clipboard read or model
+account is required. A provider response is untrusted data.
+
+Keep the ordinary [DuckDuckGo search interface](https://duckduckgo.com/duckduckgo-help-pages/settings/params)
+behind a separate gesture with visible terms. Do not automate its results.
+The current budget and access constraints rule out relying on
+[Brave's metered API](https://brave.com/search/api/),
+[closed new Google registrations](https://developers.google.com/custom-search/v1/overview)
+or the [retired Bing API](https://learn.microsoft.com/en-us/lifecycle/announcements/bing-search-api-retirement).
+Do not use automated [Google result scraping](https://developers.google.com/search/docs/essentials/spam-policies)
+or retry a rate-limited development key. Treat an unavailable index as a
+coverage gap.
+
+In Classic, “Öffentliche Recherche vorbereiten” shows the brief. The Windows
+action “Karrierehinweis prüfen” passes only the signed selection key and
+version to the native window. Only after a user gesture may that window
+accept one independently observed career board via its local dialog.
+Use the private child pipe, shared mutation lock and cooldown. No HTTP route
+accepts a candidate. Never pass it to the shell or follow it as supplied.
+The desktop accepts only a literal HTTPS board on a two-label .de host with
+/stellenangebote/, /karriere/, /jobs/ or /jobs-karriere/. Reject parameters,
+alternate ports, application links, attachments and pasted instructions.
+
+Validate the selection before network access and again before persistence.
+Re-read the public BA posting and profile before any request to a candidate
+host. Never upgrade an HTTP link or construct a URL from a domain. On failure
+keep the prior state. Only attach verified portal evidence with its own check
+time to the same observation. Keep notes and the original BA timestamp intact.
+Revalidate a proven board on selected recheck and manual opening. Withdraw
+the action on a failed recheck. No Wiby or inference fallback on this path.
+The current return path is narrow and manual. It cannot establish general
+search completeness, automatically discover the board or confirm a vacancy.
 
 For an HTTP homepage listed identically in both the BA posting and its bound
 organization profile, compare the host with the observed board on the same

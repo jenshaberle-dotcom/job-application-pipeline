@@ -56,14 +56,23 @@ def observed_page(session, url):
     return page
 
 
+def board_host(board):
+    """Operator observation syntax. This alone never permits a request."""
+    if not isinstance(board,str) or not re.fullmatch(
+            r'https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.de/(?:stellenangebote|karriere|jobs|jobs-karriere)/',board):
+        raise Blocked('unsupported public board')
+    host = endpoint(board).hostname
+    if host.startswith('xn--'):
+        raise Blocked('ambiguous domain')
+    return host
+
+
 def observe(session, signal, sensor, ev, board, homepage, profile_url):
     """The external observation may supply a board, never a PDF or new host."""
     from . import social_discovery as d
-    host = d.public(board)
-    if (not re.fullmatch(r'[a-z0-9-]+\.de',host)
-            or not re.fullmatch(r'/(?:stellenangebote|karriere|jobs|jobs-karriere)/',endpoint(board).path)
-            or board!='https://'+host+endpoint(board).path
-            or homepage not in sensor.links
+    host = board_host(board)
+    roots = {u.rstrip('/') for u in sensor.links if re.fullmatch(r'http://[a-zA-Z0-9.-]+/?',u)}
+    if (d.public(board)!=host or homepage not in sensor.links or roots!={homepage.rstrip('/')}
             or homepage not in ('http://'+host,'http://'+host+'/', 'http://www.'+host,'http://www.'+host+'/')):
         raise Blocked('unbound observation')
     page = observed_page(session,board)

@@ -88,13 +88,20 @@ def main():
     db = Path('C:/Development/Runtime/JAP/Preview/social.sqlite3')
     if not db.is_file() or db.resolve() != db:
         raise RuntimeError('Preview database unavailable')
-    with server(ROOT / 'ui', db, native=True) as http:
+    run(db,ROOT / 'ui')
+
+
+def run(db,dist):
+    with server(dist, db, native=True) as http:
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()
         print(http.server_port, flush=True)
         try:
             for line in sys.stdin:
                 try:
+                    if line.startswith('/observe/'):
+                        print(http.observe(line.rstrip('\r\n')), flush=True)
+                        continue
                     action,url,body = handoff(db,line.rstrip('\r\n'),original)
                     body = json.dumps(dict(action=action,url=url,html=body))
                     print(base64.b64encode(body.encode()).decode() if body else '-', flush=True)

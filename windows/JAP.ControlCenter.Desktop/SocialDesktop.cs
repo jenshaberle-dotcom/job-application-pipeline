@@ -52,13 +52,37 @@ internal static class SocialDesktop
                         e.Handled = true;
                         if (busy || core.Source != home || !e.Uri.StartsWith(home, StringComparison.Ordinal)) return;
                         var path = e.Uri[(home.Length-1)..];
-                        if (!Regex.IsMatch(path, @"\A/open/[a-z_]+/[a-f0-9]{64}/[a-f0-9]{64}\z")) return;
+                        bool observation = Regex.IsMatch(path, @"\A/observe/[a-f0-9]{64}/[a-f0-9]{64}\z");
+                        if (!observation && !Regex.IsMatch(path, @"\A/open/[a-z_]+/[a-f0-9]{64}/[a-f0-9]{64}\z")) return;
                         bool smokeOriginal = testing && path.StartsWith("/open/original/");
                         if (!e.IsUserInitiated && !smokeOriginal) return;
                         busy = true;
                         form.Text = Title + " · Stelle wird geprüft";
                         try
                         {
+                            if (observation)
+                            {
+                                if (testing || !e.IsUserInitiated) return;
+                                // Return from the WebView2 event before showing a native modal.
+                                await Task.Yield();
+                                if (form.IsDisposed || core.Source != home) return;
+                                string? board = AskForBoard(form);
+                                if (board is null) return;
+                                await child.StandardInput.WriteLineAsync(path + " " + board);
+                                string? result = await child.StandardOutput.ReadLineAsync();
+                                if (form.IsDisposed) return;
+                                if (result != "portal")
+                                    throw new IOException(result switch
+                                    {
+                                        "busy" => "Prüfung aktiv oder zu kurz zurückliegend. Bitte 30 Sekunden warten.",
+                                        "stale" => "Auswahl veraltet. Bitte den aktuellen Stand laden.",
+                                        "restricted" => "Zugriff eingeschränkt. Der bisherige Stand bleibt erhalten.",
+                                        "unconfirmed" => "BA-Profil und öffentliche Seite belegen das Portal nicht eindeutig. Die Stelle bleibt offen.",
+                                        _ => "Hinweis nicht prüfbar. Bitte nur eine öffentliche HTTPS-Karriereseite verwenden."
+                                    });
+                                core.PostWebMessageAsString("jap-board-checked");
+                                return;
+                            }
                             await child.StandardInput.WriteLineAsync(path);
                             var encoded = await child.StandardOutput.ReadLineAsync();
                             if (encoded is null or "-") throw new IOException("Aktuelle Bestätigung fehlt. Bitte später erneut versuchen.");
@@ -132,6 +156,29 @@ internal static class SocialDesktop
             }
         }
         return status;
+    }
+
+    static string? AskForBoard(Form owner)
+    {
+        using var prompt = new Form {
+            Text = "Öffentliche Karriereseite prüfen", ClientSize = new Size(570, 175),
+            FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false
+        };
+        var label = new Label { Left = 16, Top = 14, Width = 536, Height = 66,
+            Text = "Nur den tatsächlich gefundenen HTTPS-Link zur Stellenliste einfügen. Keine privaten Daten, Anhänge oder Bewerbungslinks. JAP prüft zuerst BA-Anzeige und Arbeitgeberprofil, dann die passende Seite." };
+        var entry = new TextBox { Left = 16, Top = 85, Width = 536, Multiline = true, Height = 28 };
+        var check = new Button { Left = 290, Top = 130, Width = 130, Height = 30,
+            Text = "Hinweis prüfen", DialogResult = DialogResult.OK };
+        var cancel = new Button { Left = 430, Top = 130, Width = 122, Height = 30,
+            Text = "Abbrechen", DialogResult = DialogResult.Cancel };
+        prompt.CancelButton = cancel;
+        prompt.Controls.AddRange(new Control[] { label, entry, check, cancel });
+        if (prompt.ShowDialog(owner) != DialogResult.OK) return null;
+        string board = entry.Text;
+        if (!Regex.IsMatch(board, @"\Ahttps://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.de/(?:stellenangebote|karriere|jobs|jobs-karriere)/\z"))
+            throw new IOException("Derzeit nur direkte Stellenlisten auf einer .de-Domain mit /stellenangebote/, /karriere/, /jobs/ oder /jobs-karriere/.");
+        return board;
     }
 
     static async Task Capture(CoreWebView2 core, string name)

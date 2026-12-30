@@ -497,3 +497,17 @@ button, input { font: inherit; }
   border-top: 1px solid #365162;
   padding: 5px 0;
 }
+
+.social-mode .ow-public-research summary { cursor: pointer; color: #92e3ff; }
+.social-mode .ow-public-research textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: #10283b;
+  color: #e4f3ff;
+  border: 1px solid #75adc7;
+  padding: 8px;
+  line-height: 1.45;
+  font: inherit;
+  resize: vertical;
+}
+.social-mode .ow-public-research :focus-visible { outline: 2px solid #92e3ff; outline-offset: 2px; }
