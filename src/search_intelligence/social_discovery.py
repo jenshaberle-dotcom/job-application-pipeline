@@ -4,7 +4,8 @@ import json
 import re
 from http.client import HTTPException
 from time import monotonic
-from urllib.parse import quote_plus
+from hashlib import sha256
+from urllib.parse import quote_plus, unquote
 from urllib.robotparser import RobotFileParser
 
 from . import social_research
@@ -58,6 +59,7 @@ class Session:
         self.reader.byte_limit = 4000000
         self.rules = {}
         self.pages = {}
+        self.profiles = {}
         self.failed = False
         self.stopped = set()
         self.denied = set()
@@ -129,6 +131,102 @@ class Session:
         return [Link(r['URL'],r['Title'][:160]) for r in results[:5]
                 if isinstance(r,dict) and isinstance(r.get('URL'),str)
                 and isinstance(r.get('Title'),str)]
+
+
+PROFILE = 'https://web.arbeitsagentur.de/vermittlung/ag-darstellung-ui/anzeigen/'
+LOGO = 'https://rest.arbeitsagentur.de:443/vermittlung/ag-darstellung-service/ct/v1/arbeitgeberlogo/sharing/'
+BACK = 'https://www.arbeitsagentur.de/jobsuche/suche?suchbereich=jobs&kundennummer='
+PROFILE_STATUS = {
+    'unbound': 'Profil nicht eindeutig zugeordnet',
+    'missing': 'Kein Homepage-Verweis im Profil',
+    'unsafe': 'Homepage nicht als sicheres HTTPS-Ziel belegt',
+    'conflict': 'Widersprüchliche Profilverweise',
+    'candidate': 'HTTPS-Verweis aus dem Profil · Arbeitgeberprüfung separat',
+    'unavailable': 'Profil nicht abrufbar',
+}
+
+
+class OrganizationProfile(Document):
+    """Extract only the BA employer heading and the designated homepage field."""
+    def __init__(self, url, body):
+        self.headings = []
+        self.homepages = []
+        self.website = None
+        self.canonical_refs = []
+        super().__init__(url, body)
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag, attrs)
+        if self.skip:
+            return
+        a = dict(attrs)
+        if tag == 'link' and 'canonical' in (a.get('rel') or '').lower().split():
+            self.canonical_refs.append(a.get('href'))
+        if tag == 'h1':
+            self.headings.append(a.get('id'))
+        if tag == 'a':
+            self.website = None
+            if re.fullmatch('agdarstellung-websitelink-[0-9]+',a.get('id') or ''):
+                if self.anchor and self.anchor == a.get('href') and len(a) == len(attrs):
+                    self.website = self.anchor
+
+    def handle_endtag(self, tag):
+        if tag == 'a' and self.website:
+            self.homepages.append((self.website,self.label.strip()))
+            self.website = None
+        super().handle_endtag(tag)
+
+
+def profile_entry(session, org, ev):
+    """A sameAs record is a directory hint, never a canonical employer page."""
+    url = org.get('sameAs')
+    if not url or org.get('@type')!='Organization':
+        return []
+    ev['profile_status'] = 'unbound'
+    if not isinstance(url,str) or not url.startswith(PROFILE):
+        return []
+    key = url[len(PROFILE):]
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}=',key) or org.get('logo') != LOGO+key:
+        return []
+    # These server-rendered BA records omit rel=canonical. Do not put them
+    # into the canonical page cache. Keep every transport and policy gate.
+    ev['profile_status'] = 'unavailable'
+    session.permit(url)
+    if url not in session.profiles:
+        session.profiles[url] = OrganizationProfile(url,session.request(url))
+    doc = session.profiles[url]
+    if doc.challenge:
+        session.blocked = True
+        session.denied.add(endpoint(url).hostname)
+        session.stopped.add(endpoint(url).hostname)
+        raise Blocked('profile challenge')
+    ev['profile_status'] = 'unbound'
+    name = org['name']
+    backs = [u for u in doc.links if u.startswith(BACK)]
+    if (doc.canonical_refs not in ([],[url]) or doc.headings!=['agdarstellung-heading']
+            or doc.title.strip() != 'Unternehmensdarstellung: '+name
+            or len(backs)!=1 or unquote(backs[0])!=BACK+key+'__del__'+name):
+        raise ValueError('profile mismatch')
+    homes = [u for u,label in doc.homepages if label=='Homepage']
+    if not homes:
+        ev['profile_status'] = 'missing'
+        return []
+    if len(homes)!=1:
+        ev['profile_status'] = 'conflict'
+        raise ValueError('competing homepages')
+    home, = homes
+    if re.fullmatch(r'https://[a-z0-9.-]+',home):
+        home += '/'
+    host = candidate(home)
+    if not host or host=='arbeitsagentur.de' or endpoint(home).path!='/':
+        ev['profile_status'] = 'unsafe'
+        return []
+    if any(candidate(u) not in (None,host) for u,_ in doc.homepages):
+        ev['profile_status'] = 'conflict'
+        raise ValueError('competing organizations')
+    ev['profile_status'] = 'candidate'
+    ev['profile_proof'] = dict(home=home, binding=sha256(url.encode()).hexdigest())
+    return [Link(home,'Homepage')]
 
 
 def detail_path(board, url):
@@ -236,9 +334,18 @@ def discover(signal, ref, session=None):
     try:
         sensor = session.page(url)
         job, = sensor.jobs
+        locations = job['jobLocation']
+        if isinstance(locations,list):
+            # A single matching location can identify the organization, never
+            # the exact vacancy of a multi-site advertisement.
+            if not 1 <= len(locations) <= 50:
+                raise ValueError
+            matching = [v for v in locations if v['address']['addressLocality']==signal.town]
+            locations, = matching
+            ev['location_list'] = True
         if not (job['url']==url and job['identifier']['value']==ref
                 and job['identifier']['name']==job['hiringOrganization']['name']==signal.employer
-                and job['title']==signal.title and job['jobLocation']['address']['addressLocality']==signal.town):
+                and job['title']==signal.title and locations['address']['addressLocality']==signal.town):
             raise ValueError
         # Only a matching public BA observation can renew the fallback.
         until = job.get('validThrough')
@@ -338,6 +445,8 @@ def navigate(session, signal, sensor, ev):
     entries = [Link(u,label) for u,label in sensor.links.items() if candidate(u)
                and (endpoint(u).path=='/' or CAREER.fullmatch(endpoint(u).path))]
     ev['ranked'] = 0
+    if not entries:
+        entries = profile_entry(session, sensor.jobs[0]['hiringOrganization'], ev)
     if entries:
         hosts = {candidate(x.url) for x in entries}
         if len(hosts)!=1 or len({x.url for x in entries if CAREER.fullmatch(endpoint(x.url).path)})>1:
@@ -411,13 +520,15 @@ def follow(session, signal, sensor, ev, initial, target, *, bound, chooser=None)
             def role(label):
                 return re.sub(r'\s*\([mwd](?:/[mwd]){2}\)\s*$', '', label.strip().casefold())
             details = [x for x,label in doc.links.items() if role(label)==role(signal.title)]
-            if (len(details)==1 and doc.links[details[0]].strip()==signal.title
+            if (not ev.get('location_list') and len(details)==1 and doc.links[details[0]].strip()==signal.title
                     and u in observed and detail_path(u,details[0]) and not doc.frames):
                 detail = session.page(details[0])
                 proof = prove_detail(signal,sensor,detail,u,legal[0])
                 if proof:
                     if ev.get('original',proof)!=proof:
                         raise ValueError('competing details')
+                    if 'profile_proof' in ev:
+                        proof['profile_proof'] = ev['profile_proof']
                     ev['original'] = proof
                     return Page(u,employer_bound=True)
                 # Retain the prior comparison path only with its original checks
@@ -478,17 +589,42 @@ def project(row, ref, checked, ev):
     if ev['obstacle'] not in (None,RESTRICTED,'INCOMPLETE','AMBIGUOUS','TENANT_UNPROVEN',
                               'UNCONFIRMED','NO_BOUND_ROUTE'):
         raise ValueError
+    profile = ev.get('profile_proof')
+    profile_fields = {}
+    if 'profile_status' in ev:
+        profile_fields['Prüfung'] = PROFILE_STATUS[ev['profile_status']]
+        if (ev['profile_status']=='candidate') != (profile is not None):
+            raise ValueError
+    if profile is not None:
+        if (ev.get('profile_status')!='candidate' or not re.fullmatch('[0-9a-f]{64}',profile['binding'])
+                or not candidate(profile['home']) or endpoint(profile['home']).path!='/'
+                or (level and public(profile['home'])!=public(ev['entry']))):
+            raise ValueError
+        profile_fields['Homepage-Hinweis'] = endpoint(profile['home']).hostname
+    if ev.get('location_list'):
+        profile_fields['BA-Arbeitsorte'] = 'Ortsliste · keine eindeutige Stellenbestätigung'
     if level:
         if (public(ev['entry'])!=public(ev['legal']) or not LEGAL.fullmatch(endpoint(ev['legal']).path)
                 or (level==SITE and endpoint(ev['entry']).path!='/')
                 or (level==PORTAL and not CAREER.fullmatch(endpoint(ev['entry']).path))):
             raise ValueError
         fields.update(Arbeitgeber=ev['entry'],Impressum=ev['legal'])
-        row['parent_evidence'] = dict(entry=ev['entry'],legal=ev['legal'])
+        row['parent_evidence'] = dict(entry=ev['entry'],legal=ev['legal'],profile_proof=profile)
     row['research_state'] = {k:ev[k] for k in ('kind','verification','obstacle','disposition')}
     if ev.get('blocked_hop')=='frame':
         row['research_state']['blocked_hop'] = 'frame'
     row['source_details'] = {'Öffentliche Recherche · Wiby':fields}
+    if profile_fields:
+        if not ev.get('provider_calls'):
+            # No search provider supplied this evidence.
+            fields.pop('Suchanbieter')
+            fields.pop('Treffer')
+            row['source_details'] = {}
+            if level:
+                row['source_details']['Arbeitgeberprüfung'] = fields
+        row['source_details']['BA-Arbeitgeberprofil'] = profile_fields
+        if profile and not level:
+            row['source_warning'] = 'Profilhinweis ohne bestätigte Arbeitgeberseite'
     if ev['disposition']==ORIGINAL:
         # A rejected stored proof must never leave an original disposition behind.
         row['research_state']['disposition'] = REVIEW
@@ -496,6 +632,7 @@ def project(row, ref, checked, ev):
         now = datetime.now(timezone.utc).date()
         identity = [row['company_name'],row['title'],row['city']]
         if (level!=PORTAL or ev['obstacle'] or proof['identity']!=identity
+                or ev.get('location_list') or proof.get('profile_proof')!=profile
                 or any(proof[k]!=ev[k] for k in ('sensor','entry','legal'))
                 or not detail_path(ev['entry'],proof['detail'])
                 or not datetime.fromisoformat(proof['posted']).date() <= now <
