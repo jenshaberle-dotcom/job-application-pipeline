@@ -25,6 +25,7 @@ def select(data):
         if not re.fullmatch(r'[1-9]\d{1,8}__\d+', key):
             continue
         grouped.setdefault(key.split('__')[0], []).append(row)
+    candidates = []
     for number, rows in grouped.items():
         if len(rows) != 1:
             continue
@@ -39,11 +40,33 @@ def select(data):
                 or not r['bezeichnung'].strip() or r.get('berufTyp') != '1'):
             continue
         try:
-            if 52.2 < float(r['lat']) < 52.55 and 9.3 < float(r['lon']) < 10.0:
-                yield dict(number=number, url=link, office=office, title=r['kurzbezeichnung'].strip(),
-                           school=r['bezeichnung'].strip(), limit=r['bewerbungBis'])
+            lat, lon = float(r['lat']), float(r['lon'])
+            if 52.05 < lat < 52.8 and 9.15 < lon < 10.4:
+                # Rank the bounded reads by approximate distance to Hannover.
+                # Coordinates never establish membership in the region.
+                distance = (lat-52.37)**2 + (0.61*(lon-9.74))**2
+                item = dict(number=number, url=link, office=office, title=r['kurzbezeichnung'].strip(),
+                            school=r['bezeichnung'].strip(), limit=r['bewerbungBis'])
+                candidates.append((distance, number, item))
         except (KeyError, TypeError, ValueError):
             continue
+    for _, _, item in sorted(candidates):
+        yield item
+
+
+# Conservative preselection only. Both official documents must corroborate the pair.
+REGION = {
+    'Hannover': '30159 30161 30163 30165 30167 30169 30171 30173 30175 30177 30179 '
+                '30419 30449 30451 30453 30455 30457 30459 30519 30521 30539 30559 '
+                '30625 30627 30629 30655 30657 30659',
+    'Barsinghausen':'30890', 'Burgdorf':'31303', 'Burgwedel':'30938',
+    'Garbsen':'30823 30826 30827', 'Gehrden':'30989', 'Hemmingen':'30966',
+    'Isernhagen':'30916', 'Laatzen':'30880', 'Langenhagen':'30851 30853 30855',
+    'Lehrte':'31275', 'Neustadt am Rübenberge':'31535', 'Pattensen':'30982',
+    'Ronnenberg':'30952', 'Seelze':'30926', 'Sehnde':'31319', 'Springe':'31832',
+    'Uetze':'31311', 'Wedemark':'30900', 'Wennigsen (Deister)':'30974',
+    'Wennigsen':'30974', 'Wunstorf':'31515',
+}
 
 
 def verify(item, agency, detail, today):
@@ -64,9 +87,9 @@ def verify(item, agency, detail, today):
     if (job['title'].strip() != title or job.get('url',url) != url
             or job['hiringOrganization']['name'] != school or addr['addressCountry'] != 'DE'
             or addr['addressLocality'] not in (town,'Niedersachsen')
-            or not ((town=='Hannover' and re.fullmatch(r'30[1-6]\d\d',postal))
-                    or (town=='Barsinghausen' and postal=='30890'))
-            or any(school.casefold() not in s or place not in s for s in (text,directory))
+            or postal not in REGION.get(town,'').split()
+            or any(school.casefold() not in s or not re.search(r'(?<!\w)'+re.escape(place)+r'(?!\w)',s)
+                    for s in (text,directory))
             or not posted <= today < end or end.strftime('%d.%m.%Y') != item['limit']
             or set(re.findall(r'bewerbungsschluss:\s*([\d.]+)',text)) != {item['limit']}
             or re.findall(r'stellennummer\s+(\d+)',text) != [item['number']]
@@ -179,6 +202,10 @@ def persist(conn, rows, errors, checked, compared):
 def project(conn, reviews, jobs):
     stamp, data = conn.execute('SELECT checked,data FROM regional_health WHERE id=1').fetchone()
     health = json.loads(data)
+    health['overlap'] = 0
+    protected = set()
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_fit'").fetchone():
+        protected = {key for key, in conn.execute("SELECT stamp FROM social_fit WHERE stamp LIKE '-%@%'")}
     now = datetime.now(timezone.utc)
     for key, url, checked, raw in conn.execute("""SELECT r.id,j.url,r.checked,j.data
             FROM social_reviews r JOIN regional_jobs j ON r.ref=j.url AND j.checked=r.checked
@@ -186,7 +213,8 @@ def project(conn, reviews, jobs):
         row = reviews[1-2*key]
         item = json.loads(raw)
         match = DETAIL.fullmatch(url)
-        if (not match or match[1]!=item['number'] or url!=item['url'] or not OFFICE.fullmatch(item['office'])
+        if (item['postal'] not in REGION.get(item['city'],'').split()
+                or not match or match[1]!=item['number'] or url!=item['url'] or not OFFICE.fullmatch(item['office'])
                 or (row['company_name'],row['title'],row['city'])!=(item['school'],item['title'],item['city'])
                 or not timedelta(0) <= now-datetime.fromisoformat(checked) < timedelta(hours=24)
                 or not item['posted'] <= str(now.date()) < item['deadline']
@@ -202,10 +230,13 @@ def project(conn, reviews, jobs):
             if saved and checked == stamp and item.get('stamps',{}).get(ref) == saved[1]:
                 other = reviews[1-2*saved[0]]
                 if other in jobs and other['title']==item['title'] and other['city']==item['city'] and not other['source_url']:
-                    jobs.remove(other)
+                    # Private BA observations retain their own key and remain visible.
+                    if f"{other['silver_job_id']}@{saved[1]}" not in protected:
+                        jobs.remove(other)
                     row['origin'] = 'Land + BA'
-                    row['source_details'] = {'BA '+ref:{'Sensor':SENSOR+ref,'Arbeitgeber':other['company_name'],
-                                                        'Geprüft':saved[1]} for ref in refs}
+                    row.setdefault('source_details',{})['BA '+ref] = {
+                        'Sensor':SENSOR+ref, 'Arbeitgeber':other['company_name'], 'Geprüft':saved[1]}
+        health['overlap'] += int(row['origin']=='Land + BA')
         row.setdefault('source_details',{})['Land Niedersachsen'] = fields
         if item['mode']=='FULL_TIME' and float(item['hours'].replace(',','.')) < 35:
             row['source_warning'] = 'Wochenstunden prüfen · Metadaten nennen Vollzeit'

@@ -821,7 +821,7 @@ function Jobs({
 
     {socialPreview && payload.regional_health && <section style={{padding:"10px 16px",background:"#10283b",borderRadius:10}}>
       <b>Land Niedersachsen · Schulsozialarbeit</b> · {payload.regional_health.count} Originale · {payload.regional_health.overlap} Überschneidungen mit {payload.regional_health.compared} BA-Hinweisen
-      <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Hannover und Barsinghausen · begrenzter Abgleich"}</small>
+      <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Region Hannover · begrenzter Abgleich"}</small>
     </section>}
     {socialPreview && !!payload.census_health?.length &&
       <details style={{padding:"10px 16px", background:"#10283b", borderRadius:10}}>

@@ -105,3 +105,44 @@ class SchoolTests(TestCase):
         with patch.object(state,'index',return_value={'123__1':self.idx}), \
              patch.object(state,'inspect',return_value=(dict(row,deadline='2020-01-01'),'old')):
             self.assertIsNone(state.reopen(self.db,row['url']))
+
+    def test_multiple_ba_observations_and_private_notes(self):
+        from src.search_intelligence.social_fit import enrich, store
+        stamp=datetime.now(timezone.utc)-timedelta(minutes=1)
+        refs=['first','second','changed']
+        row=dict(self.verify(),ba=refs)
+        for i,ref in enumerate(refs):
+            signal=Signal('Office '+ref,self.title,'Hannover')
+            save_review(self.db,'BA',ref,signal,(stamp-timedelta(minutes=i+1)).isoformat(),'review')
+        state.persist(self.db,[row],[],stamp.isoformat(),3)
+        save_review(self.db,'BA','changed',signal,(stamp+timedelta(seconds=1)).isoformat(),'new')
+        def jobs():
+            return enrich(self.db,preview_payload(self.db))['job_readiness']
+        merged=next(j for j in jobs() if j['origin']=='Land + BA')
+        sources=merged['source_details']
+        self.assertNotIn('BA changed',sources)
+        for i,ref in enumerate(refs[:2]):
+            self.assertEqual(sources['BA '+ref]['Arbeitgeber'],'Office '+ref)
+            self.assertEqual(sources['BA '+ref]['Geprüft'],(stamp-timedelta(minutes=i+1)).isoformat())
+        store(self.db,dict(key=merged['local_key'],values=dict(merged['local_facts'],note='state note')))
+        newer=next(j for j in jobs() if j['origin']=='BA')
+        self.assertEqual(newer['local_facts']['note'],'')
+        store(self.db,dict(key=newer['local_key'],values=dict(newer['local_facts'],note='sensor note')))
+        state.persist(self.db,[dict(self.verify(),ba=['changed'])],[],(stamp+timedelta(seconds=2)).isoformat(),1)
+        self.assertEqual({j['local_facts']['note'] for j in jobs()},{'','state note','sensor note'})
+
+    def test_region_pair_must_be_confirmed_on_both_pages(self):
+        for town,code,valid in [('Garbsen','30823',True),('Lehrte','31275',True),
+                                ('Celle','29221',False),('Hannover','30111',False),
+                                ('Lehrte','30823',False),('Neustadt','31535',False)]:
+            with self.subTest(town=town,code=code):
+                self.job['jobLocation'][0]['address'].update(addressLocality=town,addressRegion=town,postalCode=code)
+                self.detail.source=self.office.source=self.text.replace('30559 Hannover',code+' '+town)
+                self.assertEqual(bool(self.verify()),valid)
+                self.office.source=self.text
+                self.assertIsNone(self.verify())
+
+    def test_bounded_reads_prioritize_nearby_before_outer_candidates(self):
+        outer=dict(self.idx,lat=52.6,lon=10.05,jobLink='/stellenausschreibungen/beratung-999.html')
+        items=list(state.select({'999__1':outer,'123__1':self.idx}))
+        self.assertEqual([r['number'] for r in items],['123','999'])
