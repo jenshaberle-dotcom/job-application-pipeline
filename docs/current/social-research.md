@@ -109,6 +109,15 @@ Record formatting differences, shortened titles, field conflicts, ambiguous
 location lists and date failures separately. Do not infer expiry from a
 provider failure.
 
+For an explicitly marked BA cooperation offer, keep a separate review-only
+proof of the canonical BA posting. Require its full visible and structured
+reference, matching heading, employer, title, publication and validity checks,
+one matching place with country and postal code, and a unique dedicated
+partner control matching the external structured destination and source.
+Keep multiple locations visible. Permit only the signed BA vacancy fallback.
+Do not fetch or expose the partner destination, infer a partner identifier,
+delegate employer authority, or count this as a verified original.
+
 NFC and horizontal whitespace normalization preserve punctuation, identifiers
 and legal forms. An approved locality alias requires a matching German
 postal code and country. These adjustments allow BA and employer research

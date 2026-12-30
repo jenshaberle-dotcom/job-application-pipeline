@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 from http.client import HTTPException
+from html.parser import HTMLParser
 from time import monotonic
 from hashlib import sha256
 from urllib.parse import quote_plus, unquote
@@ -389,13 +390,120 @@ def presentation(text):
     return re.sub(r'[ \t\u00a0\u202f]+',' ',unicodedata.normalize('NFC',text)).strip(' ')
 
 
+class PartnerNotice(HTMLParser):
+    """Inspect BA controls only. Preserve duplicate controls instead of deduplicating links."""
+    ids = ('detail-beschreibung-externe-url-btn', 'externe-url-quelle')
+    void = set('area base br col embed hr img input link meta param source track wbr'.split())
+
+    def __init__(self, source):
+        super().__init__()
+        self.stack = []
+        self.targets = {}
+        self.feed(source)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        hidden = (tag in ('template', 'noscript', 'script', 'style') or 'hidden' in a or 'inert' in a
+                  or (a.get('aria-hidden') or '').lower() == 'true'
+                  or re.search(r'display:none|visibility:hidden', re.sub(r'\s+', '', a.get('style') or '').lower()))
+        if len(self.stack) >= 128:
+            raise ValueError('BA markup too deep')
+        if tag not in self.void:
+            self.stack.append((tag, hidden))
+        for key, value in attrs:
+            if key == 'id' and value in self.ids:
+                if (tag != 'a' or value in self.targets or len(a) != len(attrs) or any(x[1] for x in self.stack)
+                        or 'download' in a or any(k.startswith('on') for k in a)):
+                    raise ValueError('ambiguous BA control')
+                self.targets[value] = a['href']
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack)-1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+
+
+def partner_notice(signal, sensor, ref):
+    """Evidence for the BA page only. Never request, persist or hand off the partner URL."""
+    from .social_regional import postal_codes
+    job, = sensor.jobs
+    if (sensor.url != SENSOR+ref or sensor.canonicals != [sensor.url] or sensor.challenge
+            or job.get('directApply') is not False or not job.get('datePosted')
+            or job["title"] != signal.title or sensor.title.strip() != f"Stellenangebot: {signal.title} bei {signal.employer}"
+            or job['identifier']['name'] != signal.employer or job['hiringOrganization']['name'] != signal.employer
+            or job['identifier']['value'] != ref or not re.fullmatch(r'[0-9]{4,6}-[a-zA-Z0-9_-]+-S',ref)):
+        return None
+    text = visible(sensor.source)
+    if (re.findall(r'\breferenz-nr\.:\s*([\w-]+)', text) != [ref.casefold()]
+            or text.count('stellenbeschreibung bei unserem kooperationspartner einsehen: externe seite öffnen quelle:') != 1
+            or re.search(r'abgelaufen|nicht mehr verfügbar|bereits besetzt', text)):
+        return None
+    ctl = PartnerNotice(sensor.source).targets
+    target, source = (ctl[k] for k in PartnerNotice.ids)
+    if (not target or not source or target != job['url'] or sensor.links.get(target) != 'Externe Seite öffnen'
+            or not sensor.links.get(source) or len(target)>400):
+        return None
+    u, base = endpoint(target), endpoint(source)
+    domain = base.hostname.removeprefix('www.')
+    if (not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*\.de',domain) or domain=='arbeitsagentur.de'
+            or source not in ('https://'+base.hostname,'https://'+base.hostname+'/')
+            or u.hostname not in (base.hostname,domain,'www.'+domain,'jobboard.'+domain,'jobs.'+domain)
+            or not re.fullmatch(r'/(?:listing|jobs?|stellenangebot)/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)?/?',u.path)
+            or not re.search(r'\d',u.path) or re.search('redirect|login|bewerb|apply|anmeld',u.path,re.I)
+            or u.query not in ('source=arbeitsagentur','utm_source=arbeitsagentur')
+            or target != 'https://'+u.hostname+u.path+'?'+u.query):
+        return None
+    places = job['jobLocation']
+    places = places if isinstance(places,list) else [places]
+    address, = [p['address'] for p in places if p['address']['addressLocality']==signal.town]
+    postal = address.get('postalCode')
+    if address.get('addressCountry') != 'DE' or postal not in postal_codes(signal.town).split():
+        return None
+    return dict(identity=[ref,signal.employer,signal.title,signal.town],postal=postal,
+                locations=len(places),posted=job['datePosted'],until=job.get('validThrough'),
+                binding=sha256(target.encode()).hexdigest())
+
+
+def project_partner(row, ref, ev):
+    from .social_regional import postal_codes
+    proof = ev['partner']
+    today = datetime.now(timezone.utc).date()
+    if (not isinstance(proof,dict) or set(proof)!={'identity','postal','locations','posted','until','binding'}
+            or ev.get('ba_check')!='partner' or ev['kind']!='BA' or ev['verification'] is not None
+            or ev['obstacle']!='UNCONFIRMED' or ev['disposition']!=REVIEW
+            or set(ev) != {'sensor','kind','verification','obstacle','disposition','provider','results',
+                           'ranked','ba_check','partner'}
+            or proof['identity'] != [ref,row['company_name'],row['title'],row['city']]
+            or proof['postal'] not in postal_codes(row['city']).split()
+            or type(proof['locations']) is not int or not 1<=proof['locations']<=50
+            or not re.fullmatch('[0-9a-f]{64}',proof['binding'])
+            or datetime.fromisoformat(proof['posted']).date()>today
+            or (proof['until'] is not None and datetime.fromisoformat(proof['until']).date()<=today)):
+        raise ValueError('invalid BA partner evidence')
+    multiple = proof['locations']>1
+    reason = 'BA-Kooperationsangebot · Partnerziel und Arbeitgeberoriginal nicht bestätigt'
+    if multiple:
+        reason += ' · mehrere Arbeitsorte'
+    row.update(ba_eligible=True, ba_partner=True, review_reason=reason, source_warning=reason,
+               research_state={k:ev[k] for k in ('kind','verification','obstacle','disposition')},
+               source_details={'BA-Kooperationsangebot':{'Referenz':ref,'PLZ':proof['postal'],
+                   'Arbeitsorte':str(proof['locations']),'Veröffentlicht':proof['posted'],
+                   'Frist':proof['until'] or 'offen','Partnerziel':'nicht abgerufen · keine Arbeitgeberfreigabe'}})
+
+
 def ba_check(signal, sensor, url, ref, today):
-    from .social_regional import ALIASES, postal_codes
     if len(sensor.jobs)!=1 or not isinstance(sensor.jobs[0],dict):
         return 'count'
     job, = sensor.jobs
     if job.get('url')!=url or sensor.url!=url:
         return 'url'
+    return ba_fields_check(signal, job, ref, today)
+
+
+def ba_fields_check(signal, job, ref, today):
+    from .social_regional import ALIASES, postal_codes
     marker = job.get('identifier')
     if not isinstance(marker,dict) or marker.get('value')!=ref:
         return 'reference'
@@ -464,6 +572,15 @@ def discover(signal, ref, session=None):
     try:
         sensor = session.page(url)
         check = ba_check(signal,sensor,url,ref,datetime.now(timezone.utc).date())
+        if check == 'url' and sensor.url == url:
+            try:
+                fields = ba_fields_check(signal, sensor.jobs[0], ref, datetime.now(timezone.utc).date())
+                proof = partner_notice(signal, sensor, ref) if fields=='exact' else None
+            except (TypeError, KeyError, ValueError, AttributeError, Blocked):
+                proof = None
+            if proof:
+                ev.update(ba_check='partner',partner=proof,obstacle='UNCONFIRMED')
+                return ev, 'BA-Kooperationsangebot · Original offen'
         ev['ba_check'] = check
         if check not in BA_OK:
             if check!='expired':
@@ -810,11 +927,13 @@ def follow(session, signal, sensor, ev, initial, target, *, bound, chooser=None)
 
 
 def project(row, ref, checked, ev):
+    row['ba_eligible'] = False
     age = (datetime.now(timezone.utc)-datetime.fromisoformat(checked)).total_seconds()
     if not 0 <= age < 86400 or ev['sensor']!=SENSOR+ref or ev['disposition'] not in (REVIEW,ORIGINAL):
         raise ValueError
-    row['ba_eligible'] = False
     check = ev.get('ba_check')
+    if check=='partner' or 'partner' in ev:
+        return project_partner(row,ref,ev)
     if check is not None and check not in BA_OK and ('ba_until' in ev or ev.get('verification') or ev.get('original')):
         raise ValueError('unbound BA observation')
     if 'ba_until' in ev:

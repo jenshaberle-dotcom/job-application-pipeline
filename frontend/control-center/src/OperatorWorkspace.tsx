@@ -14,6 +14,7 @@ import "./operator-demo-hardening.css";
 type Job = {
   actions?: Record<string,string>;
   public_query?: string;
+  ba_partner?: boolean;
   public_brief?: { Arbeitgeber: string; Stelle: string; Ort: string; BA: string };
   research_state?: { kind:string; verification?:string; obstacle?:string; disposition:string; blocked_hop?:string };
   recheck?: { key: string; version: string };
@@ -772,7 +773,7 @@ function VacancyAction({job}:{job:Job}) {
     : job.product_readiness_status === "excluded" ? "Diese Stelle wurde ausgeschlossen."
     : !currentCheck(job) ? "Für diesen Link fehlt eine Prüfung innerhalb der letzten 24 Stunden."
     : "Für diese Stelle ist kein sicherer Anzeigenlink verfügbar.";
-  const source = ba ? "BA-Anzeige · Original offen"
+  const source = ba ? (job.ba_partner ? "Nur BA-Kooperationsangebot · Original offen" : "BA-Anzeige · Original offen")
     : state?.kind === "ats" ? "Bestätigtes Bewerberportal · Stellenanzeige"
     : "Bestätigte Originalstelle";
   return <div className="social-vacancy">
