@@ -83,3 +83,59 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(set(root.iterdir()), before)
             self.assertEqual(old.read_bytes(), b'older than policy')
             self.assertEqual(sentinel.read_bytes(), b'keep')
+
+    def test_preview_does_not_claim_foreign_quota_or_cache_local_responses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            dist = base/'app'
+            (dist/'assets').mkdir(parents=True)
+            (dist/'index.html').write_bytes(b'local')
+            root = base/'Runtime'/'Preview'
+            root.mkdir(parents=True)
+            db = root/'social.sqlite3'
+            sqlite3.connect(db).close()
+            expired = time.time() - 15*86400
+            for folder, limit in [('Logs', 500_000_000), ('Cache', 2_000_000_000)]:
+                area = root/folder
+                area.mkdir()
+                for i, size in enumerate((limit//2, limit//2+1)):
+                    path = area/('unknown'+str(i)+'.log')
+                    with path.open('xb') as out:
+                        # On Linux use sparse extents. Never allocate GB on Windows.
+                        if os.name == 'nt':
+                            import ctypes
+                            import msvcrt
+                            handle = ctypes.c_void_p(msvcrt.get_osfhandle(out.fileno()))
+                            kernel = ctypes.windll.kernel32
+                            returned = ctypes.c_ulong()
+                            if not kernel.DeviceIoControl(
+                                    handle,  # FSCTL_SET_SPARSE
+                                    0x900C4, None, 0, None, 0, ctypes.byref(returned), None):
+                                self.skipTest('Synthetic volume lacks sparse files')
+                            self.assertTrue(kernel.SetFilePointerEx(handle, ctypes.c_longlong(size), None, 0))
+                            self.assertTrue(kernel.SetEndOfFile(handle))
+                        else:
+                            out.truncate(size)
+                    os.utime(path, (expired, expired))
+                self.assertEqual(sum(p.stat().st_size for p in area.iterdir()), limit+1)
+
+            def snapshot():
+                return {p: (p.stat().st_size, p.stat().st_mtime_ns)
+                        for p in root.rglob('*') if p.is_file()}
+
+            before = snapshot()
+            with server(dist, db, native=True) as http:
+                thread = Thread(target=http.serve_forever)
+                thread.start()
+                try:
+                    for path in ('/', '/api/v1/product-v1/search', '/api/v1/product-v1'):
+                        with closing(HTTPConnection('127.0.0.1', http.server_port, timeout=3)) as client:
+                            client.request('GET', path)
+                            response = client.getresponse()
+                            self.assertEqual(response.status, 200)
+                            self.assertEqual(response.getheader('Cache-Control'), 'no-store')
+                            response.read()
+                finally:
+                    http.shutdown()
+                    thread.join()
+            self.assertEqual(snapshot(), before)

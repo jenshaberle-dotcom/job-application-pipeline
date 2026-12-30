@@ -159,7 +159,17 @@ and server requirements are historical. Keep the repository separate.
   Document source budget is 128 MB (UTF-8 payload), WebView2 requests 64 MiB
   disk cache. Browser-managed profile size is not a verified hard quota.
   No disposable file producer is authorized by this policy. Any future writer
-  must enforce ownership and limits before writing.
+  must enforce ownership and limits before writing. Count only explicitly
+  owned disposable files. If ownership, size, path containment or exclusive
+  access is uncertain, refuse new writes instead of removing unknown files.
+  Never follow symlinks, junctions or other reparse points for cleanup.
+  Do not infer ownership from directory names, age, extensions or size.
+  A locked file still counts against its owner's budget.
+  Keep product responses non-cacheable. The normal desktop does not invoke
+  the optional development PDF extractor. Smoke screenshots are evidence,
+  outside the disposable budget, as are development logs and build packages.
+  The SQLite database and WebView2 user profile are never cleanup targets.
+  Verify with isolated fixtures and metadata-only runtime inspection.
 - P5. Close only application-owned processes gracefully on exit. Preserve
   shared services. No persistent watchdog, auto-login, autostart registration
   or changes to power settings.
