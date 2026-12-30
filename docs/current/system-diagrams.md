@@ -234,3 +234,23 @@ flowchart LR
   transport -->|"Neue Antworten und Hashes"| store
   compiler -->|"Rezept + Stellenprobe; noch nicht zugelassen"| output
 ```
+
+## Core chain · K1–K5
+
+```mermaid
+flowchart TD
+    Desktop[Desktop startup and active session] --> Due{Local day due?}
+    Due -->|Yes| Sensors[Bounded public sensors]
+    Sensors --> Leads[Separate employer and vacancy hints]
+    Leads --> Choice[Local Qwen ranks observed routes]
+    Choice --> Proof{Independent portal and current job proof?}
+    Proof -->|No| Review[Open or restricted]
+    Proof -->|Yes| Recipe[Local versioned reader recipe]
+    Recipe --> Snapshot{Complete successful check?}
+    Snapshot -->|Yes| Diff[Atomic snapshot and job changes]
+    Snapshot -->|No| Retain[Keep last good snapshot]
+    Diff --> Fit[Local formal check then preferences]
+    Retain --> Health[Connector status and next due]
+    Diff --> Health
+    Review --> Health
+```

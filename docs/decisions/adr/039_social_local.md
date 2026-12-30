@@ -13,3 +13,11 @@ local persistence, backup and availability. Online research remains necessary.
 
 Existing CI declarations and runtime code remain evidence of migration work.
 This decision grants no infrastructure removal, activation or data deletion permission.
+
+### Core chain amendment · 2026-12-30
+
+Schedule due work within the active desktop process and persist progress locally.
+Use local inference for choices among public observations only. Scope automatic
+registration to declarative rechecks within reviewed public readers. This does
+not authorize the frozen generic activation workflow. Require independent
+employer, vacancy and freshness evidence before local fit assessment.

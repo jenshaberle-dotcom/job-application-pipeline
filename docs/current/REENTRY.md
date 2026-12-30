@@ -41,3 +41,7 @@ separate. No purchases or plan changes. Separate account and project costs. Shor
 uncertain. Keep unknowns null and record actual time, checks, blockers, stop reason
 and next registered run privately. Reconcile existing schedules before resuming.
 No duplicate tasks. NOVI verifies the privacy-reviewed branch backup and timing.
+
+The [core chain gates](SOCIAL.md) K1–K5 supersede parallel backlog work.
+Check the desktop entry point, public sensor provenance, real model participation,
+connector snapshot integrity and the local formal-fit counterexample first.

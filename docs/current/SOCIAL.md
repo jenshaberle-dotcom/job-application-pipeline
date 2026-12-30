@@ -178,3 +178,19 @@ and server requirements are historical. Keep the repository separate.
   offline data, shutdown and successful second launch without manual steps.
   Keep private test logs and synthetic screenshots where possible. Verify P1–P5
   and A1–A5 plus A7–A9 independently. A passing unit suite alone cannot establish readiness.
+
+## Core chain acceptance · 2026-12-30
+
+This gate takes priority over unrelated work until demonstrated. Historical A2
+results remain separate. A functioning UI alone is insufficient.
+
+| Gate | Required independent evidence |
+| --- | --- |
+| K1 | Run once per local calendar day while open and catch up at startup. Persist actual attempt, failure, next due and new versus known sensor leads. Never wake the host. |
+| K2 | Separate BA, census and directory leads from current originals. Observe public routes, enforce access policy, log actual local Qwen choices and fallback. No private model input. |
+| K3 | For a new employer first prove a live vacancy, then assess formal evidence and preferences locally. An unknown equivalent degree never passes. No suitable result requires a complete check. |
+| K4 | Register a versioned data-only recipe automatically for a verified portal within an authorized reader. Rebind to independently observed links every run. Stable job identity and full successful snapshots alone authorize added, changed and missing counts. Keep prior state on failure. |
+| K5 | Dedicated connector view reports employer, source, last verified success, next due, coverage, counts and actual failures. Green requires current complete success, yellow indicates pending, partial or retry, red indicates restricted or invalid. Test reload and shutdown. |
+
+Do not activate the historical factory or grant new network authority through
+stored data. A partial run cannot establish market completeness or expiry.
