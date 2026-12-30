@@ -128,7 +128,12 @@ def verify(item, agency, detail, today):
     hours, = set(re.findall(r'\b(\d{1,2}(?:,\d{1,3})?) wochenstunden',text))
     contract, = re.findall(r'befristung:\s*(unbefristet|befristet)\b',text)
     start, = re.findall(r'einstellungsdatum:\s*([\d.]+)',text)
-    return dict(item, city=town, postal=postal, file=file_id, hours=hours, contract=contract,
+    modes = set(re.findall(r'arbeitsplatz in (teilzeit|vollzeit)\b', text))
+    schedule = dict(advertised=next(iter(modes)).capitalize() if len(modes)==1 else 'offen',
+                    holiday='zuzüglich ferienzeitregelung' in text,
+                    optional=bool(re.search(r'\bder arbeitsplatz ist teilzeitgeeignet[.\s]', text))
+                    and not re.search(r'\bnicht teilzeitgeeignet\b', text))
+    return dict(item, schedule=schedule, city=town, postal=postal, file=file_id, hours=hours, contract=contract,
                 posted=str(posted), deadline=str(end), start=start,
                 tariff='S 11b TV-L' if 'entgeltgruppe s 11b tv-l' in text else 'offen',
                 mode=job.get('employmentType','offen'))
@@ -277,6 +282,14 @@ def project(conn, reviews, jobs):
                   'Stellennummer':item['number'], 'Meldeaktenzeichen':item['file'], 'PLZ':item['postal'],
                   'Beginn':item['start'], 'Tarif':item['tariff'], 'Veröffentlichung':item['posted'],
                   'Dienststelle':item['office'], 'Stellenliste':LIST}
+        schedule = item.get('schedule', {})
+        metadata = {'FULL_TIME':'Vollzeit','PART_TIME':'Teilzeit'}.get(str(item['mode']),'offen')
+        advertised = schedule.get('advertised','offen')
+        fields.update({'Wochenstunden':item['hours'], 'Vertrag':item['contract'], 'Frist':item['limit'],
+                       'Arbeitszeit laut Text':advertised,
+                       'Arbeitszeit laut Metadaten':metadata,
+                       'Ferienzeitregelung':'zusätzlich' if schedule.get('holiday') else 'offen',
+                       'Teilzeitoption':'geeignet · Umfang offen' if schedule.get('optional') else 'offen'})
         refs = item.get('ba',[])
         for ref in refs:
             saved = conn.execute("SELECT id,checked FROM social_reviews WHERE origin='BA' AND ref=? AND status='review'",
@@ -292,7 +305,9 @@ def project(conn, reviews, jobs):
                         'Sensor':SENSOR+ref, 'Arbeitgeber':other['company_name'], 'Geprüft':saved[1]}
         health['overlap'] += int(row['origin']=='Land + BA')
         row.setdefault('source_details',{})['Land Niedersachsen'] = fields
-        if item['mode']=='FULL_TIME' and float(item['hours'].replace(',','.')) < 35:
+        if advertised != 'offen' and metadata not in ('offen', advertised):
+            row['source_warning'] = 'Arbeitszeit prüfen · Text und Metadaten widersprechen sich'
+        elif item['mode']=='FULL_TIME' and float(item['hours'].replace(',','.')) < 35:
             row['source_warning'] = 'Wochenstunden prüfen · Metadaten nennen Vollzeit'
         else:
             row['source_warning'] = 'Dienststelle und Landesanzeige geprüft'
@@ -312,5 +327,8 @@ def reopen(conn, url):
     for item in select(index()):
         if item['url']==url:
             current, html = inspect(item)
+            # Pre-schedule records must still match every original evidence field.
+            if current and 'schedule' not in previous:
+                current = {k:v for k,v in current.items() if k != 'schedule'}
             return html if current == previous else None
     return None

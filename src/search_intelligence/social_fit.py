@@ -4,7 +4,8 @@ import json
 import re
 
 PROFILE = dict(prefer='', lower='', exclude='', ideal='', latest='', salary='', permanent='', flexible='', view='')
-FACTS = dict(review='', note='', end='', travel='', pay='', flexible='', activity='')
+FACTS = dict(review='', note='', end='', travel='', pay='', flexible='', activity='',
+             paid='', actual='', schedule='', qualification='', start='', requirements='')
 CLOCK = r'(?:[01]\d|2[0-3]):[0-5]\d'
 
 
@@ -16,7 +17,12 @@ def validate(values, schema):
             raise ValueError
         if not val:
             continue
-        rule = {'review': 'interesting|not_relevant|unsure', 'ideal': CLOCK, 'latest': CLOCK, 'end': CLOCK, 'travel': r'[0-9]{1,3}',
+        if key in ('paid', 'actual'):
+            if not re.fullmatch(r'[0-9]{1,3}(?:[.,][0-9]{1,3})?', val) or not 0 < float(val.replace(',', '.')) <= 168:
+                raise ValueError
+            continue
+        rule = {'start': CLOCK, 'schedule': 'part|full|optional', 'qualification': 'met|missing|partial',
+                'review': 'interesting|not_relevant|unsure', 'ideal': CLOCK, 'latest': CLOCK, 'end': CLOCK, 'travel': r'[0-9]{1,3}',
                 'pay': r'[1-9][0-9]{0,5}', 'salary': r'[1-9][0-9]{0,5}',
                 'flexible': 'ja|nein', 'permanent': 'ja', 'view': 'open|excluded|preferred'}.get(key)
         if rule and not re.fullmatch(rule, val, re.ASCII):
@@ -106,11 +112,10 @@ def evaluate(job, p, f):
         if end and p['latest'] and end > p['latest']:
             add('Arbeitsende', 'nach Abholgrenze', hard=True)
         add('Ankunft', 'offen')
-    if job['product_readiness_status'] == 'excluded':
-        add('Quelle', 'ausgeschlossen', hard=True)
-    preferred = points > 0 and job['product_readiness_status'] == 'exact_match'
+    # Source validity and self-assessed qualifications never contribute preference points.
+    preferred = points > 0
     decision = 'excluded' if failures else 'preferred' if preferred else 'open'
-    job.update(profile_fit_decision=decision, profile_fit_factors=reasons,
+    job.update(local_qualification=f['qualification'] or 'open', profile_fit_decision=decision, profile_fit_factors=reasons,
                profile_fit_failed_factors=failures, affinity_preview_score=None if failures else points)
 
 

@@ -96,6 +96,28 @@ class SchoolTests(TestCase):
         self.assertEqual(result['ba'],0)
         self.assertEqual(preview_payload(self.db)['job_readiness'][0]['origin'],'Land')
 
+    def test_schedule_evidence(self):
+        self.assertEqual(self.verify()['schedule']['advertised'], 'offen')
+        self.detail.source += ' Arbeitsplatz in Vollzeit zuzüglich Ferienzeitregelung. Der Arbeitsplatz ist teilzeitgeeignet.'
+        self.assertEqual(self.verify()['schedule'], dict(advertised='Vollzeit',holiday=True,optional=True))
+        self.detail.source += ' Arbeitsplatz in Teilzeit. Nicht teilzeitgeeignet.'
+        self.assertEqual(self.verify()['schedule'], dict(advertised='offen',holiday=True,optional=False))
+
+    def test_legacy_schedule_and_conflict(self):
+        row = self.verify()
+        del row['schedule']
+        stamp = datetime.now(timezone.utc).isoformat()
+        state.persist(self.db,[row],[],stamp,0)
+        with patch.object(state,'index',return_value={'123__1':self.idx}), patch.object(state,'inspect',return_value=(self.verify(),'ok')):
+            self.assertEqual(state.reopen(self.db,row['url']),'ok')
+        self.detail.source += ' Arbeitsplatz in Vollzeit.'
+        state.persist(self.db,[self.verify()],[],stamp,0)
+        job = preview_payload(self.db)['job_readiness'][0]
+        self.assertIn('widersprechen',job['source_warning'])
+        self.detail.source = self.text
+        with patch.object(state,'index',return_value={'123__1':self.idx}), patch.object(state,'inspect',return_value=(self.verify(),'ok')):
+            self.assertIsNone(state.reopen(self.db,row['url']))
+
     def test_reopen_rejects_changed_deadline(self):
         row=self.verify()
         state.persist(self.db,[row],[],datetime.now(timezone.utc).isoformat(),0)

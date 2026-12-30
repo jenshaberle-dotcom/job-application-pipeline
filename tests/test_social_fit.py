@@ -29,9 +29,38 @@ class LocalFit(unittest.TestCase):
         self.assertEqual(self.fit(activity='Nachtwache', pay='3000', flexible='ja'), ('excluded', None))
         self.assertEqual(self.job['product_readiness_status'], 'exact_match')
         self.job['product_readiness_status'] = 'review'
-        self.assertEqual(self.fit(), ('open', 2))
+        self.assertEqual(self.fit(), ('preferred', 2))
         self.job['product_readiness_status'] = 'excluded'
-        self.assertEqual(self.fit(), ('excluded', None))
+        self.assertEqual(self.fit(qualification='missing'), ('preferred', 2))
+        self.assertEqual(self.job['local_qualification'], 'missing')
+        self.assertEqual(self.job['product_readiness_status'], 'excluded')
+
+    def test_hours_are_not_daily_times_or_fit(self):
+        values = dict(FACTS, paid='27,5', actual='31.25', schedule='optional')
+        self.assertEqual(self.fit(**values), ('preferred', 2))
+        self.assertEqual(self.job['local_qualification'], 'open')
+        self.assertEqual(self.job['profile_fit_factors']['Ankunft']['reason'], 'offen')
+        key = '7@' + self.job['last_checked']
+        store(self.conn, dict(key=key, values=values))
+        for change in [dict(actual='0'), dict(paid='-1'), dict(paid='169'), dict(start='25:00'),
+                       dict(qualification='automatic'), dict(schedule='guaranteed')]:
+            with self.assertRaises(ValueError):
+                store(self.conn, dict(key=key, values=dict(values, **change)))
+        enrich(self.conn, dict(job_readiness=[self.job]))
+        self.assertEqual(self.job['local_facts'], values)
+
+    def test_notes_survive_only_identical_verified_observation(self):
+        self.job.update(vacancy_identity=['42'], company_name='Test', city='Teststadt')
+        data = dict(job_readiness=[self.job])
+        enrich(self.conn, data)
+        store(self.conn, dict(key=self.job['local_key'], values=dict(FACTS, review='unsure',
+              note='fixture', paid='32', qualification='met')))
+        self.job['last_checked'] = '2026-11-04T10:10:00'
+        enrich(self.conn, data)
+        self.assertEqual(self.job['local_facts'], dict(FACTS, review='unsure', note='fixture'))
+        self.job['vacancy_identity'] = ['43']
+        enrich(self.conn, data)
+        self.assertEqual(self.job['local_facts'], FACTS)
 
     def test_soft_and_missing(self):
         self.job['contract'] = 'befristet'

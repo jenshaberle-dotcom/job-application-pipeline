@@ -2,6 +2,9 @@ import { useRef, useState } from "react";
 
 type Fields = Record<string, string>;
 const labels: Fields = {
+  qualification: "Fit · formale und fachliche Anforderungen", requirements: "Belegte Anforderungen",
+  paid: "Bezahlt (h/Woche)", actual: "Tatsächlich (h/Woche)", start: "Regulärer Arbeitsbeginn",
+  schedule: "Ausschreibung laut Beleg",
   review: "Meine Bewertung", note: "Privater Vermerk",
   prefer: "Bevorzugt (+2)", lower: "Nachrangig (-1)", exclude: "Ausschluss",
   ideal: "Abholung ideal bis (+1 / -1)", latest: "Regulär spätestens (hart)",
@@ -35,11 +38,13 @@ export function Preferences({values, id, refresh}: {values: Fields; id: string; 
       }}>
         <b>{profile ? "Lokales Profil" : "Eigene Angaben zur Stelle"}</b>
         <small>{profile ? "Kommagetrennte Wortteile in Titel und Tätigkeit. Verneinungen und Kooperationen werden teilweise erkannt. Bitte prüfen. Pluspunkte sind keine Eignungszusage." :
-          "Nur belegte Angaben eintragen. Einzelne späte Termine zählen nicht als reguläres Ende. Bei erneut bestätigter identischer Stelle bleiben gespeicherte Bewertung und Vermerk erhalten. Übrige Angaben gelten bis zur nächsten Prüfung."}</small>
+          "Nur belegte Angaben eintragen. Stunden als Dezimalzahl, z. B. 30,5. Fit ist eine Selbsteinschätzung. Einzelne späte Termine zählen nicht als reguläres Ende. Bei erneut bestätigter identischer Stelle bleiben gespeicherte Bewertung und Vermerk erhalten. Übrige Angaben gelten bis zur nächsten Prüfung."}</small>
         {Object.entries(values).map(([key,value]) => {
-          const choices = key === "review" ? {interesting:"Interessant",not_relevant:"Nicht relevant",unsure:"Unsicher"} : key === "view" ? decisions : key === "permanent" || key === "flexible" ?
+          const choices = key === "qualification" ? {met:"Erfüllt",partial:"Teilweise erfüllt",missing:"Nicht erfüllt"} :
+            key === "schedule" ? {part:"Teilzeit",full:"Vollzeit",optional:"Vollzeit · Teilzeit möglich"} :
+            key === "review" ? {interesting:"Interessant",not_relevant:"Nicht relevant",unsure:"Unsicher"} : key === "view" ? decisions : key === "permanent" || key === "flexible" ?
             (profile ? {ja:"Ja (+1)"} : {ja:"Ja",nein:"Nein"}) : null;
-          const kind = ["end","ideal","latest"].includes(key) ? "time" : ["salary","travel","pay"].includes(key) ? "number" : "text";
+          const kind = ["start","end","ideal","latest"].includes(key) ? "time" : ["salary","travel","pay"].includes(key) ? "number" : "text";
           return <label key={key} style={{display:"grid",gridTemplateColumns:"1fr 48%",gap:8}}>
             {labels[key]}
             {choices ? <select name={key} defaultValue={value}>

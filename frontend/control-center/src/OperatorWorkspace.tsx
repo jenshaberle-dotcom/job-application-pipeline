@@ -70,6 +70,7 @@ type Job = {
   source_details?: Record<string,Record<string,string>>;
   source_warning?: string;
   observations?: {posted:string; fields:Record<string,{BA:string[]; Original:string[]}>};
+  local_qualification?: string;
   local_key?: string;
   local_facts?: Record<string,string>;
   profile_fit_reason?: string;
@@ -335,6 +336,36 @@ const fitBlockerReasonLabel: Record<string, string> = {
   seniority_requirement_evidence_missing: "Seniority requirement evidence missing",
   hard_requirement_evidence_missing: "Employment/language/hours evidence missing",
 };
+
+function SocialAssessment({job}: {job: Job}) {
+  const facts = job.local_facts!;
+  const land = job.source_details?.["Land Niedersachsen"];
+  const fit: Record<string,string> = {met:"Erfüllt",partial:"Teilweise erfüllt",missing:"Nicht erfüllt"};
+  const modes: Record<string,string> = {part:"Teilzeit",full:"Vollzeit",optional:"Vollzeit · Teilzeit möglich, Umfang offen"};
+  const hours = (v: string) => v ? v.replace(".", ",") + " h/Woche" : "offen";
+  const values = [
+    ["Bezahlt", hours(facts.paid)], ["Tatsächlich", hours(facts.actual)],
+    ["Ausschreibung", modes[facts.schedule] || "offen"],
+    ["Beginn / Ende täglich", (facts.start || "offen") + " / " + (facts.end || "offen")],
+    ["Fahrt zur Abholung", facts.travel ? facts.travel + " min" : "offen"],
+    ["Tätigkeit", facts.activity || "offen"], ["Anforderungen", facts.requirements || "offen"],
+  ];
+  return <section style={{overflowWrap:"anywhere"}}>
+    {land && <>
+      <b>Land Niedersachsen · Frist {land.Frist}</b>
+      <p>{land.Vertrag} · {hours(land.Wochenstunden)}{land.Ferienzeitregelung === "zusätzlich" && " zzgl. Ferienzeitregelung"}</p>
+      <p>Text: {land["Arbeitszeit laut Text"]} · Metadaten: {land["Arbeitszeit laut Metadaten"]} · Teilzeitoption: {land.Teilzeitoption}</p>
+      <p>{job.source_warning}</p>
+    </>}
+    <b>Fit · fachliche und formale Selbsteinschätzung</b>
+    <p>{fit[job.local_qualification || ""] || "Offen"}</p>
+    <b>Affinity · persönliche Präferenzen</b>
+    <p>{decisions[job.profile_fit_decision || "open"]}{job.affinity_preview_score != null && " · " + job.affinity_preview_score + " P."}</p>
+    <b>Eigene Angaben zur Stelle</b>
+    <section className="ow-facts">{values.map(([key,value]) =>
+      <div key={key}><span>{key}</span><b>{value}</b></div>)}</section>
+  </section>;
+}
 
 function affinityScore(job: Job): number | null {
   if (typeof job.affinity_score === "number") return job.affinity_score;
@@ -1088,7 +1119,7 @@ function Jobs({
 
             <span className="ow-job-name">
               <b>{job.title || "Untitled job"}</b>
-              <small>{socialPreview && job.profile_fit_decision && "Profil: " + decisions[job.profile_fit_decision] + " | "}{employerName(job)}</small>
+              <small>{socialPreview && job.profile_fit_decision && "Affinity: " + decisions[job.profile_fit_decision] + " | "}{employerName(job)}</small>
             </span>
 
             <span className="ow-location">
@@ -1165,8 +1196,7 @@ function Jobs({
             })}
           </details>}
           {selected.local_key && selected.local_facts && <>
-            <p><b>Profil: {decisions[selected.profile_fit_decision || "open"]} {affinityDisplayScore(selected) != null && ("(" + affinityDisplayScore(selected) + " P.)")}</b></p>
-            {selected.local_facts.review && <p>Meine Bewertung: {({interesting:"Interessant", not_relevant:"Nicht relevant", unsure:"Unsicher"} as Record<string,string>)[selected.local_facts.review]}</p>}
+            <SocialAssessment job={selected}/>\n            {selected.local_facts.review && <p>Meine Bewertung: {({interesting:"Interessant", not_relevant:"Nicht relevant", unsure:"Unsicher"} as Record<string,string>)[selected.local_facts.review]}</p>}
             <Preferences key={selected.local_key} id={selected.local_key} values={selected.local_facts} refresh={refresh}/>
             <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
               <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>
