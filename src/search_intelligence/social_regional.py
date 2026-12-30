@@ -42,15 +42,12 @@ def select(data):
         try:
             lat, lon = float(r['lat']), float(r['lon'])
             if 52.05 < lat < 52.8 and 9.15 < lon < 10.4:
-                # Rank the bounded reads by approximate distance to Hannover.
-                # Coordinates never establish membership in the region.
-                distance = (lat-52.37)**2 + (0.61*(lon-9.74))**2
                 item = dict(number=number, url=link, office=office, title=r['kurzbezeichnung'].strip(),
                             school=r['bezeichnung'].strip(), limit=r['bewerbungBis'])
-                candidates.append((distance, number, item))
+                candidates.append((int(number), item))
         except (KeyError, TypeError, ValueError):
             continue
-    for _, _, item in sorted(candidates):
+    for _, item in sorted(candidates):
         yield item
 
 
@@ -116,25 +113,49 @@ def inspect(item):
     return verify(item,agency,detail,datetime.now(timezone.utc).date()), detail.source
 
 
-def scan(report):
+LIMIT = 8
+
+
+def last_attempt(conn):
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='regional_health'").fetchone():
+        row = conn.execute('SELECT data FROM regional_health WHERE id=1').fetchone()
+        if row:
+            return json.loads(row[0]).get('cursor', 0)
+    return 0
+
+
+def scan(report, progress=None):
     rows, errors = [], []
     report('Land · Schulsozialarbeit')
     items = list(select(index()))
-    for item in items[:5]:
+    # Resume after the last attempted public ID, even if it has since disappeared.
+    cursor = progress.get('cursor', 0) if progress is not None else 0
+    cut = next((i for i, r in enumerate(items) if int(r['number']) > cursor), len(items))
+    items = items[cut:] + items[:cut]
+    attempted = 0
+    for item in items[:LIMIT]:
+        attempted += 1
+        number = item['number']
+        if progress is not None:
+            progress['cursor'] = int(number)
         report('Land · '+item['school'][:32])
         try:
             verified, _ = inspect(item)
             if verified:
                 rows.append(verified)
             else:
-                errors.append('Zuordnung offen')
+                errors.append(number+' · Zuordnung offen')
         except Blocked:
-            errors.append('Abruf gestoppt')
+            errors.append(number+' · Abruf gestoppt')
             break
         except ERRORS:
-            errors.append('Detail nicht prüfbar')
-    if len(items)>5:
-        errors.append('Abrufgrenze')
+            errors.append(number+' · Detail nicht prüfbar')
+    if attempted < len(items):
+        reason = 'Abrufgrenze' if attempted == LIMIT else 'Abrufstopp'
+        pending = items[attempted:]
+        ids = ', '.join(r['number'] for r in pending[:LIMIT])
+        errors.append(f'{reason} · {len(pending)} ungeprüft ({ids}' +
+                      (' …)' if len(pending) > LIMIT else ')'))
     return rows, errors
 
 
@@ -178,7 +199,7 @@ def correlate(rows, signals):
     return errors
 
 
-def persist(conn, rows, errors, checked, compared):
+def persist(conn, rows, errors, checked, compared, cursor=0):
     from .social_preview import save_review
     from .social_portal import Signal
     for row in rows:
@@ -194,7 +215,7 @@ def persist(conn, rows, errors, checked, compared):
         conn.execute('CREATE TABLE IF NOT EXISTS regional_health(id INTEGER PRIMARY KEY,checked TEXT,data TEXT)')
         conn.executemany('INSERT OR REPLACE INTO regional_jobs VALUES(?,?,?)',
                          [(r['url'], checked, json.dumps(r)) for r in rows])
-        health = dict(checked=checked, count=len(rows), errors=errors, compared=compared,
+        health = dict(cursor=cursor, checked=checked, count=len(rows), errors=errors, compared=compared,
                       overlap=sum(bool(r.get('ba')) for r in rows))
         conn.execute('INSERT OR REPLACE INTO regional_health VALUES(1,?,?)',(checked,json.dumps(health)))
 

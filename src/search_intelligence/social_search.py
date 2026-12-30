@@ -60,8 +60,9 @@ def acquire(conn, archive, publish, *, regional=True):
             state['issues'].append('Landesportal')
     from . import social_regional
     if regional:
+        rotation = dict(cursor=social_regional.last_attempt(conn))
         try:
-            schools, problems = social_regional.scan(report)
+            schools, problems = social_regional.scan(report, rotation)
         except SOURCE_ERRORS:
             schools, problems = [], ['Abruf fehlgeschlagen']
     report('BA')
@@ -193,7 +194,7 @@ def acquire(conn, archive, publish, *, regional=True):
         problems.extend(social_regional.correlate(schools,captured))
         if 'BA' in state['issues']:
             problems.append('BA nicht verfügbar')
-        social_regional.persist(conn, schools, problems, now(), len(captured))
+        social_regional.persist(conn, schools, problems, now(), len(captured), rotation['cursor'])
         state['regional'] = len(schools)
         if problems:
             state['issues'].append('Landesstellen')

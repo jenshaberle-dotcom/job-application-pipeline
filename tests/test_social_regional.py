@@ -142,7 +142,33 @@ class SchoolTests(TestCase):
                 self.office.source=self.text
                 self.assertIsNone(self.verify())
 
-    def test_bounded_reads_prioritize_nearby_before_outer_candidates(self):
-        outer=dict(self.idx,lat=52.6,lon=10.05,jobLink='/stellenausschreibungen/beratung-999.html')
+    def test_candidate_order_is_independent_of_distance(self):
+        outer=dict(self.idx,lat=52.37,lon=9.74,jobLink='/stellenausschreibungen/beratung-999.html')
         items=list(state.select({'999__1':outer,'123__1':self.idx}))
         self.assertEqual([r['number'] for r in items],['123','999'])
+
+    def test_rotation_survives_restart_and_missing_cursor(self):
+        items=[dict(number=str(n),school='School') for n in range(101,111)]
+        progress={}
+        with patch.object(state,'index',return_value={}), patch.object(state,'select',return_value=items),              patch.object(state,'inspect',return_value=(None,None)) as inspect:
+            rows,errors=state.scan(str,progress)
+            self.assertEqual(rows,[])
+            self.assertEqual(inspect.call_count,8)
+            self.assertIn('2 ungeprüft (109, 110)',errors[-1])
+            self.assertEqual(len(errors),9)
+            state.persist(self.db,rows,errors,datetime.now(timezone.utc).isoformat(),0,progress['cursor'])
+            items.pop(7)
+            inspect.reset_mock()
+            state.scan(str,dict(cursor=state.last_attempt(self.db)))
+            ids=[c.args[0]['number'] for c in inspect.call_args_list]
+            self.assertEqual(ids[:2],['109','110'])
+            self.assertEqual(len(set(ids)),8)
+
+    def test_stop_without_retry_or_silent_omission(self):
+        items=[dict(number=str(n),school='School') for n in range(101,104)]
+        with patch.object(state,'index',return_value={}), patch.object(state,'select',return_value=items),              patch.object(state,'inspect',side_effect=state.Blocked('challenge')) as inspect:
+            rows,errors=state.scan(str)
+            self.assertEqual(rows,[])
+            self.assertEqual(inspect.call_count,1)
+            self.assertIn('101',errors[0])
+            self.assertIn('2 ungeprüft (102, 103)',errors[-1])
