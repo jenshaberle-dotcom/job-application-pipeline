@@ -1,0 +1,232 @@
+"""Public board observations. No client-provided URL or direct PDF action."""
+from hashlib import sha256
+from time import monotonic
+import re
+
+from .social_portal import Document
+from .social_routes import visible, phrases
+from .social_transport import Blocked, endpoint, vacancy_path
+
+
+class BoardPage(Document):
+    """Keep heading scopes. Ignore script/template text and unlabeled assets."""
+    def __init__(self, url, body):
+        self.og = []
+        self.canonical_refs = []
+        self.sections = []
+        super().__init__(url,body)
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag,attrs)
+        if self.skip:
+            return
+        a = dict(attrs)
+        if tag=='base' or (tag=='meta' and (a.get('http-equiv') or '').lower()=='refresh'):
+            raise Blocked('indirect page')
+        if tag=='meta' and (a.get('property') or '').casefold()=='og:url':
+            self.og.append(a.get('content') if len(a)==len(attrs) else None)
+        if tag=='link' and 'canonical' in (a.get('rel') or '').casefold().split():
+            self.canonical_refs.append(a.get('href') if len(a)==len(attrs) else None)
+        if tag=='h2':
+            self.sections.append(([],[]))
+        if tag=='a' and self.sections and self.anchor and self.anchor.endswith('.pdf'):
+            if self.anchor==a.get('href') and len(a)==len(attrs):
+                self.sections[-1][1].append(self.anchor)
+
+    def handle_data(self, data):
+        super().handle_data(data)
+        if self.sections and not self.skip:
+            self.sections[-1][0].append(data)
+
+
+def observed_page(session, url):
+    # Deliberately outside the canonical page cache. An absent canonical
+    # requires both a self-link and one consistent Open Graph declaration.
+    session.permit(url)
+    page = BoardPage(url,session.request(url))
+    if page.challenge:
+        host = endpoint(url).hostname
+        session.stopped.add(host)
+        session.denied.add(host)
+        session.blocked = True
+        raise Blocked('challenge')
+    if (page.frames or url not in page.links or page.canonical_refs not in ([],[url])
+            or page.og not in ([url],[url.rstrip('/')])):
+        raise Blocked('missing reciprocal identity')
+    return page
+
+
+def observe(session, signal, sensor, ev, board, homepage, profile_url):
+    """The external observation may supply a board, never a PDF or new host."""
+    from . import social_discovery as d
+    host = d.public(board)
+    if (not re.fullmatch(r'[a-z0-9-]+\.de',host)
+            or not re.fullmatch(r'/(?:stellenangebote|karriere|jobs|jobs-karriere)/',endpoint(board).path)
+            or board!='https://'+host+endpoint(board).path
+            or homepage not in sensor.links
+            or homepage not in ('http://'+host,'http://'+host+'/', 'http://www.'+host,'http://www.'+host+'/')):
+        raise Blocked('unbound observation')
+    page = observed_page(session,board)
+    roots = [u for u in page.links if d.candidate(u)==host and endpoint(u).path=='/']
+    legal = [u for u in page.links if d.candidate(u)==host and d.LEGAL.fullmatch(endpoint(u).path)]
+    root, = roots
+    imprint, = legal
+    if root!='https://'+host+'/' or imprint!='https://'+host+endpoint(imprint).path:
+        raise Blocked('ambiguous links')
+    home = observed_page(session,root)
+    operator = observed_page(session,imprint)
+    name = r'(?<!\w)'+re.escape(signal.employer.casefold())+r'(?!\w)'
+    for doc in (page,home,operator):
+        if (not {board,root,imprint}.issubset(doc.links)
+                or not re.search(name,visible(doc.source))
+                or [u for u in doc.links if d.candidate(u)==host and d.LEGAL.fullmatch(endpoint(u).path)]!=[imprint]
+                or [u for u in doc.links if d.candidate(u)==host and d.CAREER.fullmatch(endpoint(u).path)]!=[board]):
+            raise Blocked('inconsistent portal')
+    if (operator.title.strip().casefold()!='impressum' or d.named_provider(operator,signal.employer) is not True
+            or not re.search(r'\b\d{5} '+re.escape(signal.town.casefold())+r'\b',visible(operator.source))
+            or not re.search(r'\b(?:stellen|stellenangebote|karriere|jobs)\b',page.title,re.I)):
+        raise Blocked('provider not proven')
+    if not any(eligible(host,u,label) for u,label in page.links.items()):
+        raise Blocked('no listing documents')
+    ev.update(kind='portal',verification=d.PORTAL,entry=board,legal=imprint,
+              document_route=dict(home=root,binding=sha256(profile_url.encode()).hexdigest()))
+    if not session.parent_only:
+        compare(session,signal,sensor,ev,page)
+
+
+def eligible(host,url,label):
+    try:
+        u = endpoint(url)
+        return (u.hostname==host and url=='https://'+host+u.path and vacancy_path(u)
+                and label.strip().casefold() in ('zum stellenangebot','stellenausschreibung','stellenangebot','anzeige als pdf'))
+    except (ValueError,Blocked):
+        return False
+
+
+def facts(text):
+    kind = r'\b(?:oberschule|grundschule|gesamtschule|realschule|gymnasium|igs|kgs)\b'
+    if (len(re.findall(kind,text))!=1
+            or re.search(r'\d\s*(?:[-–—/]|bis|oder)\s*\d+(?:[,.]\d+)?\s*wochenstunden',text)):
+        return None
+    schools = re.findall(kind+r' [a-zäöüß-]{3,60}(?= ihre aufgaben\b|[.,:;]|$)',text)
+    hours = set(re.findall(r'(?<![\d,.])([1-9]\d?(?:[,.]\d{1,2})?)\s*wochenstunden\b',text))
+    if len(schools)==len(hours)==1:
+        return schools[0],hours.pop()
+
+
+def contract(text):
+    fixed = bool(re.search(r'\b(?:vorerst|zunächst|ist|wird) befristet\b',text))
+    permanent = bool(re.search(r'\bunbefristet\b',text))
+    return 'offen' if fixed==permanent else 'befristet' if fixed else 'unbefristet'
+
+
+def role(text):
+    return ' '.join(re.findall(r'\w+',text.casefold()))
+
+
+def compare(session,signal,sensor,ev,board):
+    job, = sensor.jobs
+    desc = visible(job.get('description',''))
+    target = facts(desc)
+    if not target or ev.get('location_list'):
+        return
+    headers = set(re.findall(r'\bbefristung (unbefristet|befristet)\b',visible(sensor.source)))
+    data = dict(heading=headers.pop() if len(headers)==1 else 'offen',description=contract(desc),status='unclear')
+    ev['document_check'] = data
+    matches = []
+    for parts,links in board.sections:
+        section = ' '.join(' '.join(parts).casefold().split())
+        if (facts(section)==target and role(signal.title) in role(section)
+                and signal.employer.casefold() in section):
+            matches.append(links)
+    if len(matches)!=1 or len(matches[0])!=1:
+        return
+    url = matches[0][0]
+    if not eligible(endpoint(board.url).hostname,url,board.links.get(url,'')):
+        return
+    data.update(status='manual',school=target[0],hours=target[1],url=url)
+    if not session.extract_pdf:
+        return
+    session.permit(url)
+    raw = session.request(url,'vacancy-pdf')
+    remaining = session.reader.deadline - monotonic()
+    if remaining<=0:
+        raise Blocked('document budget')
+    try:
+        text = session.extract_pdf(raw,min(remaining,3))
+    except (OSError,ValueError):
+        return  # Leave a manual candidate. Never retry a failed extraction.
+    if not isinstance(text,str):
+        return
+    if monotonic()>session.reader.deadline or len(text)>65536:
+        raise Blocked('document budget')
+    text = ' '.join(text.casefold().split())
+    shared = len(phrases(text) & phrases(desc))
+    data.update(sha256=sha256(raw).hexdigest(),status='mismatch')
+    if (re.search('abgelaufen|bereits besetzt|nicht mehr verfügbar',text)
+            or facts(text)!=target or signal.employer.casefold() not in text
+            or role(signal.title) not in role(text) or shared<60):
+        return
+    data.update(status='matched',pdf=contract(text),shared=shared)
+
+
+def projection(ev):
+    data = ev.get('document_check',{})
+    fields = {'BA-Kopf':data.get('heading','offen'),'BA-Text':data.get('description','offen'),
+              'PDF-Vertrag':data.get('pdf','offen'),'Aktualität':'Kein gesicherter Nachweis'}
+    fields['Vergleich'] = {'unclear':'Keine eindeutige Zuordnung','manual':'PDF auf Karriereseite manuell prüfen',
+                           'matched':'Schule, Stunden und Aufgaben stimmen überein',
+                           'mismatch':'Dokument nicht eindeutig passend'}[data.get('status','unclear')]
+    if not set(fields[k] for k in ('BA-Kopf','BA-Text','PDF-Vertrag')) <= {'offen','unbefristet','befristet'}:
+        raise ValueError
+    if data.get('status')=='matched' and (not re.fullmatch('[0-9a-f]{64}',data['sha256'])
+            or data['shared']<60 or 'url' not in data):
+        raise ValueError
+    if 'url' in data:
+        if (not eligible(endpoint(ev['entry']).hostname,data['url'],'stellenangebot')
+                or not re.fullmatch('[a-z]+ [a-zäöüß-]{3,60}',data['school'])
+                or not re.fullmatch(r'[1-9]\d?(?:[,.]\d{1,2})?',data['hours'])):
+            raise ValueError
+        fields['Übersicht · Schule'] = data['school']
+        fields['Übersicht · Wochenstunden'] = data['hours']
+    values = {fields[k] for k in ('BA-Kopf','BA-Text','PDF-Vertrag')} - {'offen'}
+    return fields,'Vertragswiderspruch · Original offen' if len(values)>1 else 'PDF-Hinweis · Original offen'
+
+
+def local_text(raw, budget):
+    """Optional Windows Xpdf adapter for an explicitly authorized local run."""
+    import os
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    from threading import Timer
+
+    # Never resolve an executable from PATH, a link, the web client or a PDF.
+    tool = Path('C:/Program Files/Git/mingw64/bin/pdftotext.exe')
+    cache = Path('C:/Development/Runtime/Cache')
+    if (os.name!='nt' or tool.resolve(strict=True)!=tool or cache.resolve(strict=True)!=cache
+            or not 0 < len(raw) <= 1_000_000 or not 0 < budget <= 3):
+        raise ValueError('local extraction unavailable')
+    until = monotonic()+budget
+    # This CLI requires a seekable input file. Only a bounded private scratch
+    # copy exists during the call. All text goes to stdout, never to a file.
+    with tempfile.TemporaryDirectory(dir=cache,prefix='JAP-document-') as tmp:
+        path = Path(tmp)/'listing.pdf'
+        with path.open('xb') as out:
+            out.write(raw)
+        env = {'SystemRoot':os.environ['SystemRoot'],'USERPROFILE':tmp,'TEMP':tmp,'TMP':tmp}
+        with subprocess.Popen([str(tool),'-f','1','-l','2','-enc','UTF-8','-nopgbrk',str(path),'-'],
+                              cwd=tmp,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+            timer = Timer(max(0,until-monotonic()),proc.kill)
+            timer.start()
+            try:
+                text = proc.stdout.read(65537)
+                if len(text)>65536:
+                    proc.kill()
+                    raise ValueError('text limit')
+                if proc.wait()!=0 or monotonic()>until:
+                    raise ValueError('text unavailable')
+            finally:
+                timer.cancel()
+    return text.decode('utf-8')

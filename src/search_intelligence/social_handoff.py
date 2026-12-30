@@ -84,7 +84,8 @@ def lookup(conn, path, selectable, token):
 
 def validate_parent(context):
     signal, ref, expected, level = context
-    fresh,_ = discovery.discover(signal,ref,discovery.Session(parent_only=True))
+    boards = {ref:expected['entry']} if 'document_route' in expected else {}
+    fresh,_ = discovery.discover(signal,ref,discovery.Session(parent_only=True,public_boards=boards))
     if (fresh['verification']!=level or fresh['obstacle'] is not None or
             any(fresh.get(k)!=v for k,v in expected.items())):
         raise ValueError('parent changed')

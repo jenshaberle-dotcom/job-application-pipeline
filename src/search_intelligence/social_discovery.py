@@ -49,7 +49,9 @@ def candidate(url):
 
 
 class Session:
-    def __init__(self, *, parent_only=False, advisor=True):
+    def __init__(self, *, parent_only=False, advisor=True, public_boards=None, extract_pdf=None):
+        self.public_boards = dict(public_boards or {})
+        self.extract_pdf = extract_pdf
         self.advisor = advisor
         self.model_attempts = 0
         self.queries = set()
@@ -482,6 +484,17 @@ def navigate(session, signal, sensor, ev):
     ev['ranked'] = 0
     if not entries:
         entries = profile_entry(session, sensor.jobs[0]['hiringOrganization'], ev)
+    if not entries and ev.get('profile_status')=='unsafe':
+        # A public observation supplied locally is not an HTTP request field.
+        # Only an exact BA ref with a separately validated directory may use it.
+        job, = sensor.jobs
+        board = session.public_boards.get(job['identifier']['value'])
+        if board:
+            from . import social_documents
+            profile_url = job['hiringOrganization']['sameAs']
+            homepage, = session.profiles[profile_url].homepages
+            social_documents.observe(session,signal,sensor,ev,board,homepage[0],profile_url)
+            return
     if entries:
         hosts = {candidate(x.url) for x in entries}
         if len(hosts)!=1 or len({x.url for x in entries if CAREER.fullmatch(endpoint(x.url).path)})>1:
@@ -544,7 +557,7 @@ def listed_role(home, url, title):
 def named_provider(legal, employer):
     """Require the whole operator line, not a prefix or a later mention."""
     lines = visible(re.sub(r'<(?:br\b|/p\b|/div\b|/h[1-6]\b|/li\b)[^>]*>', ' | ', legal.source, flags=re.I))
-    parts = re.split(r'\bangaben (?:gemäss|nach) §\s*5 (?:tmg|ddg)\b',lines)
+    parts = re.split(r'\bangaben (?:gemäss|nach) §\s*5 (?:tmg|ddg)\b:?',lines)
     if len(parts)==1:
         return None
     return len(parts)==2 and parts[1].lstrip(' |').partition('|')[0].strip()==employer.casefold()
@@ -651,8 +664,13 @@ def follow(session, signal, sensor, ev, initial, target, *, bound, chooser=None)
         if is_portal and session.parent_only:
             return Page(u,employer_bound=True)
         if is_portal:
+            from . import social_documents
             # Count competitors before filtering URLs, including unsafe alternatives.
             details = [x for x,label in doc.links.items() if role(label)==role(signal.title)]
+            if (not details and not doc.frames and
+                    any(social_documents.eligible(host,x,label) for x,label in doc.links.items())):
+                social_documents.compare(session,signal,sensor,ev,social_documents.BoardPage(u,doc.source))
+                return Page(u,employer_bound=True)
             if (not ev.get('location_list') and len(details)==1 and doc.links[details[0]].strip()==signal.title
                     and u in observed and detail_path(u,details[0]) and not doc.frames):
                 detail = session.page(details[0])
@@ -755,6 +773,16 @@ def project(row, ref, checked, ev):
         row['parent_evidence']['regional_proof'] = evidence
         profile_fields['Zuordnung'] = 'Impressum und verlinkte Mehrort-Anzeige · nur Karriereportal bestätigt'
         profile_fields['Gemeinsame Orte'] = str(evidence['towns'])
+    if 'document_route' in ev or 'document_check' in ev:
+        from . import social_documents
+        if (level!=PORTAL or ev['disposition']!=REVIEW or 'original' in ev or 'comparison' in ev):
+            raise ValueError
+        if 'document_route' in ev:
+            route = ev['document_route']
+            if (profile or ev.get('profile_status')!='unsafe' or not re.fullmatch('[0-9a-f]{64}',route['binding'])
+                    or route['home']!='https://'+public(ev['entry'])+'/'):
+                raise ValueError
+        documents, warning = social_documents.projection(ev)
     row['research_state'] = {k:ev[k] for k in ('kind','verification','obstacle','disposition')}
     if ev.get('blocked_hop')=='frame':
         row['research_state']['blocked_hop'] = 'frame'
@@ -770,6 +798,14 @@ def project(row, ref, checked, ev):
         row['source_details']['BA-Arbeitgeberprofil'] = profile_fields
         if profile and not level:
             row['source_warning'] = 'Profilhinweis ohne bestätigte Arbeitgeberseite'
+    if 'document_route' in ev or 'document_check' in ev:
+        if 'document_route' in ev:
+            row['parent_evidence']['document_route'] = ev['document_route']
+            profile_fields['Prüfung'] = 'BA nennt nur HTTP · nicht abgerufen'
+            documents['Portalbeleg'] = 'Öffentlicher Hinweis · Profil, gegenseitige Links und Impressum geprüft'
+        row['source_details']['Stellenanzeige als PDF'] = documents
+        row['source_warning'] = warning
+        row['review_reason'] = warning
     if ev['disposition']==ORIGINAL:
         # A rejected stored proof must never leave an original disposition behind.
         row['research_state']['disposition'] = REVIEW

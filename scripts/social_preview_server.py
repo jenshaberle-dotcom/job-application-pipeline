@@ -88,24 +88,25 @@ def resolve(conn, selection, *, after_request=False):
     return target[1:]
 
 
-def research_selected(ref, signal, route):
+def research_selected(ref, signal, route, *, session=None):
     listing = route[0] if route else DIRECT.get(signal.employer)
     if listing:
         evidence, _ = find_direct(Portal(signal.employer, listing), signal, ref)
         if evidence and (not route or (evidence.url == route[2] and evidence.employer_id == route[1])):
             return evidence, listing, None, ''
         return None, None, None, 'Zuordnung oder Aktualität nicht erneut bestätigt'
-    linked, reason = social_discovery.discover(signal, ref)
+    linked, reason = social_discovery.discover(signal, ref, session)
     return None, None, linked, reason
 
 
-def refresh_one(db, selection):
+def refresh_one(db, selection, *, session=None):
     conn = preview_connection(db, 'rw')
     try:
         conn.execute('BEGIN')
         ref, signal, route = resolve(conn, selection)
         conn.rollback()
-        evidence, listing, linked, reason = research_selected(ref, signal, route)
+        options = {'session': session} if session else {}
+        evidence, listing, linked, reason = research_selected(ref, signal, route, **options)
         conn.execute('BEGIN IMMEDIATE')
         resolve(conn, selection, after_request=True)
         if evidence:
@@ -152,7 +153,7 @@ def handoff(db, path, opener):
     return social_handoff.resolve(path,snapshot,lambda url:opener(db,url))
 
 
-def server(dist: Path, db: Path, archive=None, *, native=False):
+def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=None, extract_pdf=None):
     progress = {'status': 'idle'}
 
     def publish(snapshot):
@@ -205,11 +206,14 @@ def server(dist: Path, db: Path, archive=None, *, native=False):
                 if monotonic() < next_allowed:
                     return self.send_error(429)
                 next_allowed = monotonic() + 30
+                options = {}
+                if public_boards or extract_pdf:
+                    options['session'] = social_discovery.Session(public_boards=public_boards,extract_pdf=extract_pdf)
                 if action == 'search':
                     with closing(preview_connection(db, 'rw')) as conn:
-                        result = acquire(conn, archive or db.parent.parent.parent / 'Cache' / SNAPSHOT, publish)
+                        result = acquire(conn, archive or db.parent.parent.parent / 'Cache' / SNAPSHOT, publish, **options)
                 else:
-                    result = {'status': refresh_one(db, selection)}
+                    result = {'status': refresh_one(db, selection, **options)}
             except SelectionConflict as conflict:
                 if not conflict.after_request:
                     next_allowed = 0

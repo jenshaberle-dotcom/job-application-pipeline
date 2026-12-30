@@ -151,3 +151,31 @@ Windows acceptance remain open. No result here demonstrates live recall.
 
 Use the V2 A2 comparison in [scope](SOCIAL.md). Preserve earlier measurements
 as diagnostics only. Count census-only discoveries separately.
+
+## Public employer boards with separate PDF listings
+
+A local caller may supply an independently observed HTTPS career board keyed
+by the BA reference through the server's public_boards option. Browser requests
+still carry only the selected key and version. The desktop does not populate
+this optional mapping automatically. Never guess a domain, upgrade an HTTP
+link or use a proposed document address as a search input.
+
+For an HTTP homepage listed identically in both the BA posting and its bound
+organization profile, compare the host with the observed board on the same
+two-label German domain, allowing only the www prefix on the HTTP reference.
+Never fetch the HTTP reference. A missing canonical is tolerable here only
+for the manual portal action. Require consistent Open Graph addresses, exact
+self-links and reciprocal links among the board, homepage and imprint, an
+exact provider line, locality and public PDF listings. Reject conflicting
+canonicals. Recheck the organization and board on manual opening. Keep these
+pages outside the canonical detail cache.
+
+Compare one observed same-host PDF from a unique listing section with the
+public BA description. Check the school, hours, employer, role and duties.
+Show BA header, description and PDF contract evidence separately. Treat any
+conflict or missing freshness as review. This route never grants an original
+action. The local extractor is opt-in. With no extractor, retain a manual
+candidate without fetching the document. With the bounded Windows adapter,
+use at most one megabyte, two pages, three seconds and 64 KiB of text.
+Remove the temporary input on return. Store only compact evidence and a
+digest. Keep URLs, raw text and binary data out of the repository.

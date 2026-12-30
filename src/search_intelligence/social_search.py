@@ -24,7 +24,7 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def acquire(conn, archive, publish, *, regional=True):
+def acquire(conn, archive, publish, *, regional=True, session=None):
     state = dict(ba=0, census=0, verified=0, issues=[])
 
     def report(phase, status='running'):
@@ -36,7 +36,7 @@ def acquire(conn, archive, publish, *, regional=True):
     agency_index = None
     agency_count = 0
     visited_roots = set()
-    session = social_discovery.Session()
+    session = session or social_discovery.Session()
     linked_budget = 5
     ats_attempted = False
     started = now()

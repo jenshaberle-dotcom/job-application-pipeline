@@ -33,6 +33,13 @@ def endpoint(url):
     return u
 
 
+def vacancy_path(target):
+    return (not target.query and len(target.path)<=200
+            and re.fullmatch(r'/(?:wp-content/uploads|uploads|jobs|stellenangebote)/'
+                             r'(?:20\d\d/(?:0[1-9]|1[0-2])/)?[A-Za-z0-9_-]+\.pdf',target.path,re.ASCII)
+            and not re.search('bewerb|apply|login|admin|register|anmeld|datenschutz',target.path,re.I))
+
+
 def public_address(host):
     answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     if not answers:
@@ -65,6 +72,11 @@ class Reader:
         self.byte_limit = None
 
     def read(self, url, *, api_key=None, asset=None):
+        if asset == 'vacancy-pdf':
+            target = endpoint(url)
+            if (self.allowed != {url} or api_key or not target.hostname.endswith('.de')
+                    or not vacancy_path(target) or self.byte_limit is None):
+                raise Blocked('invalid document scope')
         if asset in ('robots','wiby'):
             target = endpoint(url)
             if api_key or self.allowed != {url}:
@@ -100,7 +112,7 @@ class Reader:
                     self.stopped = True
                     raise Blocked("access restriction")
                 if r.status in (301, 302, 303, 307, 308):
-                    if api_key or not r.getheader('Location'):
+                    if asset=='vacancy-pdf' or api_key or not r.getheader('Location'):
                         raise Blocked("redirect denied")
                     if self.report_redirects and self.allowed == {url}:
                         if asset is not None or r.status not in (301, 308):
@@ -111,13 +123,19 @@ class Reader:
                         raise PermanentRedirect(locations[0])
                     url = urljoin(url, r.getheader('Location'))
                     continue
-                types = {"robots": ("text/plain",), "wiby": ("application/json",),
+                types = {"vacancy-pdf": ("application/pdf",), "robots": ("text/plain",), "wiby": ("application/json",),
                          "script": ("application/javascript", "text/javascript"),
                          "state-index": ("application/json",),
                          "stylesheet": ("text/css",),
                          None: ("application/json" if api_key else "text/html",)}[asset]
                 if r.status != 200 or r.headers.get_content_type() not in types:
                     raise Blocked(f"unexpected response {r.status}")
+                if asset=='vacancy-pdf':
+                    lengths = r.headers.get_all('Content-Length') or []
+                    if (r.getheader('Content-Encoding') or len(r.headers.get_all('Content-Type') or [])!=1
+                            or len(lengths)>1 or lengths and (r.getheader('Transfer-Encoding')
+                            or not re.fullmatch('[0-9]{1,7}',lengths[0]) or int(lengths[0])>1_000_000)):
+                        raise Blocked('ambiguous document')
                 data = bytearray()
                 while chunk := r.read1(16384):
                     data.extend(chunk)
@@ -128,6 +146,12 @@ class Reader:
                         raise Blocked('policy too large')
                     if len(data) > 1_000_000 or time.monotonic() > self.deadline:
                         raise Blocked("response budget")
+                if asset=='vacancy-pdf':
+                    if ((lengths and int(lengths[0])!=len(data))
+                            or not data.startswith(b'%PDF-') or not data.rstrip().endswith(b'%%EOF')
+                            or re.search(rb'/(?:Encrypt|JavaScript|JS|OpenAction|Launch|EmbeddedFile)\b',data)):
+                        raise Blocked('unsupported PDF')
+                    return url, bytes(data)
                 encoding = 'iso-8859-15' if u.hostname == 'www.dzhw.eu' and r.headers.get_content_charset() == 'iso-8859-15' else 'utf-8'
                 return url, data.decode(encoding)
             except (http.client.HTTPException, UnicodeError, ValueError) as exc:
