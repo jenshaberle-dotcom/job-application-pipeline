@@ -37,11 +37,21 @@ code, then the job title or occupation. The Schaumburg list is partial.
 
 On each explicit search, request at most twelve pages of up to 100 results
 with a shared time and byte budget. Rotate secondary terms and persist the
-next page per query in local SQLite. Stop on access restrictions. Show each
+next page and completed term/area pairs in local SQLite. Resume pending
+pages in order, leaving at least half the window for unseen pairs when
+available. Stop on access restrictions or an exhausted rotation. Show each
 page and its reported total separately, as queries overlap. Reconcile raw
 rows against invalid, other offer, expired, outside, uncertain location,
 unrelated, duplicate, conflicting and unique counts. Separate new, refreshed,
 retained and changed observations from the displayed inventory and filters.
+
+The explicit BA continuation shares the search lock and rate limit. It
+accepts no query parameters or body. It appends new references only, keeps
+prior observations and notes intact, and performs no employer, Census or
+regional portal requests. Report outstanding pairs including queries with
+further pages, and distinguish first appearances in a run from net additions.
+Only a new search starts another rotation after the last pair completes.
+Completing the configured combinations does not imply market completeness.
 
 Persist eligible references before employer research. Keep multi-site signals
 for review and protect existing evidence and personal observations. Spend

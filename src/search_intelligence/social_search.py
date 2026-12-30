@@ -25,7 +25,11 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def acquire(conn, archive, publish, *, regional=True, session=None):
+class RotationComplete(ValueError):
+    pass
+
+
+def acquire(conn, archive, publish, *, regional=True, session=None, continuation=False):
     state = dict(ba=0, census=0, verified=0, issues=[])
 
     def report(phase, status='running'):
@@ -42,7 +46,20 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
     ats_attempted = False
     started = now()
     cursor = social_market.resume(conn)
-    market = state['market'] = {}
+    if continuation and not (cursor.get('done') or cursor['next']):
+        raise RotationComplete('No unfinished BA rotation')
+    market = state['market'] = dict(continuation=continuation)
+
+    def finish():
+        from .social_preview import preview_payload
+        jobs = preview_payload(conn)['job_readiness']
+        state['verified'] = sum(bool(row['source_url']) and row['last_checked'] >= started for row in jobs)
+        market['stored'] = len(jobs)
+        market['open'] = sum(row['origin']=='BA' and row['product_readiness_status']=='review' for row in jobs)
+        market['originals'] = sum(bool(row.get('source_url')) for row in jobs)
+        social_market.checkpoint(conn,cursor,market,now())
+        return report('Ende', 'partial' if state['issues'] else 'done')
+
     report('BA')
     try:
         # Same public client identifier as src.config, without dotenv in desktop.
@@ -69,6 +86,8 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
     work = social_market.store(conn,captured,now(),market)
     market['unique'] = len(captured)
     market['attempted'] = 0
+    if continuation:
+        return finish()
     social_market.checkpoint(conn,cursor,market,now())
     if market.get('pages'):
         report('BA · Hinweise gespeichert')
@@ -240,14 +259,7 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
             social_coverage.record(conn, eligible[ASSOCIATION], social_coverage.failure(exc),
                                    'Stellenliste nicht vollständig geprüft', BOARD)
         state['issues'].append('Census')
-    from .social_preview import preview_payload
-    jobs = preview_payload(conn)['job_readiness']
-    state['verified'] = sum(bool(row['source_url']) and row['last_checked'] >= started for row in jobs)
-    market['stored'] = len(jobs)
-    market['open'] = sum(row['origin']=='BA' and row['product_readiness_status']=='review' for row in jobs)
-    market['originals'] = sum(bool(row.get('source_url')) for row in jobs)
-    social_market.checkpoint(conn,cursor,market,now())
-    return report('Ende', 'partial' if state['issues'] else 'done')
+    return finish()
 
 
 def census_identity(board, url, checked):

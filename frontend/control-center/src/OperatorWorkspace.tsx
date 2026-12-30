@@ -182,9 +182,9 @@ type ProductPayload = {
   ba_market?: {
     checked:string; last_success?:string; unique:number; raw:number; duplicate:number; invalid:number; offer:number;
     outside:number; unrelated:number; location:number; expired:number; conflict:number; multi:number;
-    inserted:number; retained:number; refreshed:number; changed:number; errors:number; pending:number;
-    areas:Record<string,number>; employers:number; neustadt:number; attempted:number; open?:number; originals?:number;
-    pages:Array<{term:string; town:string; radius:number; page:number; total?:number; raw:number; added:number; error?:string}>;
+    inserted:number; retained:number; refreshed:number; changed:number; errors:number; pending:number; remaining?:number; stored?:number;
+    inserted_areas?:Record<string,number>; areas:Record<string,number>; employers:number; neustadt:number; attempted:number; open?:number; originals?:number;
+    pages:Array<{term:string; town:string; radius:number; page:number; total?:number; raw:number; added:number; inserted?:number; error?:string}>;
   };
   regional_health?: {count:number; compared:number; overlap:number; checked:string; errors:string[]};
   census_health?: Array<{employer:string; status:string; message:string; url:string; checked:string; inspected:number}>;
@@ -815,7 +815,7 @@ function ResearchActions({job}:{job:Job}) {
 function Jobs({
   payload,
   refresh,
-  checking, onRecheck,
+  checking, onRecheck, onContinue,
   selectedJobId,
   onSelectJob,
   onOpenApplication,
@@ -825,6 +825,7 @@ function Jobs({
   refresh: () => Promise<void>;
   checking: boolean;
   onRecheck: (job: Job) => void;
+  onContinue: () => void;
   selectedJobId: number | null;
   onSelectJob: (silverJobId: number) => void;
   onOpenApplication: (applicationId: number | null) => void;
@@ -948,22 +949,29 @@ function Jobs({
         return <>
           <p>{new Date(m.checked).toLocaleString("de-DE")} · Teilabdeckung nach erstem Ort · {m.areas["Region Hannover"] ?? 0} Region Hannover
             {" "}· {m.areas.Schaumburg ?? 0} Schaumburg · {m.employers} Arbeitgebernamen · {m.multi} Mehrort-Hinweise · {m.neustadt} mit Arbeitsort Neustadt</p>
+          {m.inserted_areas && <p>Neu im Bestand · {m.inserted_areas["Region Hannover"] ?? 0} Region Hannover · {m.inserted_areas.Schaumburg ?? 0} Schaumburg</p>}
           {m.errors > 0 && <p>Letzter BA-Lauf ohne Abruffehler · {m.last_success ? new Date(m.last_success).toLocaleString("de-DE") : "noch keiner"}</p>}
           <p>{m.raw} Einträge abgerufen · {m.duplicate} Dubletten · {m.conflict} widersprüchliche Einträge · {m.invalid} unvollständig
             {" "}· {m.offer} andere Angebotsart · {m.expired} abgelaufen · {m.outside} außerhalb der Ortsliste
             {" "}· {m.location} Ort unklar · {m.unrelated} ohne SOCIAL-Merkmal</p>
           <p>{m.inserted} neu gespeichert · {m.refreshed} aktualisiert · {m.retained} bestehende Einträge beibehalten
             {" "}· {m.changed} abweichende Zuordnungen zurückgestellt · {m.attempted} Einzelprüfungen</p>
-          {m.open != null && <p>Gesamtbestand bei Suchende · {m.open} offene BA-Hinweise · {m.originals} bestätigte Originale aus allen Quellen</p>}
-          <p>Die BA-Gesamtzahlen je Abfrage überschneiden sich. Weitere Suchbegriffe rotieren bei der nächsten Suche.
+          {m.open != null && <p>Gesamtbestand bei Suchende · {m.stored} Einträge · {m.open} offene BA-Hinweise · {m.originals} bestätigte Originale aus allen Quellen</p>}
+          <p>Die BA-Gesamtzahlen je Abfrage überschneiden sich. Die Suche deckt nur einen Teil des Markts ab.
             {" "}{m.pending} Abfragen mit Folgeseiten. Profilfilter betreffen nur die Anzeige.</p>
           {m.pages.map((item,index)=><div key={index}>
             <b>{item.term} · {item.town} ({item.radius} km)</b>
-            <span>Seite {item.page} · {item.raw} von {item.total ?? "?"} abgerufen · {item.added} erstmals im Lauf{item.error ? " · "+item.error : ""}</span>
+            <span>Seite {item.page} · {item.raw} von {item.total ?? "?"} abgerufen · {item.added} erstmals im Lauf{item.inserted != null && " · "+item.inserted+" neu gespeichert"}{item.error ? " · "+item.error : ""}</span>
           </div>)}
         </>;
       })()}
     </details>}
+    {socialPreview && payload.ba_market && (payload.ba_market.remaining ?? payload.ba_market.pending) > 0 &&
+      <section style={{padding:"10px 16px",background:"#10283b",color:"#fff",borderRadius:10}}>
+        <button type="button" disabled={checking} onClick={onContinue}>BA-Suche fortsetzen</button>{" "}
+        {payload.ba_market.remaining != null && <span>{payload.ba_market.remaining} offene Kombinationen aus Suchbegriff und Ort · </span>}
+        {payload.ba_market.pending} mit Folgeseiten. Ergänzt nur BA-Hinweise. Originalprüfung bleibt offen.
+      </section>}
     {socialPreview && payload.regional_health && <section style={{padding:"10px 16px",background:"#10283b",borderRadius:10}}>
       <b>Land Niedersachsen · Schulsozialarbeit</b> · {payload.regional_health.count} Originale · {payload.regional_health.overlap} Überschneidungen mit {payload.regional_health.compared} BA-Hinweisen
       <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Region Hannover · begrenzter Abgleich"}</small>
@@ -1639,7 +1647,7 @@ export default function OperatorWorkspace() {
     desktop.addEventListener("message",receive);
     return () => desktop.removeEventListener("message",receive);
   },[refresh]);
-  async function searchSocial() {
+  async function searchSocial(continuation = false) {
     const url = "/api/v1/product-v1/search";
     const start = Date.now();
     let active = true;
@@ -1654,14 +1662,20 @@ export default function OperatorWorkspace() {
             loadedMarket = true;
             void refresh();
           }
-          setNotice(result.phase + " | BA " + (result.market?.unique ?? result.ba) + " | Census " + result.census + " | Land " + (result.regional ?? "…") +
+          setNotice(result.phase + " | BA " + (result.market?.unique ?? result.ba) + (continuation ? "" : " | Census " + result.census + " | Land " + (result.regional ?? "…")) +
             " | " + Math.floor((Date.now() - start) / 1000) + " s");
         }
       } catch { /* The outstanding POST supplies the final state. */ }
     }, 1000);
     try {
-      const response = await fetch(url, {method: "POST", headers: {"X-JAP-Action": "search"}});
+      const action = continuation ? "continue" : "search";
+      const response = await fetch("/api/v1/product-v1/"+action, {method: "POST", headers: {"X-JAP-Action": action}});
       active = false;
+      if (continuation && response.status === 409) {
+        await refresh();
+        setNotice("BA-Suche läuft bereits oder die Auswahl ist abgearbeitet.");
+        return;
+      }
       if ([409, 429].includes(response.status)) {
         setNotice("Bitte 30 Sekunden warten.");
         return;
@@ -1669,6 +1683,10 @@ export default function OperatorWorkspace() {
       if (!response.ok) throw new Error();
       const result = await response.json();
       await refresh();
+      if (continuation) {
+        setNotice("BA · " + result.market.inserted + " neu · " + result.market.errors + " Fehler · Originalprüfung offen");
+        return;
+      }
       setRetrySearch(result.status === "partial");
       setNotice("BA " + result.ba + " | Census " + result.census + " | Land " + (result.regional ?? "…") + " | Originale " +
         result.verified + (result.issues.length ? " | Fehler bei " + result.issues.join(", ") : ""));
@@ -1766,7 +1784,7 @@ export default function OperatorWorkspace() {
           <button type="button" disabled={refreshing} onClick={() => void refresh()}>{socialPreview ? "Stand laden" : refreshing ? "Refreshing…" : "↻ Refresh"}</button>
         </div>
       </header>
-      <main className="ow-main">{view === "overview" && <Overview payload={payload} onNavigate={setView} />}{view === "jobs" && <Jobs checking={checking || refreshing} onRecheck={recheck} payload={payload} refresh={refresh} selectedJobId={selectedJobId} onSelectJob={setSelectedJobId} onOpenApplication={openApplication} requestedFilter={requestedJobFilter} />}{view === "top5" && <TopFive payload={payload} refresh={refresh} onReviewJobs={() => openJobs(null)} />}{view === "application" && <Application payload={payload} refresh={refresh} />}{view === "applications" && <Applications payload={payload} focusApplicationId={selectedApplicationId} onOpenJob={openJob} onSelectApplication={setSelectedApplicationId} refresh={refresh} />}{view === "sources" && <Sources payload={payload} />}{view === "operations" && <Operations payload={payload} />}</main>
+      <main className="ow-main">{view === "overview" && <Overview payload={payload} onNavigate={setView} />}{view === "jobs" && <Jobs onContinue={() => void searchSocial(true)} checking={checking || refreshing} onRecheck={recheck} payload={payload} refresh={refresh} selectedJobId={selectedJobId} onSelectJob={setSelectedJobId} onOpenApplication={openApplication} requestedFilter={requestedJobFilter} />}{view === "top5" && <TopFive payload={payload} refresh={refresh} onReviewJobs={() => openJobs(null)} />}{view === "application" && <Application payload={payload} refresh={refresh} />}{view === "applications" && <Applications payload={payload} focusApplicationId={selectedApplicationId} onOpenJob={openJob} onSelectApplication={setSelectedApplicationId} refresh={refresh} />}{view === "sources" && <Sources payload={payload} />}{view === "operations" && <Operations payload={payload} />}</main>
     </div>
   </div>;
 }

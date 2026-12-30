@@ -120,6 +120,9 @@ VARIANTS = [(term,BA_AREAS[(i+offset)%len(BA_AREAS)][0])
             for offset in range(len(BA_AREAS)) for i,term in enumerate(BA_TERMS[1:])]
 
 
+ROUTES = {term+'|'+town:(term,town) for term,town in BASE+VARIANTS}
+
+
 def read_page(reader, key, term, town, page):
     target = ba_url(term,town,page)
     reader.allowed = frozenset([target])
@@ -136,8 +139,15 @@ def read_page(reader, key, term, town, page):
 
 def collect(key, *, cursor, stats, progress):
     offset = cursor['offset']
-    pending = deque(BASE)
-    variants = deque(VARIANTS[offset:]+VARIANTS[:offset])
+    done = set(cursor.get('done',[]))
+    pending = deque(ROUTES[tag] for tag in cursor['next'])
+
+    def unseen(pair):
+        tag = '|'.join(pair)
+        return tag not in done and tag not in cursor['next']
+
+    pending.extend(filter(unseen,BASE))
+    variants = deque(filter(unseen,VARIANTS[offset:]+VARIANTS[:offset]))
     reader = Reader([])
     reader.byte_limit = 4_000_000
     accepted, rejected, ownership = {}, set(), {}
@@ -147,10 +157,14 @@ def collect(key, *, cursor, stats, progress):
         stats.update(errors=1,stopped=True)
         raise ValueError('missing BA client')
     for step in range(REQUEST_LIMIT):
-        if not pending or step>=REQUEST_LIMIT//2 and variants:
-            pending.appendleft(variants.popleft())
-            cursor['offset'] = (cursor['offset']+1)%len(VARIANTS)
-        term,town = pending.popleft()
+        # Share each window between unfinished pages and untouched combinations.
+        if variants and (not pending or step>=REQUEST_LIMIT//2):
+            term,town = variants.popleft()
+            cursor['offset'] = (VARIANTS.index((term,town))+1)%len(VARIANTS)
+        elif pending:
+            term,town = pending.popleft()
+        else:
+            break
         tag = term+'|'+town
         page = cursor['next'].get(tag,1)
         item = dict(term=term,town=town,radius=dict(BA_AREAS)[town],page=page,raw=0,added=0)
@@ -194,10 +208,14 @@ def collect(key, *, cursor, stats, progress):
             item['error'] = 'Seite unvollständig'
             stats['errors'] += 1
         elif page*BA_SIZE<total:
+            cursor['next'].pop(tag,None)
             cursor['next'][tag] = page+1
             pending.append((term,town))
         else:
             cursor['next'].pop(tag,None)
+            done.add(tag)
+    stats['remaining'] = len(ROUTES)-len(done)
+    cursor['done'] = sorted(done) if stats['remaining'] else []
     stats['pending'] = len(cursor['next'])
     stats['areas'] = dict(Counter(dict(s.sensor_fields)['Region'] for s in accepted.values()))
     stats['employers'] = len({s.employer for s in accepted.values()})
@@ -208,13 +226,23 @@ def collect(key, *, cursor, stats, progress):
 
 def resume(conn):
     conn.execute('CREATE TABLE IF NOT EXISTS ba_market(id INTEGER PRIMARY KEY CHECK(id=1), cursor TEXT, summary TEXT)')
-    row = conn.execute('SELECT cursor FROM ba_market WHERE id=1').fetchone()
+    row = conn.execute('SELECT cursor,summary FROM ba_market WHERE id=1').fetchone()
     try:
         c = json.loads(row[0])
         if type(c['offset'])==int and 0<=c['offset']<len(VARIANTS) and isinstance(c['next'],dict):
-            return dict(offset=c['offset'],next={k:v for k,v in c['next'].items() if type(v)==int and 1<=v<=999
-                        and k in {term+'|'+town for term,town in BASE+VARIANTS}})
-    except (KeyError,ValueError,TypeError):
+            pages = {k:v for k,v in c['next'].items() if type(v)==int and 1<=v<=999 and k in ROUTES}
+            result = dict(offset=c['offset'],next=pages)
+            if 'done' in c:
+                completed = c['done'] if isinstance(c['done'],list) else []
+            else:
+                # Old checkpoints only prove completion for the last reported pages.
+                completed = [p['term']+'|'+p['town'] for p in json.loads(row[1]).get('pages',[])
+                             if not p.get('error') and p['page']*BA_SIZE>=p['total']]
+            done = sorted({k for k in completed if isinstance(k,str) and k in ROUTES and k not in pages})
+            if done and len(done)<len(ROUTES):
+                result['done'] = done
+            return result
+    except (KeyError,ValueError,TypeError,AttributeError):
         pass
     return dict(offset=0,next={})
 
@@ -248,6 +276,11 @@ def store(conn, signals, stamp, stats):
             protected.update(r[0] for r in conn.execute(
                 "SELECT r.ref FROM social_reviews r JOIN social_fit f ON f.id=CAST(1-2*r.id AS TEXT) "
                 "WHERE r.origin='BA'"))
+    first_seen = {}
+    for item in stats.get('pages',[]):
+        item['inserted'] = 0
+        first_seen[item['term'],item['town'],str(item['page'])] = item
+    stats['inserted_areas'] = {}
     stats.update(inserted=0,retained=0,changed=0,refreshed=0)
     work = []
     for ref,signal in signals:
@@ -255,7 +288,7 @@ def store(conn, signals, stamp, stats):
         if old and old[:3]!=(signal.employer,signal.title,signal.town):
             stats['changed'] += 1
             continue
-        if ref in protected or old and (old[3]!=PENDING or old[4]!='review' or old[5]>=stamp):
+        if ref in protected or old and (stats.get('continuation') or old[3]!=PENDING or old[4]!='review' or old[5]>=stamp):
             stats['retained'] += 1
             continue
         multiple = 'Mehrere Arbeitsorte' in dict(signal.sensor_fields)
@@ -263,6 +296,14 @@ def store(conn, signals, stamp, stats):
         if signal.sensor_fields:
             save_ba_fields(conn,ref,stamp,signal)
         stats['refreshed' if old else 'inserted'] += 1
+        if not old and signal.sensor_fields:
+            fields = dict(signal.sensor_fields)
+            item = first_seen.get(tuple(fields.get(k) for k in ('Suchbegriff','Suchraum','Seite')))
+            if item:
+                item['inserted'] += 1
+            area = fields.get('Region','Unklar')
+            counts = stats['inserted_areas']
+            counts[area] = counts.get(area,0)+1
         if not multiple:
             work.append((ref,signal))
     return work

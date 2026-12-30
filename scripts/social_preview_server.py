@@ -12,7 +12,7 @@ import sqlite3
 from datetime import datetime, timezone
 from threading import Lock
 from contextlib import closing
-from src.search_intelligence.social_search import acquire, SNAPSHOT, DIRECT, SOURCE_ERRORS
+from src.search_intelligence.social_search import acquire, SNAPSHOT, DIRECT, SOURCE_ERRORS, RotationComplete
 from time import monotonic
 
 from src.search_intelligence.social_direct import find_direct
@@ -259,11 +259,11 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
             nonlocal next_allowed
             host = f'127.0.0.1:{self.server.server_port}'
             action = self.headers.get('X-JAP-Action')
-            if (action not in ('search', 'recheck', 'profile') or self.path != '/api/v1/product-v1/' + action or self.headers.get('Host') != host
+            if (action not in ('search', 'continue', 'recheck', 'profile') or self.path != '/api/v1/product-v1/' + action or self.headers.get('Host') != host
                     or self.headers.get('Origin') != 'http://' + host
                     or any(len(self.headers.get_all(name, [])) > 1 for name in
                            ('Host','Origin','Content-Length','Content-Type','X-JAP-Action'))
-                    or (action == 'search' and self.headers.get('Content-Length', '0') != '0')
+                    or (action in ('search','continue') and self.headers.get('Content-Length', '0') != '0')
                     or 'Transfer-Encoding' in self.headers):
                 return self.send_error(403)
             if not gate.acquire(blocking=False):
@@ -292,11 +292,16 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
                 options = {}
                 if public_boards or extract_pdf:
                     options['session'] = social_discovery.Session(public_boards=public_boards,extract_pdf=extract_pdf)
-                if action == 'search':
+                if action in ('search','continue'):
+                    if action == 'continue':
+                        options['continuation'] = True
                     with closing(preview_connection(db, 'rw')) as conn:
                         result = acquire(conn, archive or db.parent.parent.parent / 'Cache' / SNAPSHOT, publish, **options)
                 else:
                     result = {'status': refresh_one(db, selection, **options)}
+            except RotationComplete:
+                next_allowed = 0
+                return self.send_error(409)
             except SelectionConflict as conflict:
                 if not conflict.after_request:
                     next_allowed = 0

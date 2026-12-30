@@ -184,3 +184,117 @@ class MarketTests(TestCase):
                                'Jugendhilfe|Stadthagen':True,'Elternberatung|Hannover':2}}
         m.checkpoint(self.db,bad,{},now())
         self.assertEqual(m.resume(self.db),{'offset':0,'next':{'Elternberatung|Hannover':2}})
+
+    def test_two_queues_resume_without_replaying_completed_pages(self):
+        calls=[]
+        def read(reader,key,term,town,page):
+            calls.append((term,town,page))
+            if (term,town) in (m.BASE[0],m.VARIANTS[0]):
+                return [row(str(i)) for i in range(100)],10000
+            return [],0
+        for _ in range(2):
+            self.run_market(read)
+            m.checkpoint(self.db,self.cursor,self.stats,now())
+            self.cursor=m.resume(self.db)
+        self.assertEqual(len(set(calls)),24)
+        self.assertEqual(calls[12:14],[(*m.BASE[0],5),(*m.VARIANTS[0],2)])
+        self.assertEqual({pair[:2] for pair in calls[18:]},set(m.VARIANTS[6:12]))
+        self.assertEqual(self.stats['pending'],2)
+        self.assertEqual(self.stats['remaining'],len(m.ROUTES)-13)
+
+    def test_legacy_checkpoint_recovers_only_proven_completions(self):
+        self.run_market(lambda *args: ([],0))
+        pages=self.stats['pages']
+        pages[0]['error']='failed'
+        self.cursor.pop('done')
+        m.checkpoint(self.db,self.cursor,self.stats,now())
+        self.cursor=m.resume(self.db)
+        self.assertEqual(len(self.cursor['done']),11)
+        self.run_market(lambda *args: ([],0))
+        actual=[(p['term'],p['town']) for p in self.stats['pages']]
+        self.assertEqual(actual[0],m.BASE[0])
+        self.assertFalse(set(actual)&{(p['term'],p['town']) for p in pages[1:]})
+
+    def test_rotation_closes_without_filler_and_requires_explicit_new_cycle(self):
+        from src.search_intelligence.social_search import acquire
+        calls=[]
+        def read(reader,key,term,town,page):
+            calls.append((term,town,page))
+            return [],0
+        for remaining in (24,12,0):
+            self.run_market(read)
+            self.assertEqual(self.stats['remaining'],remaining)
+            m.checkpoint(self.db,self.cursor,self.stats,now())
+            self.cursor=m.resume(self.db)
+        self.assertEqual(len(set(calls)),36)
+        with patch.object(m,'read_page') as blocked,self.assertRaises(ValueError):
+            acquire(self.db,None,lambda _:None,continuation=True)
+        blocked.assert_not_called()
+
+    def test_followup_inserts_once_without_changing_prior_observation(self):
+        from src.search_intelligence import social_fit, social_search
+        sig=m.classify(row(),'Sozialarbeit','Hannover',1)
+        m.store(self.db,[sig],now(),{})
+        job,=social_fit.enrich(self.db,preview_payload(self.db))['job_readiness']
+        social_fit.store(self.db,dict(key=job['local_key'],values=dict(social_fit.FACTS,note='fixture',review='interesting')))
+        previous=self.db.execute("SELECT * FROM social_reviews").fetchone()
+        cursor=dict(offset=0,next={},done=list(m.ROUTES)[1:])
+        m.checkpoint(self.db,cursor,{},now())
+        with patch.object(m,'read_page',return_value=([row(),row('second')],2)) as read, \
+                patch.object(social_search,'import_preview') as census, patch.object(social_search,'Portal') as portal:
+            result=social_search.acquire(self.db,None,lambda _:None,continuation=True)
+        read.assert_called_once()
+        census.assert_not_called()
+        portal.assert_not_called()
+        stats=result['market']
+        self.assertEqual((stats['remaining'],stats['attempted'],stats['stored'],stats['retained']),(0,0,2,1))
+        self.assertEqual(stats['inserted_areas'],{'Region Hannover':1})
+        self.assertEqual(stats['pages'][0]['inserted'],1)
+        self.assertEqual(previous,self.db.execute("SELECT * FROM social_reviews WHERE ref='ref'").fetchone())
+        jobs=social_fit.enrich(self.db,preview_payload(self.db))['job_readiness']
+        self.assertEqual([(j['local_key'],j['local_facts']['review']) for j in jobs if j['local_facts']['note']],
+                         [(job['local_key'],'interesting')])
+
+    def test_http_continue_is_bodyless_local_and_rate_limited(self):
+        from http.client import HTTPConnection
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from threading import Thread
+        from scripts.social_preview_server import server
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/'assets').mkdir()
+            db=root/'market.sqlite3'
+            db.touch()
+            with server(root,db) as srv, patch.object(m,'read_page',return_value=([],0)) as read:
+                Thread(target=srv.serve_forever,daemon=True).start()
+                host='127.0.0.1:'+str(srv.server_port)
+                def request(body='',origin='http://'+host,path='continue'):
+                    client=HTTPConnection(host,timeout=5)
+                    try:
+                        client.request('POST','/api/v1/product-v1/'+path,body,
+                                       {'X-JAP-Action':'continue','Origin':origin})
+                        response=client.getresponse()
+                        response.read()
+                        return response.status
+                    finally:
+                        client.close()
+                try:
+                    self.assertEqual(request(body='{}'),403)
+                    self.assertEqual(request(origin='https://other.example'),403)
+                    self.assertEqual(request(path='continue?page=2'),403)
+                    self.assertEqual(request(),409)
+                    read.assert_not_called()
+                    seed=sqlite3.connect(db)
+                    try:
+                        m.resume(seed)
+                        m.checkpoint(seed,dict(offset=0,next={'Sozialarbeit|Hannover':2},
+                                              done=list(m.ROUTES)[1:]),{},now())
+                    finally:
+                        seed.close()
+                    self.assertEqual(request(),200)
+                    self.assertEqual(request(),429)
+                    read.assert_called_once()
+                    self.assertEqual(read.call_args.args[-3:],('Sozialarbeit','Hannover',2))
+                finally:
+                    srv.shutdown()
