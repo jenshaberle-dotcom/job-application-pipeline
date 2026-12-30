@@ -32,6 +32,18 @@ internal static class SocialPreviewProbe
                     await Task.Delay(250);
                     if (await core.ExecuteScriptAsync("document.querySelectorAll('.ow-job-list > button').length > 0") == "true")
                     {
+                        if (args.Contains("--handoff"))
+                        {
+                            var expectedPath = await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail a')?.href");
+                            await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail a')?.click()");
+                            await Task.Delay(500);
+                            if (requested == null || !requested.StartsWith(url.AbsoluteUri + "open/portal/") ||
+                                requested != System.Text.Json.JsonSerializer.Deserialize<string>(expectedPath)) break;
+                            await using var proof = File.Open(args[2], FileMode.CreateNew);
+                            await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, proof);
+                            result = 0;
+                            break;
+                        }
                         await core.ExecuteScriptAsync("Array.from(document.querySelectorAll('.ow-job-list > button')).find(x => x.innerText.includes('Census'))?.click()");
                         await Task.Delay(400);
                         var ok = await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail').innerText.includes('Stadthagen') && !document.querySelector('.ow-job-detail a')");
@@ -43,7 +55,7 @@ internal static class SocialPreviewProbe
                             var expected = await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail a')?.href");
                             await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail a')?.click()");
                             await Task.Delay(500);
-                            if (requested == null || !requested.StartsWith("https://") ||
+                            if (requested == null || !requested.StartsWith(url.AbsoluteUri + "open/original/") ||
                                 requested != System.Text.Json.JsonSerializer.Deserialize<string>(expected)) break;
                         }
                         await using var file = File.Open(args[2], FileMode.CreateNew);

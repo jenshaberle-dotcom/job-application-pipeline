@@ -1,5 +1,6 @@
 """Private stdin channel owned by the Preview window. EOF closes the loopback host."""
 import base64
+import json
 from pathlib import Path
 import sqlite3
 import sys
@@ -7,7 +8,7 @@ from threading import Thread
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from scripts.social_preview_server import server, preview_connection
+from scripts.social_preview_server import server, preview_connection, handoff
 from src.search_intelligence.social_preview import preview_payload
 from src.search_intelligence.social_portal import Portal, Signal
 from src.search_intelligence.social_direct import find_direct
@@ -84,16 +85,17 @@ def main():
     db = Path('C:/Development/Runtime/JAP/Preview/social.sqlite3')
     if not db.is_file() or db.resolve() != db:
         raise RuntimeError('Preview database unavailable')
-    with server(ROOT / 'ui', db) as http:
+    with server(ROOT / 'ui', db, native=True) as http:
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()
         print(http.server_port, flush=True)
         try:
             for line in sys.stdin:
                 try:
-                    body = original(db, line.strip())
+                    action,url,body = handoff(db,line.rstrip('\r\n'),original)
+                    body = json.dumps(dict(action=action,url=url,html=body))
                     print(base64.b64encode(body.encode()).decode() if body else '-', flush=True)
-                except (OSError, ValueError, sqlite3.Error, KeyError, TypeError):
+                except (OSError, ValueError, sqlite3.Error, KeyError, TypeError, IndexError, AttributeError):
                     print('-', flush=True)
         finally:
             http.shutdown()

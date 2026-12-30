@@ -4,7 +4,7 @@ import json
 import hmac
 import secrets
 import re
-from src.search_intelligence import social_linked, social_discovery
+from src.search_intelligence import social_linked, social_discovery, social_handoff
 from pathlib import Path
 from src.search_intelligence.social_fit import enrich, store
 import sqlite3
@@ -136,7 +136,15 @@ def selection_body(handler):
     return body
 
 
-def server(dist: Path, db: Path, archive=None):
+def handoff(db, path, opener):
+    def snapshot(request):
+        with closing(preview_connection(db,'ro')) as conn:
+            conn.execute('BEGIN')
+            return social_handoff.lookup(conn,request,selectable,token)
+    return social_handoff.resolve(path,snapshot,lambda url:opener(db,url))
+
+
+def server(dist: Path, db: Path, archive=None, *, native=False):
     progress = {'status': 'idle'}
 
     def publish(snapshot):
@@ -210,6 +218,26 @@ def server(dist: Path, db: Path, archive=None):
         def do_GET(self):
             if self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}':
                 return self.send_error(403)
+            if self.path.startswith('/open/'):
+                if (native or self.headers.get('Sec-Fetch-User')!='?1'
+                        or self.headers.get('Sec-Fetch-Site')!='same-origin'
+                        or self.headers.get('Sec-Fetch-Mode')!='navigate'
+                        or self.headers.get('Sec-Fetch-Dest')!='document'):
+                    return self.send_error(403)
+                if not gate.acquire(blocking=False):
+                    return self.send_error(409)
+                try:
+                    from scripts.social_desktop import original
+                    _, url, _ = handoff(db,self.path,original)
+                except (*SOURCE_ERRORS,sqlite3.Error):
+                    return self.send_error(409)
+                finally:
+                    gate.release()
+                self.send_response(303)
+                self.send_header('Location',url)
+                self.send_header('Referrer-Policy','no-referrer')
+                self.send_header('Cache-Control','no-store')
+                return self.end_headers()
             if self.path == '/favicon.ico':
                 self.send_response(204)
                 self.end_headers()
@@ -218,7 +246,7 @@ def server(dist: Path, db: Path, archive=None):
                 conn = preview_connection(db, 'ro')
                 try:
                     conn.execute('BEGIN')
-                    data = json.dumps(enrich(conn, selectable(conn)[0])).encode()
+                    data = json.dumps(enrich(conn, social_handoff.issue(selectable(conn)[0],token))).encode()
                 finally:
                     conn.close()
                 mime = 'application/json'

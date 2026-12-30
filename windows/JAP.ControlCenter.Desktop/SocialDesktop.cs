@@ -1,5 +1,8 @@
 #if SOCIAL_DESKTOP
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -47,17 +50,41 @@ internal static class SocialDesktop
                     core.NewWindowRequested += async (_, e) =>
                     {
                         e.Handled = true;
-                        string url = e.Uri;
-                        if (busy || (!testing && !e.IsUserInitiated) || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
-                            || uri.Scheme != "https" || url.Length > 4096 || url.Contains('\n') || url.Contains('\r')) return;
+                        if (busy || core.Source != home || !e.Uri.StartsWith(home, StringComparison.Ordinal)) return;
+                        var path = e.Uri[(home.Length-1)..];
+                        if (!Regex.IsMatch(path, @"\A/open/[a-z_]+/[a-f0-9]{64}/[a-f0-9]{64}\z")) return;
+                        bool smokeOriginal = testing && path.StartsWith("/open/original/");
+                        if (!e.IsUserInitiated && !smokeOriginal) return;
                         busy = true;
                         form.Text = Title + " · Stelle wird geprüft";
                         try
                         {
-                            await child.StandardInput.WriteLineAsync(url);
+                            await child.StandardInput.WriteLineAsync(path);
                             var encoded = await child.StandardOutput.ReadLineAsync();
                             if (encoded is null or "-") throw new IOException("Aktuelle Bestätigung fehlt. Bitte später erneut versuchen.");
-                            await ShowOriginal(env, form, url, Convert.FromBase64String(encoded), testing);
+                            using var response = JsonDocument.Parse(Convert.FromBase64String(encoded));
+                            var data = response.RootElement;
+                            string action = data.GetProperty("action").GetString()!;
+                            string url = data.GetProperty("url").GetString()!;
+                            if (action != path.Split('/')[2] || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                                || uri.Scheme != "https" || uri.Port != 443 || uri.UserInfo != "" || uri.Fragment != ""
+                                || url.Length > 4096 || Regex.IsMatch(url, @"[\s\\\x00-\x1f]"))
+                                throw new IOException("Ungültiges Ziel.");
+                            if (action is "search" or "wiby" or "portal" or "website")
+                            {
+                                if (testing || !e.IsUserInitiated) return;
+                                bool safe = action switch
+                                {
+                                    "search" => Regex.IsMatch(url, @"\Ahttps://duckduckgo\.com/\?q=[a-zA-Z0-9%+_.~-]+\z"),
+                                    "wiby" => url == "https://wiby.me/",
+                                    _ => Regex.IsMatch(url, @"\Ahttps://[a-z0-9.-]+\.de/[a-zA-Z0-9_/-]*\z")
+                                };
+                                if (!safe) throw new IOException("Ziel nicht freigegeben.");
+                                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                                return;
+                            }
+                            await ShowOriginal(env, form, url, Encoding.UTF8.GetBytes(data.GetProperty("html").GetString()!), testing,
+                                               action == "original");
                             if (testing) status = 0;
                         }
                         catch (Exception ex)
@@ -113,9 +140,9 @@ internal static class SocialDesktop
         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
     }
 
-    static async Task ShowOriginal(CoreWebView2Environment env, Form parent, string url, byte[] body, bool testing)
+    static async Task ShowOriginal(CoreWebView2Environment env, Form parent, string url, byte[] body, bool testing, bool original)
     {
-        using var window = new Form { Text = "Original · " + new Uri(url).Host, Width = 1120, Height = 820 };
+        using var window = new Form { Text = (original ? "Original · " : "Vergleich · ") + new Uri(url).Host, Width = 1120, Height = 820 };
         using var reader = new WebView2 { Dock = DockStyle.Fill };
         window.Controls.Add(reader);
         var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

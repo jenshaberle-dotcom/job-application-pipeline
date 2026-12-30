@@ -45,7 +45,8 @@ def candidate(url):
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, *, parent_only=False):
+        self.parent_only = parent_only
         self.reader = Reader([])
         self.reader.byte_limit = 4000000
         self.rules = {}
@@ -158,7 +159,7 @@ def navigate(session, signal, sensor, ev):
     employer, town = signal.employer, signal.town
     # Only organization names with a legal form and a place go to Wiby.
     hints = []
-    if (re.fullmatch(r"[A-Za-zÄÖÜäöüß0-9 .-]{2,100} (?:g?GmbH|e\. ?V\.|AG)",employer,re.I)
+    if (not session.parent_only and re.fullmatch(r"[A-Za-zÄÖÜäöüß0-9 .-]{2,100} (?:g?GmbH|e\. ?V\.|AG)",employer,re.I)
             and re.fullmatch(r'[A-Za-zÄÖÜäöüß -]{2,50}',town)):
         try:
             hints = session.search(f'{employer} {town} Karriere')
@@ -190,6 +191,8 @@ def navigate(session, signal, sensor, ev):
         ev['obstacle'] = 'AMBIGUOUS'
         return
     host, = hosts
+    if session.parent_only and len({x.url for x in entries if CAREER.fullmatch(endpoint(x.url).path)}) > 1:
+        raise ValueError('competing BA career targets')
     def same(u):
         return candidate(u)==host
 
@@ -211,6 +214,8 @@ def navigate(session, signal, sensor, ev):
         if ev['verification'] != PORTAL:
             ev.update(entry=u,legal=legal[0],kind='portal' if is_portal else 'website',
                       verification=PORTAL if is_portal else SITE)
+        if is_portal and session.parent_only:
+            return Page(u,employer_bound=True)
         if is_portal:
             details = [x for x,label in doc.links.items() if same(x)
                        and x.startswith(u.rstrip('/')+'/') and label.strip()==signal.title]
@@ -247,6 +252,8 @@ def navigate(session, signal, sensor, ev):
             return Page(u,employer_bound=True)
         links = tuple(Link(x,label) for x,label in doc.links.items()
                       if same(x) and CAREER.fullmatch(endpoint(x).path))
+        if session.parent_only and len(links)>1:
+            raise ValueError('competing career targets')
         return Page(u,links,True)
 
     # Prefer the observed BA entry before trying corroborated search results.
@@ -277,6 +284,7 @@ def project(row, ref, checked, ev):
                 or (level==PORTAL and not CAREER.fullmatch(endpoint(ev['entry']).path))):
             raise ValueError
         fields.update(Arbeitgeber=ev['entry'],Impressum=ev['legal'])
+        row['parent_evidence'] = dict(entry=ev['entry'],legal=ev['legal'])
     row['research_state'] = {k:ev[k] for k in ('kind','verification','obstacle','disposition')}
     if ev.get('blocked_hop')=='frame':
         row['research_state']['blocked_hop'] = 'frame'

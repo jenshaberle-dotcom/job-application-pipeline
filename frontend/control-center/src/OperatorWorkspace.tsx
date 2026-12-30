@@ -11,6 +11,9 @@ import "./operator-workspace-v2.css";
 import "./operator-demo-hardening.css";
 
 type Job = {
+  actions?: Record<string,string>;
+  public_query?: string;
+  research_state?: { kind:string; verification?:string; obstacle?:string; disposition:string; blocked_hop?:string };
   recheck?: { key: string; version: string };
   employer_url?: string;
   linked_candidate?: string;
@@ -696,6 +699,46 @@ function JobDetail({ job, payload, refresh, applicationStage, onOpenApplications
   </aside>;
 }
 
+const researchLabels: Record<string,string> = {
+  website:"Arbeitgeberseite", portal:"Karriereseite", detail:"Stellenanzeige",
+  EMPLOYER_PORTAL_VERIFIED:"Karriereseite bestätigt", EMPLOYER_WEBSITE_VERIFIED:"Arbeitgeberseite bestätigt",
+  ORIGINAL_VERIFIED:"Originalstelle bestätigt", ACCESS_RESTRICTED:"Automatischer Zugriff eingeschränkt",
+  MANUAL_REVIEW_REQUIRED:"Manuell prüfen", VACANCY_EXPIRED:"Stelle abgelaufen", SOURCE_NOT_FOUND:"Quelle nicht gefunden",
+  NO_BOUND_ROUTE:"Kein belegter Arbeitgeberlink", INCOMPLETE:"Abruf unvollständig",
+  AMBIGUOUS:"Mehrdeutige Zuordnung", UNCONFIRMED:"Zuordnung offen", TENANT_UNPROVEN:"Portalbetreiber ungeklärt",
+};
+
+function ResearchActions({job}:{job:Job}) {
+  const state = job.research_state;
+  if (!state) return null;
+  const label = (v?:string) => v ? (researchLabels[v] || v) : "offen";
+  const age = Date.now() - Date.parse(job.last_checked || "");
+  const fresh = age >= 0 && age < 86400000;
+  function link(action:string, text:string) {
+    const path = job.actions?.[action];
+    return fresh && path && path.startsWith("/open/"+action+"/") && /^\/open\/[a-z_]+\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(path)
+      ? <p><a className="ow-primary-link" href={path} target="_blank" rel="noopener noreferrer">{text} ↗</a></p> : null;
+  }
+  return <section aria-label="Quellenprüfung">
+    <p>Quelle: {label(state.kind)} · {fresh ? "innerhalb von 24 Stunden geprüft" : "Stand veraltet – erneut prüfen"}<br/>
+      Nachweis: {label(state.verification)}<br/>
+      Hindernis: {state.obstacle ? label(state.obstacle) : "keines gemeldet"}{state.blocked_hop==="frame" ? " im eingebetteten Portal" : ""}<br/>
+      Ergebnis: {label(state.disposition)}</p>
+    {state.verification==="ORIGINAL_VERIFIED" && job.source_url && link("original","Originalstelle öffnen")}
+    {state.verification==="EMPLOYER_PORTAL_VERIFIED" && link("portal","Karriereseite manuell prüfen")}
+    {state.verification==="EMPLOYER_WEBSITE_VERIFIED" && link("website","Arbeitgeberseite manuell prüfen")}
+    {link("linked_candidate","Detail mit BA vergleichen")}
+    {link("board_url","Stellenmarkt vergleichen")}
+    {link("comparison_url","Arbeitgeberkandidat vergleichen")}
+    {link("employer_url","Arbeitgeberanzeige vergleichen")}
+    {job.public_query && fresh && <details><summary>Im Browser weitersuchen</summary>
+      <p>Öffentliche Suchbegriffe für DuckDuckGo: {job.public_query}</p>
+      <small>Erst beim Öffnen werden diese Begriffe übermittelt. Ergebnisse werden nicht übernommen.</small>
+      {link("search","Websuche öffnen")}</details>}
+    {link("wiby","Suchquelle Wiby")}
+  </section>;
+}
+
 function Jobs({
   payload,
   refresh,
@@ -930,7 +973,7 @@ function Jobs({
             ].filter(Boolean).join(" ")}
             onClick={() => { setActiveKey(job.recheck?.key); onSelectJob(job.silver_job_id); }}
           >
-            {socialPreview ? <><strong>{job.origin}</strong><span>{job.source_url ? "Bestätigt" : job.product_readiness_status === "excluded" ? "Ausgeschlossen" : "Offen"}</span></> : <>
+            {socialPreview ? <><strong>{job.origin}</strong><span>{job.actions?.original ? "Bestätigt" : job.product_readiness_status === "excluded" ? "Ausgeschlossen" : "Offen"}</span></> : <>
             <strong title={affinityDisplayTitle(job)}>{scoreText(affinityDisplayScore(job))}{affinityScore(job) == null && affinityDisplayScore(job) != null ? "*" : ""}</strong>
             <Status value={job.review_label?.label || "unreviewed"} /></>}
 
@@ -952,7 +995,7 @@ function Jobs({
               {socialPreview ? new Date(job.last_checked || "").toLocaleDateString("de-DE") : displayDate(job.first_jap_observed_at)}
             </span>
 
-            {socialPreview ? <><span className="ow-gate-state">{job.review_reason}</span><span>{job.source_url ? "Verfügbar" : "—"}</span></> : <>
+            {socialPreview ? <><span className="ow-gate-state">{job.review_reason}</span><span>{job.actions?.original ? "Verfügbar" : "—"}</span></> : <>
             <span className="ow-gate-state"><span className="ow-fit-summary">{candidateFitText(job)}</span><small>{top5ReadinessText(job)}</small></span>
 
             {linkedApplication
@@ -988,6 +1031,7 @@ function Jobs({
             onRecheck(selected);
           }}>Diese Stelle nachprüfen</button>}
           <p>{selected.review_reason}</p>
+          <ResearchActions job={selected}/>
           {selected.source_details && <details key={selected.local_key + "-sources"}>
             <summary>Quellenangaben vergleichen</summary>
             <p>{selected.source_warning} · Stand siehe letzte Prüfung</p>
@@ -1016,20 +1060,6 @@ function Jobs({
             <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
               <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>
           </>}
-          {selected.product_readiness_status === "review" && selected.linked_candidate &&
-            /^https:\/\/(?:www\.|karriere\.)?[a-z-]+\.de\/(?:arbeiten\/)?(?:jobs|karriere|stellenangebote)\/[a-z0-9*_-]{4,160}\/?$/i.test(selected.linked_candidate) &&
-            <a className="ow-primary-link" href={selected.linked_candidate} target="_blank" rel="noreferrer">Detail mit BA vergleichen</a>}
-          {selected.product_readiness_status === "review" && selected.board_url &&
-            /^https:\/\/karriere\.bethel\.de\/bin\/job\/Hannover-(?:[a-zA-Z0-9_-]|%(?:28|29|C3|[89AB][0-9A-F]))+-30\d{3}\/[1-9]\d+\/$/.test(selected.board_url) &&
-            <a className="ow-primary-link" href={selected.board_url} target="_blank" rel="noreferrer">Stellenmarkt vergleichen</a>}
-          {selected.product_readiness_status === "review" && selected.comparison_url &&
-            /^https:\/\/sewo-online\.de\/(?:[a-z0-9-]+\/){1,6}$/.test(selected.comparison_url) &&
-            <a className="ow-primary-link" href={selected.comparison_url} target="_blank" rel="noreferrer">Arbeitgeberkandidat vergleichen</a>}
-          {selected.product_readiness_status === "review" && selected.employer_url &&
-            /^https:\/\/www\.perso-plankontor\.de\/jobs\/job\/[a-z0-9-]+-[1-9][0-9]+$/.test(selected.employer_url) &&
-            <a className="ow-primary-link" href={selected.employer_url} target="_blank" rel="noreferrer">Arbeitgeberanzeige vergleichen</a>}
-          {selected.product_readiness_status === "exact_match" && selected.source_url?.startsWith("https://") &&
-            <a className="ow-primary-link" href={selected.source_url} target="_blank" rel="noreferrer">Originalstelle öffnen ↗</a>}
         </aside> : <JobDetail job={selected} payload={payload} refresh={refresh} applicationStage={applicationByJobId.get(selected.silver_job_id)?.effective_stage || null} onOpenApplications={() => onOpenApplication(applicationByJobId.get(selected.silver_job_id)?.application_id ?? null)} />
         : <aside className="ow-job-detail">
             <p className="ow-empty">Select a job.</p>
