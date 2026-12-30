@@ -2,9 +2,12 @@
 from datetime import datetime, timezone
 import json
 import re
+from http.client import HTTPException
+from time import monotonic
 from urllib.parse import quote_plus
 from urllib.robotparser import RobotFileParser
 
+from . import social_research
 from .social_transport import Reader, Blocked, endpoint
 from .social_portal import Document
 from .social_routes import SENSOR, visible
@@ -45,7 +48,10 @@ def candidate(url):
 
 
 class Session:
-    def __init__(self, *, parent_only=False):
+    def __init__(self, *, parent_only=False, advisor=True):
+        self.advisor = advisor
+        self.model_attempts = 0
+        self.queries = set()
         self.parent_only = parent_only
         self.reopening = False
         self.reader = Reader([])
@@ -262,46 +268,120 @@ def discover(signal, ref, session=None):
     return ev, reason+' · Original offen · manuell prüfen'
 
 
+def advise(session, ev, task, signal, choices, default):
+    # Share the reader deadline across all signals. One failure disables inference
+    # for the remainder of this run, without changing network permissions.
+    budget = 8 if task == 'query' else 3
+    if session.reader.deadline is not None:
+        budget = min(budget, session.reader.deadline - monotonic() - 5)
+    if (not session.advisor or session.model_attempts >= 2 or budget < 1
+            or session.reader.stopped or len(set(choices)) < 2):
+        return default
+    session.model_attempts += 1
+    start = monotonic()
+    record = dict(task=task, baseline=default, index=None, status='fallback')
+    ev.setdefault('advice', []).append(record)
+    try:
+        index = social_research.choose_local(signal, choices, task=task, timeout=budget)
+        if type(index) is not int or not 0 <= index < len(choices):
+            raise ValueError('invalid choice')
+        record.update(index=index, status='same' if index == default else 'changed')
+        return index
+    except (ValueError, TypeError, KeyError, OSError, HTTPException, RecursionError) as exc:
+        session.advisor = False
+        record['error'] = type(exc).__name__
+        return default
+    finally:
+        record['ms'] = round((monotonic()-start)*1000)
+
+
+def unbound_search(session, signal, ev, plan):
+    if (session.parent_only or session.reopening or session.reader.stopped or
+            session.reader.requests >= 14 or 'wiby.me' in session.stopped):
+        return []
+    if not plan:
+        ev['search_error'] = 'public_fields_unavailable'
+        return []
+    safe, variants = plan
+    available = [q for q in variants if q.casefold() not in session.queries and len(quote_plus(q))<=600]
+    if not available or len(session.queries)>=3:
+        ev['search_error'] = 'duplicate_or_limit'
+        return []
+    first = advise(session, ev, 'query', safe, available, 0)
+    available.insert(0,available.pop(first))
+    for query in available:
+        if session.reader.stopped or session.reader.requests>=14 or len(session.queries)>=3:
+            break
+        session.queries.add(query.casefold())
+        ev.setdefault('variants',[]).append(variants.index(query))
+        try:
+            hints = session.search(query)
+        except (OSError, ValueError, RecursionError):
+            ev['search_error'] = 'unavailable'
+            break
+        ev['results'] = (ev['results'] or 0) + len(hints)
+        # A provider result never grants authority. Filter for identity and
+        # eligible observed addresses before ranking or opening anything.
+        links = {}
+        for hit in hints:
+            if (candidate(hit.url) and (endpoint(hit.url).path=='/' or CAREER.fullmatch(endpoint(hit.url).path))
+                    and signal.employer.casefold() in hit.label.casefold()
+                    and signal.town.casefold() in hit.label.casefold()):
+                links.setdefault(hit.url, hit)
+        if links:
+            return list(links.values())
+    return []
+
+
 def navigate(session, signal, sensor, ev):
     employer, town = signal.employer, signal.town
-    # Only organization names with a legal form and a place go to Wiby.
-    hints = []
-    if (not session.parent_only and not session.reopening and re.fullmatch(r"[A-Za-zÄÖÜäöüß0-9 .-]{2,100} (?:g?GmbH|e\. ?V\.|AG)",employer,re.I)
-            and re.fullmatch(r'[A-Za-zÄÖÜäöüß -]{2,50}',town)):
-        try:
-            hints = session.search(f'{employer} {town} Karriere')
-            ev['results'] = len(hints)
-        except (OSError,ValueError):
-            ev['search_error'] = 'unavailable'
     entries = [Link(u,label) for u,label in sensor.links.items() if candidate(u)
                and (endpoint(u).path=='/' or CAREER.fullmatch(endpoint(u).path))]
-    hosts = {candidate(x.url) for x in entries}
-    ranked = sorted(hints, key=lambda x: sum(w in x.label.casefold()
-                    for w in (employer.casefold(),town.casefold(),'karriere','jobs')),reverse=True)
-    ev['ranked'] = len(ranked)
-    # Do not grant arbitrary search hits a network capability.
-    additions = [x for x in ranked if candidate(x.url) in hosts and
-                 (endpoint(x.url).path=='/' or CAREER.fullmatch(endpoint(x.url).path))]
-    if not hosts:
-        # No BA corroboration. Never promote a search hit to a verified employer.
-        ev['obstacle'] = 'NO_BOUND_ROUTE'
-        independent = [x for x in ranked if candidate(x.url) and
-                       (endpoint(x.url).path=='/' or CAREER.fullmatch(endpoint(x.url).path))
-                       and employer.casefold() in x.label.casefold() and town.casefold() in x.label.casefold()]
-        ev['unbound_candidates'] = len(independent)
-        if not independent:
+    ev['ranked'] = 0
+    if entries:
+        hosts = {candidate(x.url) for x in entries}
+        if len(hosts)!=1 or len({x.url for x in entries if CAREER.fullmatch(endpoint(x.url).path)})>1:
+            ev['obstacle'] = 'AMBIGUOUS'
             return
-        # An uncorroborated search result can only yield a review candidate.
-        hosts = {candidate(x.url) for x in independent}
-        additions = independent
-    if len(hosts)!=1:
+        target = social_research.Signal(employer, signal.title, town)
+        result = follow(session, signal, sensor, ev, entries, target, bound=True)
+        if ev['verification'] or session.failed or session.blocked:
+            return
+        ev['obstacle'] = 'UNCONFIRMED'
+        if any(step == 'open_error' for step, _ in result.trace):
+            return
+    else:
+        ev['obstacle'] = 'NO_BOUND_ROUTE'
+
+    plan = social_research.public_plan(signal)
+    start = len(session.attempts)
+    additions = unbound_search(session, signal, ev, plan)
+    ev['provider_calls'] = sum(kind=='wiby' for _,kind in session.attempts[start:])
+    ev['unbound_candidates'] = len(additions)
+    if not additions:
+        return
+    if len({candidate(x.url) for x in additions})!=1:
         ev['obstacle'] = 'AMBIGUOUS'
         return
-    host, = hosts
-    if len({x.url for x in entries if CAREER.fullmatch(endpoint(x.url).path)}) > 1:
-        raise ValueError('competing BA career targets')
-    # Provider hits cannot by themselves establish a navigable BA -> portal chain.
-    observed = {x.url for x in entries}
+    ev['ranked'] = len(additions)
+    safe, _ = plan
+    # Forward only intersections with validated terms, never raw provider
+    # instructions, snippets or URLs. These are the deterministic rank terms.
+    terms = sorted(set((safe.employer+' '+safe.title+' '+safe.town).casefold().split())
+                   | {'karriere','stellenangebote','jobs'})
+
+    def chooser(_, labels):
+        summaries = [' '.join(t for t in terms if t in label.casefold()) for label in labels]
+        default = max(range(len(labels)), key=lambda i: len(summaries[i].split()))
+        return advise(session, ev, 'ranking', safe, summaries, default)
+
+    follow(session, signal, sensor, ev, additions, safe, bound=False, chooser=chooser)
+
+
+def follow(session, signal, sensor, ev, initial, target, *, bound, chooser=None):
+    employer, town = signal.employer, signal.town
+    host = candidate(initial[0].url)
+    observed = {x.url for x in initial} if bound else set()
 
     def same(u):
         return candidate(u)==host
@@ -317,7 +397,7 @@ def navigate(session, signal, sensor, ev):
         imprint = visible(session.page(legal[0]).source)
         if not re.search(name,imprint) or not re.search(r'\b'+re.escape(town.casefold())+r'\b',imprint):
             return Page(u)
-        if not entries:
+        if not bound:
             ev['unbound_site'] = u
             return Page(u)
         is_portal = bool(CAREER.fullmatch(endpoint(u).path))
@@ -370,13 +450,9 @@ def navigate(session, signal, sensor, ev):
             observed.update(link.url for link in links)
         return Page(u,links,True)
 
-    # Prefer the observed BA entry before trying corroborated search results.
-    # A provider request has already produced this batch. Never reissue it
-    # for synthetic query variants or after a policy stop.
-    batches = iter([entries, additions])
-    research(signal,search=lambda _:next(batches,()),observe=observe)
-    if ev['verification'] is None and 'unbound_site' not in ev:
-        ev['obstacle'] = 'UNCONFIRMED'
+    # Never import a caller-provided portal or identifier into this path.
+    batch = iter([initial])
+    return research(target,search=lambda _:next(batch,()),observe=observe,choose=chooser)
 
 
 def project(row, ref, checked, ev):
@@ -391,6 +467,12 @@ def project(row, ref, checked, ev):
     if level not in (None,SITE,PORTAL):
         raise ValueError
     fields = {'Suchanbieter': WIBY,'Treffer':str(ev['results']) if ev['results'] is not None else 'offen'}
+    if 'variants' in ev:
+        fields['Anfragen'] = str(ev.get('provider_calls',0))
+        fields['Suchvarianten'] = str(len(ev['variants']))
+        fields['Lokale Modellversuche'] = str(len(ev.get('advice', [])))
+    elif ev['results'] is None:
+        fields['Treffer'] = 'nicht abgefragt'
     if ev['kind'] != {PORTAL:'portal',SITE:'website',None:'BA'}[level]:
         raise ValueError
     if ev['obstacle'] not in (None,RESTRICTED,'INCOMPLETE','AMBIGUOUS','TENANT_UNPROVEN',

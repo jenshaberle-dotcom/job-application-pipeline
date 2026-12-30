@@ -2,9 +2,9 @@
 from datetime import datetime, timezone
 from urllib.parse import quote_plus
 import re
-import unicodedata
 
 from . import social_discovery as discovery
+from .social_research import query_field
 from .social_transport import endpoint, public_address
 
 COMPARISONS = ('linked_candidate','employer_url','comparison_url','board_url')
@@ -19,19 +19,6 @@ def current(job):
         return 0 <= seconds < 86400
     except (KeyError,TypeError,ValueError):
         return False
-
-
-def query_field(value):
-    if not isinstance(value,str) or not 0 < len(value) <= 180:
-        return ''
-    text = unicodedata.normalize('NFKC',value).replace('\t',' ')
-    # Reject contact details and URL syntax before tokenizing ordinary job punctuation.
-    if (not re.fullmatch(r"(?:[^\W_]|[ .,'’()&*/:–—„“”|€-])*",text)
-            or re.search(r'https?|www\.|//|:/|\w\.[^\W\d_]{2,}',text,re.I)
-            or sum(c.isdigit() for c in text) >= 6
-            or not any(c.isalpha() for c in text)):
-        return ''
-    return ' '.join(re.sub(r'[/():*„“”|€]+',' ',text).split())
 
 
 def destinations(job):
