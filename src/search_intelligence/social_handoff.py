@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from urllib.parse import quote_plus
 import re
+import unicodedata
 
 from . import social_discovery as discovery
 from .social_transport import endpoint, public_address
@@ -19,6 +20,19 @@ def current(job):
         return False
 
 
+def query_field(value):
+    if not isinstance(value,str) or not 0 < len(value) <= 180:
+        return ''
+    text = unicodedata.normalize('NFKC',value).replace('\t',' ')
+    # Reject contact details and URL syntax before tokenizing ordinary job punctuation.
+    if (not re.fullmatch(r"(?:[^\W_]|[ .,'’()&*/:–—„“”|€-])*",text)
+            or re.search(r'https?|www\.|//|:/|\w\.[^\W\d_]{2,}',text,re.I)
+            or sum(c.isdigit() for c in text) >= 6
+            or not any(c.isalpha() for c in text)):
+        return ''
+    return ' '.join(re.sub(r'[/():*„“”|€]+',' ',text).split())
+
+
 def destinations(job):
     state = job['research_state']
     level = state['verification']
@@ -34,10 +48,9 @@ def destinations(job):
             actions[state['kind']] = job['parent_evidence']['entry']
         if 'Öffentliche Recherche · Wiby' in job.get('source_details',{}):
             actions['wiby'] = discovery.WIBY
-        fields = [job['company_name'],job['title'],job['city']]
-        if all(isinstance(x,str) and 0<len(x)<=180 and not re.search(r'[@:/\\?#]|https?|\d{6}',x,re.I)
-               for x in fields):
-            job['public_query'] = ' '.join(' '.join(fields).split())
+        company, title, city = (query_field(job.get(k)) for k in ('company_name','title','city'))
+        if company and city:
+            job['public_query'] = ' '.join(filter(None,(company,title,city)))
             actions['search'] = SEARCH+quote_plus(job['public_query'])
     return actions
 

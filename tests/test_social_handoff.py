@@ -122,3 +122,23 @@ class HandoffTests(TestCase):
                     http.shutdown()
                     worker.join()
         self.assertFalse(self.f.urls)
+
+    def test_public_role_tokens(self):
+        job = dict(self.seed(), company_name='Hilfe e.V.', note='privat')
+        for title in ('„Beratung“ | 25,60 € (m/w/d)', 'Beratung (m/w/d)', 'Beratung/Betreuung: m/w/d',
+                      'Beratung\t(m/w/d)', 'Beratung\u00a0für Familien'):
+            job['title'] = title
+            url = h.destinations(job)['search']
+            self.assertTrue(url.startswith(h.SEARCH+'Hilfe+e.V.+Beratung+'))
+            self.assertNotIn('privat',url)
+            self.assertNotIn('/',job['public_query'])
+        self.assertIn('f%C3%BCr',url)
+
+    def test_sensitive_field_omitted_or_search_blocked(self):
+        job = self.seed()
+        for bad in ('a@b.de','https://example.org','example.org','0511/12 34 56',
+                    'A\nB','A\r','A\u202eB','x'*181,'','  ',None):
+            self.assertEqual(h.destinations(dict(job,title=bad))['search'],
+                             h.SEARCH+'Testfreunde+GmbH+Hannover')
+            for key in ('company_name','city'):
+                self.assertNotIn('search',h.destinations(dict(job,**{key:bad})))
