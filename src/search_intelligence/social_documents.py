@@ -239,3 +239,91 @@ def local_text(raw, budget):
             finally:
                 timer.cancel()
     return text.decode('utf-8')
+
+
+def comparison_host(url):
+    """Only explicit, public-looking vacancy slugs, never a navigation grant."""
+    if (not isinstance(url,str) or len(url)>240 or not re.fullmatch(
+            r'https://(?:www\.)?[a-z][a-z0-9-]{1,60}[a-z0-9]\.de/'
+            r'(?:stellenleser|stellenangebote|jobs|karriere)/[a-z][a-z0-9-]{12,175}\.html',url)
+            or re.search('xn--|bewerb|apply|login|kontakt|account|auth|redirect|upload|admin|passwort|token',url)):
+        raise Blocked('unsupported comparison')
+    return endpoint(url).hostname
+
+
+class ComparisonPage(Document):
+    """Resolve only an observed imprint, including a site's explicit root base."""
+    def __init__(self, url, body):
+        self.bases, self.imprints = [], []
+        super().__init__(url,body)
+        if (self.challenge or self.frames or self.canonicals not in ([],[url])
+                or self.bases not in ([],['https://'+endpoint(url).hostname+'/'])):
+            raise Blocked('ambiguous comparison page')
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag,attrs)
+        if self.skip:
+            return
+        a = dict(attrs)
+        if tag in ('base','a','link') and len(a)!=len(attrs):
+            raise Blocked('duplicate attributes')
+        if tag=='base':
+            self.bases.append(a.get('href'))
+        if tag=='a' and 'impressum' in (a.get('href') or '').lower():
+            self.imprints.append(a['href'])
+        if tag=='meta' and (a.get('http-equiv') or '').lower()=='refresh':
+            raise Blocked('refresh')
+
+
+def compare_manual(session, signal, ref, url):
+    """Transient operator comparison. No URL, page content or trust escapes."""
+    from datetime import datetime, timezone
+    from html import unescape
+    from urllib.parse import urljoin
+    from . import social_discovery as d
+    host = comparison_host(url)
+    sensor = session.page(d.SENSOR+ref)
+    today = datetime.now(timezone.utc).date()
+    if d.ba_check(signal,sensor,d.SENSOR+ref,ref,today)!='exact':
+        return False
+    job, = sensor.jobs
+    profile = {}
+    d.profile_entry(session,job['hiringOrganization'],profile)
+    if profile.get('profile_status')!='missing' or not isinstance(job['jobLocation'],dict):
+        return False
+    addr = job['jobLocation']['address']
+    street, code = addr['streetAddress'], addr['postalCode']
+    if (addr.get('addressCountry')!='DE' or addr['addressLocality']!=signal.town
+            or not re.fullmatch(r'[A-Za-zÄÖÜäöüß .-]{3,65} [1-9]\d{0,3}[a-z]?',street)
+            or not re.fullmatch('[0-9]{5}',code)):
+        return False
+
+    def read(link):
+        session.permit(link)
+        page = ComparisonPage(link,session.request(link))
+        title, = re.findall(r'<title>([^<>]+)</title>',page.source,re.I)
+        return page, ' '.join(unescape(title).casefold().split()), visible(page.source)
+
+    page,title,text = read(url)
+    role = ' '.join(signal.title.casefold().split())
+    if (len(role)<12 or not re.fullmatch(re.escape(role)+r'(?: \((?:un)?befristet\))?(?: - [a-z0-9.-]+)?',title)
+            or role not in text.removeprefix(title)
+            or len(phrases(text) & phrases(visible(job['description'])))<60
+            or re.search('abgelaufen|bereits besetzt|nicht mehr verfügbar',text)):
+        return False
+    raw, = set(page.imprints)
+    if raw not in ('impressum.html','/impressum.html','https://'+host+'/impressum.html'):
+        return False
+    legal = urljoin(page.bases[0] if page.bases else url,raw)
+    if legal!='https://'+host+'/impressum.html':
+        return False
+    _,heading,info = read(legal)
+    if not re.fullmatch(r'impressum(?: - [a-z0-9.-]+)?',heading):
+        return False
+    def norm(value):
+        return re.sub(r'\be\.\s*v\.', 'e.v.',value.casefold())
+    identity = (re.escape(norm(signal.employer))+r',? '+re.escape(street.casefold())+
+                r',? '+code+' '+re.escape(signal.town.casefold())+r'(?!\w)')
+    return bool(re.search(r'\bimpressum '+identity,norm(info))
+                and re.search(r'(?<!\w)'+identity,norm(text))
+                and re.search(r'\b(?:vereinsregister|handelsregister)\b',info))

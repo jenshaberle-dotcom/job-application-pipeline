@@ -97,6 +97,57 @@ class ObservationTests(TestCase):
         self.assertNotIn('profile_home_missing', fresh['research_state'])
         self.assertEqual(server.check_observation(self.db, fresh['recheck'], f.board), 'portal')
 
+    def test_manual_detail_is_transient_and_rejects_conflicting_evidence(self):
+        f = self.f
+        profile = f.job['hiringOrganization']['sameAs']
+        f.pages[profile] = f.pages[profile].split('<a id="agdarstellung-websitelink')[0]
+        f.job['jobLocation']['address'].update(streetAddress='Testweg 7',postalCode='30165',addressCountry='DE')
+        ev = f.run_case()
+        server.social_linked.save(self.c,f.ref,self.stamp,ev)
+        row = self.payload()[0]
+        link = 'https://www.beispiel.de/jobs/beratung-schule-test.html'
+        imprint = 'https://www.beispiel.de/impressum.html'
+        identity = f.signal.employer+' Testweg 7 30165 Hannover'
+        detail = ('<title>Beratung Schule</title><base href="https://www.beispiel.de/">'
+                  '<a href="impressum.html">Impressum</a> '+f.desc+' '+identity)
+        legal = '<title>Impressum</title> Impressum '+identity+' Handelsregister'
+        f.pages.update({link:detail,imprint:legal})
+        def run(target=link, choice=row['recheck']):
+            f.calls.clear()
+            with server.server(self.tmp,self.db,native=True) as http:
+                return http.observe('/observe/{key}/{version} '.format(**choice)+target)
+        self.assertEqual(run(),'comparison')
+        self.assertEqual(self.payload()[0],row)
+        self.assertFalse(row['research_state']['verification'])
+        self.assertEqual(run(choice=self.selection),'stale')
+        self.assertFalse(f.calls)
+        for url in (link+'?x',link.replace('www.beispiel.de','127.0.0.1'),
+                    link.replace('www.beispiel.de','user@evil.de'),link.replace('beratung','bewerbung')):
+            self.assertEqual(run(url),'invalid')
+            self.assertFalse(f.calls)
+        for wrong in (legal.replace('Nord','Nordost'),legal.replace('Testweg 7','Testweg 77'),
+                      legal.replace(identity,''),legal.replace('30165','30166')):
+            f.pages[imprint]=wrong
+            self.assertEqual(run(),'unconfirmed')
+        f.pages[imprint]=legal
+        for wrong in (detail.replace('impressum.html','https://evil.de/impressum.html'),
+                      detail.replace('www.beispiel.de','evil.de'),detail.replace('Beratung','Leitung')):
+            f.pages[link]=wrong
+            self.assertEqual(run(),'unconfirmed')
+            self.assertNotIn(imprint,f.calls)
+            self.assertFalse(any('evil.de' in u for u in f.calls))
+        f.pages[link]=detail
+        from src.search_intelligence.social_transport import PermanentRedirect
+        original = server.social_discovery.Session.request
+        def redirect(session,url,kind=None):
+            if url==link:
+                raise PermanentRedirect('https://evil.de/target')
+            return original(session,url,kind)
+        with patch.object(server.social_discovery.Session,'request',redirect):
+            self.assertEqual(run(),'unconfirmed')
+            self.assertNotIn(imprint,f.calls)
+        self.assertEqual(self.payload()[0],row)
+
     def test_only_native_single_observation_no_free_url(self):
         with server.server(self.tmp,self.db) as http:
             self.assertEqual(http.observe(self.cmd),'invalid')

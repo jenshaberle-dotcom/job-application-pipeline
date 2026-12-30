@@ -71,6 +71,11 @@ internal static class SocialDesktop
                                 await child.StandardInput.WriteLineAsync(path + " " + board);
                                 string? result = await child.StandardOutput.ReadLineAsync();
                                 if (form.IsDisposed) return;
+                                if (result == "comparison")
+                                {
+                                    MessageBox.Show(form, "Manueller Vorschlag · unbestätigt\nName, Anschrift, Titel und Aufgaben stimmen im Vergleich überein. Domain, Identität der Stelle und Aktualität bleiben offen. Kein Link gespeichert.", "Lokaler Vergleich");
+                                    return;
+                                }
                                 if (result != "portal")
                                     throw new IOException(result switch
                                     {
@@ -166,7 +171,7 @@ internal static class SocialDesktop
             MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false
         };
         var label = new Label { Left = 16, Top = 14, Width = 536, Height = 66,
-            Text = "Nur den tatsächlich gefundenen HTTPS-Link zur Stellenliste einfügen. Keine privaten Daten, Anhänge oder Bewerbungslinks. JAP prüft zuerst BA-Anzeige und Arbeitgeberprofil, dann die passende Seite." };
+            Text = "Öffentlichen HTTPS-Link zur Stellenliste oder bei fehlender Profil-Website zur Detailanzeige (.html) eingeben. JAP ruft die Seite zum Vergleich ab. Keine privaten Daten oder Bewerbungslinks." };
         var entry = new TextBox { Left = 16, Top = 85, Width = 536, Multiline = true, Height = 28 };
         var check = new Button { Left = 290, Top = 130, Width = 130, Height = 30,
             Text = "Hinweis prüfen", DialogResult = DialogResult.OK };
@@ -176,8 +181,10 @@ internal static class SocialDesktop
         prompt.Controls.AddRange(new Control[] { label, entry, check, cancel });
         if (prompt.ShowDialog(owner) != DialogResult.OK) return null;
         string board = entry.Text;
+        if (board.Length <= 240 && Regex.IsMatch(board, @"\Ahttps://(?:www\.)?[a-z][a-z0-9-]{1,60}[a-z0-9]\.de/(?:stellenleser|stellenangebote|jobs|karriere)/[a-z][a-z0-9-]{12,175}\.html\z"))
+            return board;
         if (!Regex.IsMatch(board, @"\Ahttps://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.de/(?:stellenangebote|karriere|jobs|jobs-karriere)/\z"))
-            throw new IOException("Derzeit nur direkte Stellenlisten auf einer .de-Domain mit /stellenangebote/, /karriere/, /jobs/ oder /jobs-karriere/.");
+            throw new IOException("Nur öffentliche .de-Stellenlisten oder direkte .html-Stellenanzeigen ohne Parameter.");
         return board;
     }
 

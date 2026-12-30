@@ -811,8 +811,9 @@ function PublicResearch({job, checking}:{job:Job; checking:boolean}) {
     <textarea aria-label="Öffentlicher Recherchetext" readOnly value={brief} rows={7}
       onFocus={event => event.currentTarget.select()}/>
     {job.research_state?.profile_home_missing ? <p role="status">
-      Im BA-Profil fehlt die Website des Arbeitgebers. JAP kann einen gefundenen Link deshalb nicht zuordnen.
-      Vergleiche die Anzeige manuell. Wenn sich das Profil ändert, prüfe die Stelle erneut.
+      Im BA-Profil fehlt die Website des Arbeitgebers. Ein manueller Vergleich bestätigt weder die Domain noch die Stelle.
+      {desktopMessages() && !checking && <a className="ow-primary-link" href={"/observe/"+key+"/"+version}
+        target="_blank" rel="noopener noreferrer">Öffentliche Detailanzeige vergleichen</a>}
     </p> : desktopMessages() && !checking && [key,version].every(v => /^[a-f0-9]{64}$/.test(v)) && <>
       <p>Hast du eine öffentliche Stellenliste gefunden? JAP kann sie prüfen, wenn Anzeige und BA-Profil dieselbe HTTP-Homepage nennen. Ein Portal allein bestätigt keine Stelle.</p>
       <a className="ow-primary-link" href={"/observe/"+key+"/"+version} target="_blank" rel="noopener noreferrer">Karrierehinweis prüfen</a>

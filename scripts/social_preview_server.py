@@ -376,10 +376,29 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
             self.end_headers()
             self.wfile.write(data)
 
+    def manual(selection, url):
+        # Transient comparison only. No stored destination or opening action.
+        def target():
+            with closing(preview_connection(db,'ro')) as conn:
+                ref,signal,route,row = selected_observation(conn,selection)
+                if (route or not row.get('public_brief') or not row['research_state'].get('profile_home_missing')
+                        or row['silver_job_id']>=0 or not row['silver_job_id']%2):
+                    raise SelectionConflict()
+                return ref,signal
+        ref,signal = target()
+        session = social_discovery.Session(advisor=False)
+        try:
+            matches = social_documents.compare_manual(session,signal,ref,url)
+        except SOURCE_ERRORS:
+            return 'unconfirmed'
+        if target()!=(ref,signal):
+            raise SelectionConflict()
+        return 'comparison' if matches else 'unconfirmed'
+
     def observe(line):
         # Only the private stdin reader has this entry point. Share HTTP mutation guards.
         nonlocal next_allowed
-        match = re.fullmatch(r'/observe/([a-f0-9]{64})/([a-f0-9]{64}) ([!-~]{1,120})',line)
+        match = re.fullmatch(r'/observe/([a-f0-9]{64})/([a-f0-9]{64}) ([!-~]{1,240})',line)
         if not native or not match:
             return 'invalid'
         if not gate.acquire(blocking=False):
@@ -388,6 +407,10 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
             if monotonic()<next_allowed:
                 return 'busy'
             key,version,board = match.groups()
+            if board.endswith('.html'):
+                social_documents.comparison_host(board)
+                next_allowed = monotonic()+30
+                return manual(dict(key=key,version=version),board)
             social_documents.board_host(board)
             next_allowed = monotonic()+30
             return check_observation(db,dict(key=key,version=version),board)

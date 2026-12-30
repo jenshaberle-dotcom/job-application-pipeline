@@ -262,7 +262,7 @@ version to the native window. Only after a user gesture may that window
 accept one independently observed career board via its local dialog.
 Use the private child pipe, shared mutation lock and cooldown. No HTTP route
 accepts a candidate. Never pass it to the shell or follow it as supplied.
-The desktop accepts only a literal HTTPS board on a two-label .de host with
+For board verification the desktop accepts only a literal HTTPS board on a two-label .de host with
 /stellenangebote/, /karriere/, /jobs/ or /jobs-karriere/. Reject parameters,
 alternate ports, application links, attachments and pasted instructions.
 
@@ -280,6 +280,19 @@ When a verified BA organization profile lists no homepage, keep the eligible
 public brief for manual comparison. Explain the missing binding and suppress
 board input. Reject even a signed board submission for that observation before
 any request. A selected recheck can refresh the profile evidence.
+
+For that missing-homepage case only, allow an explicit private native
+comparison of a public HTTPS vacancy slug ending in .html under a supported
+job path on a German domain. No HTTP import or automatic submission. Recheck
+the signed selection, exact BA record and bound profile first. Use isolated
+read-only requests with robots, pinned public HTTPS, no redirects, no frames
+and no credentials. Only follow an observed same-origin imprint. An absent
+canonical is acceptable only for transient text comparison. Reject a conflicting
+canonical or base. Require matching role, substantial task overlap, exact
+organization and BA address on both pages, and a register indication.
+Recheck the selection before displaying a fixed local comparison message.
+Never store, launch or promote the candidate. Domain authority, vacancy
+identity and freshness remain unverified.
 
 For an HTTP homepage listed identically in both the BA posting and its bound
 organization profile, compare the host with the observed board on the same
