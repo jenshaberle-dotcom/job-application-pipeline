@@ -12,6 +12,7 @@ import "./operator-demo-hardening.css";
 
 type Job = {
   employer_url?: string;
+  linked_candidate?: string;
   board_url?: string;
   comparison_url?: string;
   origin?: string; last_checked?: string; review_reason?: string;
@@ -989,6 +990,9 @@ function Jobs({
             <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
               <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>
           </>}
+          {selected.product_readiness_status === "review" && selected.linked_candidate &&
+            /^https:\/\/(?:www\.|karriere\.)?[a-z-]+\.de\/(?:arbeiten\/)?(?:jobs|karriere|stellenangebote)\/[a-z0-9*_-]{4,160}\/?$/i.test(selected.linked_candidate) &&
+            <a className="ow-primary-link" href={selected.linked_candidate} target="_blank" rel="noreferrer">Detail mit BA vergleichen</a>}
           {selected.product_readiness_status === "review" && selected.board_url &&
             /^https:\/\/karriere\.bethel\.de\/bin\/job\/Hannover-(?:[a-zA-Z0-9_-]|%(?:28|29|C3|[89AB][0-9A-F]))+-30\d{3}\/[1-9]\d+\/$/.test(selected.board_url) &&
             <a className="ow-primary-link" href={selected.board_url} target="_blank" rel="noreferrer">Stellenmarkt vergleichen</a>}

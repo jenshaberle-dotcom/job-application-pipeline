@@ -140,6 +140,9 @@ def preview_payload(connection):
                     row['review_reason'] = 'Arbeitgebervergleich erneut prüfen'
             except (ValueError, TypeError):
                 row['review_reason'] = 'Arbeitgebervergleich offen'
+    if 'linked_routes' in tables:
+        from .social_linked import project
+        project(connection, reviews)
     if 'ba_fields' in tables:
         for key, stamp, raw in connection.execute('''SELECT r.id,b.checked,b.data FROM ba_fields b
                 JOIN social_reviews r ON r.ref=b.ref AND r.checked=b.checked

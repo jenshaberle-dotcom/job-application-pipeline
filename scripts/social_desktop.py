@@ -17,6 +17,9 @@ def original(db, url):
     conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)
     try:
         rows = preview_payload(conn)['job_readiness']
+        if url and any(r.get('linked_candidate') == url for r in rows):
+            from src.search_intelligence.social_linked import reopen
+            return reopen(conn, url)
         if url and any(r.get('board_url') == url for r in rows):
             from src.search_intelligence.social_routes import bethel
             matched = conn.execute('''SELECT r.employer,r.title,r.city,c.* FROM board_candidates c

@@ -1,4 +1,4 @@
-"""Explicit, bounded Hannover SOCIAL acquisition. Never follow sensor-supplied sites."""
+"""Explicit, bounded Hannover SOCIAL acquisition. Validate public employer links before use."""
 from datetime import datetime, timezone
 from itertools import islice
 import os
@@ -32,10 +32,12 @@ def acquire(conn, archive, publish):
         publish(snapshot)
         return snapshot
 
-    from . import social_state, social_ats, social_agency, social_routes
+    from . import social_state, social_ats, social_agency, social_routes, social_linked
     agency_index = None
     agency_count = 0
     visited_roots = set()
+    linked_cache = {}
+    linked_budget = 5
     ats_attempted = False
     started = now()
     rows = []
@@ -68,6 +70,7 @@ def acquire(conn, archive, publish):
         evidence = None
         reason = 'BA-Hinweis ohne freigegebene Arbeitgeberroute'
         agency = None
+        linked = None
         comparison = None
         board_match = None
         if signal.employer == social_routes.BETHEL and signal.employer not in visited_roots:
@@ -137,6 +140,17 @@ def acquire(conn, archive, publish):
                     state['issues'].append('Original')
                     attempts = 3  # stop this route on access failures
                     reason = 'Originalabruf unterbrochen'
+        elif linked_budget and social_linked.host_stem(signal):
+            report('BA-Verweis und Impressum')
+            linked_budget -= 1
+            try:
+                linked, reason = social_linked.discover(signal, ref, linked_cache)
+            except OSError:
+                reason = 'BA- oder Arbeitgeberabruf gesperrt oder unterbrochen'
+                linked_budget = 0
+                state['issues'].append('BA-Verweis')
+            except SOURCE_ERRORS:
+                reason = 'BA- oder Arbeitgeberdaten nicht eindeutig'
         if evidence:
             save_direct(conn, ref, signal, listing, evidence)
             state['verified'] += 1
@@ -148,6 +162,8 @@ def acquire(conn, archive, publish):
             if comparison:
                 social_routes.save(conn, comparison)
             save_review(conn, 'BA', ref, signal, stamp, reason)
+            if linked:
+                social_linked.save(conn, ref, stamp, linked)
             if signal.sensor_fields:
                 save_ba_fields(conn, ref, stamp, signal)
             if agency:
