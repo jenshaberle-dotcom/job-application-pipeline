@@ -50,7 +50,7 @@ def deadline(text):
 
 
 def discover(signal, ref, cache):
-    if not host_stem(signal) or not re.fullmatch('[A-Za-z0-9_-]+', ref):
+    if not re.fullmatch('[A-Za-z0-9_-]{1,100}', ref):
         return None, 'Kein sicherer Einstieg aus Arbeitgeber und Ort'
     url = SENSOR + ref
     sensor = read(url)
@@ -60,6 +60,8 @@ def discover(signal, ref, cache):
             or job['hiringOrganization']['name'] != signal.employer or job['title'] != signal.title
             or job['jobLocation']['address']['addressLocality'] != signal.town):
         return None, 'BA-Angaben widersprüchlich'
+    if not host_stem(signal):
+        return None, 'BA-Detail geprüft · allgemeine Websuche noch nicht integriert'
     entries = [u for u in sensor.links if allowed(signal, u, 'entry')]
     if len(entries) != 1:
         return None, 'BA nennt keinen eindeutigen passenden Karriereeinstieg'

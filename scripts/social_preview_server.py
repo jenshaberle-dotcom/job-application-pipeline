@@ -1,13 +1,17 @@
 """Loopback host for the Classic social build and isolated SQLite projection."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import hmac
+import secrets
+import re
+from src.search_intelligence import social_linked
 from pathlib import Path
 from src.search_intelligence.social_fit import enrich, store
 import sqlite3
 from datetime import datetime, timezone
 from threading import Lock
 from contextlib import closing
-from src.search_intelligence.social_search import acquire, SNAPSHOT
+from src.search_intelligence.social_search import acquire, SNAPSHOT, DIRECT, SOURCE_ERRORS
 from time import monotonic
 
 from src.search_intelligence.social_direct import find_direct
@@ -28,27 +32,110 @@ def preview_connection(db, mode):
         raise
 
 
-def refresh_one(db):
-    """Recheck one previously approved direct route. No client-supplied URLs."""
+_SECRET = secrets.token_bytes(32)
+
+
+class SelectionConflict(Exception):
+    def __init__(self, after_request=False):
+        self.after_request = after_request
+
+
+def token(value):
+    return hmac.digest(_SECRET, json.dumps(value, sort_keys=True).encode(), 'sha256').hex()
+
+
+def selectable(conn):
+    """Bind the visible projection to its backing BA observations, never list offsets."""
+    payload = preview_payload(conn)
+    jobs = payload['job_readiness']
+    order = token([j['silver_job_id'] for j in jobs])
+    targets = {}
+    for job in jobs:
+        if job.get('origin') not in ('BA', 'BA + Census') or job['product_readiness_status'] == 'excluded':
+            continue
+        key = job['silver_job_id']
+        if key > 0:
+            query = 'SELECT sensor_ref FROM social_preview_ba WHERE id=? AND checked=?'
+            pk = key
+        elif key % 2:
+            query = "SELECT ref FROM social_reviews WHERE origin='BA' AND status='review' AND id=? AND checked=?"
+            pk = (1-key)//2
+        else:
+            query = 'SELECT ref,listing,identifier,url FROM social_direct WHERE id=? AND checked=?'
+            pk = -key//2
+        row = conn.execute(query, (pk,job['last_checked'])).fetchone()
+        if not row or not re.fullmatch('[A-Za-z0-9_-]{1,100}',row[0]):
+            continue
+        ref, *route = row
+        opaque = token(['BA',ref])
+        version = token([order, job, row])
+        job['recheck'] = {'key': opaque, 'version': version}
+        if opaque in targets:
+            targets[opaque] = None
+        else:
+            targets[opaque] = (version, ref, Signal(job['company_name'],job['title'],job['city'],
+                                                   route[1] if route else ''), route)
+    return payload, targets
+
+
+def resolve(conn, selection, *, after_request=False):
+    target = selectable(conn)[1].get(selection['key'])
+    if not target or target[0] != selection['version']:
+        raise SelectionConflict(after_request)
+    return target[1:]
+
+
+def research_selected(ref, signal, route):
+    listing = route[0] if route else DIRECT.get(signal.employer)
+    if listing:
+        evidence, _ = find_direct(Portal(signal.employer, listing), signal, ref)
+        if evidence and (not route or (evidence.url == route[2] and evidence.employer_id == route[1])):
+            return evidence, listing, None, ''
+        return None, None, None, 'Zuordnung oder Aktualität nicht erneut bestätigt'
+    linked, reason = social_linked.discover(signal, ref, {})
+    if not (linked and linked.get('detail')) and 'Websuche' not in reason:
+        reason += ' · allgemeine Websuche noch nicht integriert'
+    return None, None, linked, reason
+
+
+def refresh_one(db, selection):
     conn = preview_connection(db, 'rw')
     try:
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_direct'").fetchone():
-            return 'empty'
-        row = conn.execute('SELECT ref,employer,title,city,listing,identifier,url FROM social_direct '
-                           'ORDER BY checked,id LIMIT 1').fetchone()
-        if not row:
-            return 'empty'
-        ref, employer, title, city, listing, identifier, url = row
-        target = Signal(employer, title, city, identifier)
-        evidence, _ = find_direct(Portal(employer, listing), target, ref)
-        if evidence is None or evidence.url != url:
-            save_review(conn, 'BA', ref, target, datetime.now(timezone.utc).isoformat(),
-                        'Zuordnung oder Aktualität nicht erneut bestätigt')
-            return 'review'
-        save_direct(conn, ref, target, listing, evidence)
-        return 'verified'
+        conn.execute('BEGIN')
+        ref, signal, route = resolve(conn, selection)
+        conn.rollback()
+        evidence, listing, linked, reason = research_selected(ref, signal, route)
+        conn.execute('BEGIN IMMEDIATE')
+        resolve(conn, selection, after_request=True)
+        if evidence:
+            save_direct(conn, ref, signal, listing, evidence)
+            return 'verified'
+        checked = datetime.now(timezone.utc).isoformat()
+        save_review(conn, 'BA', ref, signal, checked, reason)
+        if linked:
+            social_linked.save(conn, ref, checked, linked)
+        return 'review'
     finally:
         conn.close()
+
+
+def selection_body(handler):
+    length = handler.headers.get('Content-Length', '')
+    if (not re.fullmatch('[1-9][0-9]{0,2}', length) or int(length)>256
+            or handler.headers.get_content_type() != 'application/json'):
+        raise ValueError
+    handler.connection.settimeout(4)
+    raw = handler.rfile.read(int(length))
+    if len(raw) != int(length):
+        raise ValueError
+    pairs = json.loads(raw.decode(), object_pairs_hook=list)
+    if type(pairs) is not list or len(pairs)!=2 or any(type(pair) is not tuple for pair in pairs):
+        raise ValueError
+    body = dict(pairs)
+    if set(body) != {'key','version'} or not all(
+            type(v) is str and re.fullmatch('[a-f0-9]{64}',v) for v in body.values()):
+        raise ValueError
+    return body
 
 
 def server(dist: Path, db: Path, archive=None):
@@ -76,7 +163,9 @@ def server(dist: Path, db: Path, archive=None):
             action = self.headers.get('X-JAP-Action')
             if (action not in ('search', 'recheck', 'profile') or self.path != '/api/v1/product-v1/' + action or self.headers.get('Host') != host
                     or self.headers.get('Origin') != 'http://' + host
-                    or (action != 'profile' and self.headers.get('Content-Length', '0') != '0')
+                    or any(len(self.headers.get_all(name, [])) > 1 for name in
+                           ('Host','Origin','Content-Length','Content-Type','X-JAP-Action'))
+                    or (action == 'search' and self.headers.get('Content-Length', '0') != '0')
                     or 'Transfer-Encoding' in self.headers):
                 return self.send_error(403)
             if not gate.acquire(blocking=False):
@@ -94,6 +183,11 @@ def server(dist: Path, db: Path, archive=None):
                         return self.send_error(400)
                     self.send_response(204)
                     return self.end_headers()
+                if action == 'recheck':
+                    try:
+                        selection = selection_body(self)
+                    except (ValueError, OSError, RecursionError):
+                        return self.send_error(400)
                 if monotonic() < next_allowed:
                     return self.send_error(429)
                 next_allowed = monotonic() + 30
@@ -101,8 +195,12 @@ def server(dist: Path, db: Path, archive=None):
                     with closing(preview_connection(db, 'rw')) as conn:
                         result = acquire(conn, archive or db.parent.parent.parent / 'Cache' / SNAPSHOT, publish)
                 else:
-                    result = {'status': refresh_one(db)}
-            except (OSError, sqlite3.Error, ValueError):
+                    result = {'status': refresh_one(db, selection)}
+            except SelectionConflict as conflict:
+                if not conflict.after_request:
+                    next_allowed = 0
+                return self.send_error(409)
+            except (*SOURCE_ERRORS, sqlite3.Error):
                 return self.send_error(503)
             finally:
                 gate.release()
@@ -121,7 +219,8 @@ def server(dist: Path, db: Path, archive=None):
             if self.path == '/api/v1/product-v1':
                 conn = preview_connection(db, 'ro')
                 try:
-                    data = json.dumps(enrich(conn, preview_payload(conn))).encode()
+                    conn.execute('BEGIN')
+                    data = json.dumps(enrich(conn, selectable(conn)[0])).encode()
                 finally:
                     conn.close()
                 mime = 'application/json'

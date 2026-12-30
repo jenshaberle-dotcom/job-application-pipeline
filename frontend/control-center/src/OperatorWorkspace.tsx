@@ -11,6 +11,7 @@ import "./operator-workspace-v2.css";
 import "./operator-demo-hardening.css";
 
 type Job = {
+  recheck?: { key: string; version: string };
   employer_url?: string;
   linked_candidate?: string;
   board_url?: string;
@@ -698,6 +699,7 @@ function JobDetail({ job, payload, refresh, applicationStage, onOpenApplications
 function Jobs({
   payload,
   refresh,
+  checking, onRecheck,
   selectedJobId,
   onSelectJob,
   onOpenApplication,
@@ -705,11 +707,14 @@ function Jobs({
 }: {
   payload: ProductPayload;
   refresh: () => Promise<void>;
+  checking: boolean;
+  onRecheck: (job: Job) => void;
   selectedJobId: number | null;
   onSelectJob: (silverJobId: number) => void;
   onOpenApplication: (applicationId: number | null) => void;
   requestedFilter?: JobFilter | null;
 }) {
+  const [activeKey, setActiveKey] = useState<string>();
   const [filter, setFilter] = useState<JobFilter>("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<JobSort>("fit_desc");
@@ -721,7 +726,7 @@ function Jobs({
   }, [requestedFilter]);
 
   useEffect(() => {
-    if (selectedJobId == null || requestedFilter) return;
+    if (socialPreview || selectedJobId == null || requestedFilter) return;
     setFilter("all");
     setSearch("");
   }, [requestedFilter, selectedJobId]);
@@ -760,6 +765,7 @@ function Jobs({
   }, [applicationByJobId, filter, payload.local_profile, payload.job_readiness, search, sort]);
 
   const selected =
+    (activeKey && filtered.find((job) => job.recheck?.key === activeKey)) ||
     filtered.find((job) => job.silver_job_id === selectedJobId) ||
     filtered[0] ||
     null;
@@ -922,7 +928,7 @@ function Jobs({
               applicationRejected ? "application-rejected" : "",
               applicationClosed ? "application-closed" : "",
             ].filter(Boolean).join(" ")}
-            onClick={() => onSelectJob(job.silver_job_id)}
+            onClick={() => { setActiveKey(job.recheck?.key); onSelectJob(job.silver_job_id); }}
           >
             {socialPreview ? <><strong>{job.origin}</strong><span>{job.source_url ? "Bestätigt" : job.product_readiness_status === "excluded" ? "Ausgeschlossen" : "Offen"}</span></> : <>
             <strong title={affinityDisplayTitle(job)}>{scoreText(affinityDisplayScore(job))}{affinityScore(job) == null && affinityDisplayScore(job) != null ? "*" : ""}</strong>
@@ -977,6 +983,10 @@ function Jobs({
         ? socialPreview ? <aside className="ow-job-detail">
           <div className="ow-detail-head"><span>{selected.origin}</span><h2>{selected.title}</h2><p>{selected.company_name} · {selected.city}</p></div>
           <section className="ow-facts"><div><span>Letzte Prüfung</span><b>{new Date(selected.last_checked || "").toLocaleString("de-DE")}</b></div></section>
+          {selected.recheck && <button type="button" disabled={checking} onClick={() => {
+            setActiveKey(selected.recheck?.key);
+            onRecheck(selected);
+          }}>Diese Stelle nachprüfen</button>}
           <p>{selected.review_reason}</p>
           {selected.source_details && <details key={selected.local_key + "-sources"}>
             <summary>Quellenangaben vergleichen</summary>
@@ -1527,25 +1537,31 @@ export default function OperatorWorkspace() {
       setChecking(false);
     }
   }
-  async function recheck() {
+  async function recheck(job: Job) {
+    if (!job.recheck) return;
     setChecking(true);
     const start = Date.now();
-    setNotice("Prüfe eine bekannte Stelle …");
+    setNotice("Prüfe " + job.title + " …");
     const timer = window.setInterval(() => setNotice(
       "BA und Arbeitgeber · 0/1 · " + Math.floor((Date.now() - start) / 1000) + " s"), 1000);
     try {
       const response = await fetch("/api/v1/product-v1/recheck", {
-        method: "POST", headers: { "X-JAP-Action": "recheck" },
+        method: "POST", headers: { "X-JAP-Action": "recheck", "Content-Type": "application/json" },
+        body: JSON.stringify(job.recheck),
       });
-      if (response.status === 429 || response.status === 409) {
+      if (response.status === 409) {
+        await refresh();
+        setNotice("Auswahl geändert oder Prüfung aktiv · bitte erneut auswählen.");
+        return;
+      }
+      if (response.status === 429) {
         setNotice("Bitte 30 Sekunden warten.");
         return;
       }
       if (!response.ok) throw new Error();
       const { status } = await response.json();
       await refresh();
-      setNotice(status === "verified" ? "1/1 · Original bestätigt" :
-        status === "review" ? "1/1 · Prüfung offen" : "Keine bekannte Arbeitgeberroute");
+      setNotice(job.title + (status === "verified" ? " · Original bestätigt" : " · Prüfung offen"));
     } catch {
       setNotice("Prüfung fehlgeschlagen · gespeicherter Stand");
     } finally {
@@ -1601,14 +1617,12 @@ export default function OperatorWorkspace() {
             <button type="button" disabled={checking || refreshing} onClick={() => void searchSocial()}>
               {retrySearch ? "Suche wiederholen" : "Neue Stellen suchen"}
             </button>
-            <button type="button" disabled={checking || refreshing} onClick={() => void recheck()}>
-              Eine Stelle nachprüfen
-            </button></>}
+          </>}
           {refreshWarning && <><span className="ow-refresh-warning" role="status" title={refreshWarning}>Mailbox sync needs attention</span><button type="button" title={refreshWarning} onClick={() => setView("applications")}>Review tracker →</button></>}
           <button type="button" disabled={refreshing} onClick={() => void refresh()}>{socialPreview ? "Stand laden" : refreshing ? "Refreshing…" : "↻ Refresh"}</button>
         </div>
       </header>
-      <main className="ow-main">{view === "overview" && <Overview payload={payload} onNavigate={setView} />}{view === "jobs" && <Jobs payload={payload} refresh={refresh} selectedJobId={selectedJobId} onSelectJob={setSelectedJobId} onOpenApplication={openApplication} requestedFilter={requestedJobFilter} />}{view === "top5" && <TopFive payload={payload} refresh={refresh} onReviewJobs={() => openJobs(null)} />}{view === "application" && <Application payload={payload} refresh={refresh} />}{view === "applications" && <Applications payload={payload} focusApplicationId={selectedApplicationId} onOpenJob={openJob} onSelectApplication={setSelectedApplicationId} refresh={refresh} />}{view === "sources" && <Sources payload={payload} />}{view === "operations" && <Operations payload={payload} />}</main>
+      <main className="ow-main">{view === "overview" && <Overview payload={payload} onNavigate={setView} />}{view === "jobs" && <Jobs checking={checking || refreshing} onRecheck={recheck} payload={payload} refresh={refresh} selectedJobId={selectedJobId} onSelectJob={setSelectedJobId} onOpenApplication={openApplication} requestedFilter={requestedJobFilter} />}{view === "top5" && <TopFive payload={payload} refresh={refresh} onReviewJobs={() => openJobs(null)} />}{view === "application" && <Application payload={payload} refresh={refresh} />}{view === "applications" && <Applications payload={payload} focusApplicationId={selectedApplicationId} onOpenJob={openJob} onSelectApplication={setSelectedApplicationId} refresh={refresh} />}{view === "sources" && <Sources payload={payload} />}{view === "operations" && <Operations payload={payload} />}</main>
     </div>
   </div>;
 }
