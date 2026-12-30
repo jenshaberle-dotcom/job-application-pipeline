@@ -185,11 +185,12 @@ type ProductPayload = {
   };
   daily?: {
     start?:string; end?:string; phase?:string; due:string; errors?:string[];
-    ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number;
+    ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number; deferred?:number;
     model?:Array<{stage:string; choices:number; choice:number|null}>;
     hints:Array<{employer:string;place:string;homepage:string;checked:string}>;
     sources:Array<{id:string; employer:string;office:string;success:string|null;due:string;status:string;
       count:number|null;previous:number;error:string;attempt:string;version:number;
+      last_items?:Array<{number:string;title:string;city:string}>;
       delta:null|{added:number;changed:number;missing:number}}>;
   };
   ba_market?: {
@@ -815,7 +816,7 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
     <p>Start {fmt(daily.start)} · {daily.end ? "Ende " + fmt(daily.end) : "Lauf ohne Abschluss · " + (daily.phase || "offen")}
       {" · "}Nächster Tageslauf {daily.due} bei geöffneter App, sonst beim nächsten Start.</p>
     <p>BA-Hinweise {daily.ba ?? "offen"} · neu {daily.new_ba ?? "offen"} · Verzeichniseinträge {daily.members ?? "offen"}
-      {" · "}neu {daily.new_members ?? "offen"} · Wiederverwendete Wege {daily.reused ?? "offen"}</p>
+      {" · "}neu {daily.new_members ?? "offen"} · Wiederverwendete Wege {daily.reused ?? "offen"} · Zurückgestellt {daily.deferred ?? "offen"}</p>
     <p>Lokales Qwen · {daily.model?.map(m => m.stage + " " + (m.choice == null ? "ohne gültige Antwort" : "Auswahl " + (m.choice+1) + " von " + m.choices)).join(" · ") || "kein Aufruf"}</p>
     {!!daily.errors?.length && <p role="alert">{daily.errors.join(" · ")}</p>}
     <p>Nur vollständig geprüfte Dienststellen liefern Änderungen. „Verschwunden“ bezieht sich auf die letzte vollständige Liste. Fehlende Prüfung bleibt offen.</p>
@@ -826,6 +827,9 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
       <p>Versuch {fmt(src.attempt)} · Letzter Erfolg {fmt(src.success)} · Fällig {src.due}</p>
       <p>Aktuell bestätigt {src.count ?? "offen"} · Neu {src.delta?.added ?? "–"} · Geändert {src.delta?.changed ?? "–"} · Verschwunden {src.delta?.missing ?? "–"}</p>
       {src.error && <p>{src.error} · Letzter gespeicherter Bestand {src.previous}</p>}
+      {!!src.last_items?.length && <details><summary>Letzter Stand · derzeit unbestätigt</summary>
+        {src.last_items.map(item => <p key={item.number}>{item.title} · {item.city} · Nr. {item.number}</p>)}
+      </details>}
     </article>)}
     <details className="social-sources"><summary>Mitgliederverzeichnis · {daily.hints.length} Arbeitgeberhinweise · Portale ungeprüft</summary>
       {daily.hints.map(h => <p key={h.employer+"|"+h.place}>{h.employer} · {h.place} · {h.homepage} · {fmt(h.checked)}</p>)}
@@ -1778,8 +1782,12 @@ export default function OperatorWorkspace() {
   const [notice, setNotice] = useState("");
   const refresh = refreshProductTruth;
   useEffect(() => {
-    if (!socialPreview || !payload || payload.daily?.end) return;
-    const id = window.setInterval(() => { void refresh().catch(() => undefined); }, 5000);
+    if (!socialPreview || !payload) return;
+    const completed = payload.daily?.end;
+    const id = window.setInterval(() => {
+      if (!completed || new Date(completed).toDateString() !== new Date().toDateString())
+        void refresh().catch(() => undefined);
+    }, completed ? 60000 : 5000);
     return () => window.clearInterval(id);
   }, [!!payload, payload?.daily?.end, refresh]);
   const [retrySearch, setRetrySearch] = useState(false);

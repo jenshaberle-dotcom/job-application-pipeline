@@ -104,6 +104,22 @@ class DailyTests(TestCase):
             self.assertGreater(row['affinity_preview_score'],0)
             self.assertIn('Gleichwertigkeit offen',row['formal_reason'])
 
+    def test_no_unrelated_or_mixed_scope(self):
+        self.data['1234__1']['kurzbezeichnung']='Hausmeister'
+        self.assertRaises(ValueError,self.proofs)
+
+    def test_discovery_and_reuse_share_bounded_rotation(self):
+        for n in range(4):
+            d.save(self.db,OFFICE.replace('muster',f'muster{n}'),NAME,self.proofs(),STAMP.isoformat())
+        summary=dict(model=[],verified=0,errors=[])
+        session=SimpleNamespace(reader=SimpleNamespace(stopped=False,requests=3,deadline=None))
+        with patch.object(d,'index',return_value=self.data),patch.object(d,'inspect',return_value=self.proofs()) as inspect:
+            d.refresh(self.db,summary,session)
+        self.assertEqual(inspect.call_count,4)
+        self.assertEqual(summary['reused'],3)
+        self.assertEqual(summary['deferred'],1)
+        self.assertIn(OFFICE,[call.args[2] for call in inspect.call_args_list])
+
     def test_index_failure_does_not_mark_missing(self):
         self.save(self.proofs())
         with patch.object(d,'index',side_effect=OSError),patch.object(d,'market'),patch.object(d,'collect_members'):
@@ -111,6 +127,10 @@ class DailyTests(TestCase):
         self.assertTrue(result['errors'])
         src=d.project(self.db,[])['sources'][0]
         self.assertEqual(src['previous'],1)
+        self.assertEqual(src['last_items'],[dict(number='1234',title=TITLE,city='Hannover')])
+        jobs=[]
+        d.project(self.db,jobs)
+        self.assertFalse(jobs)
         self.assertIsNone(src['delta'])
 
     def test_catchup_and_no_duplicate_after_restart(self):

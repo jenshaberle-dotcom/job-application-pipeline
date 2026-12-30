@@ -84,6 +84,10 @@ def index(session):
     return data
 
 
+def social_role(title):
+    return bool(re.search(r'sozialarbeit|sozialpädagog|erzieher|jugendhilfe',title,re.I))
+
+
 def options(data):
     result = {}
     for key,v in sorted(data.items()):
@@ -93,7 +97,7 @@ def options(data):
             office = land.LAND[:-1]+v['departmentLink']
             if (not land.OFFICE.fullmatch(office) or not re.fullmatch(r'[1-9]\d{0,8}__\d+',key)
                     or v['berufTyp']!='1' or not 52.05<float(v['lat'])<52.8 or not 9.15<float(v['lon'])<10.4
-                    or not re.search(r'sozialarbeit|sozialpädagog|erzieher|jugendhilfe',role,re.I)
+                    or not social_role(role)
                     or re.search(r'schulischer sozialarbeit',role,re.I)
                     or not clean(name) or not clean(role)):
                 continue
@@ -176,7 +180,7 @@ def inspect(session, data, office_url, name, trace, today, reuse=False):
         rows[url] = v
     if len({land.DETAIL.fullmatch(u)[1] for u in rows})!=len(rows):
         raise ValueError('Mehrdeutige Stellenkennung')
-    if not rows or len(rows)>4:
+    if not rows or len(rows)>4 or not all(social_role(v['kurzbezeichnung']) for v in rows.values()):
         raise ValueError('Liste leer oder Prüflimit erreicht')
     office = session.page(office_url)
     listed = {url for url in office.links if url.startswith(land.LAND+'stellenausschreibungen/')}
@@ -244,11 +248,17 @@ def refresh(conn, summary, session=None):
     tried = {o for o, in conn.execute('SELECT office FROM daily_source')}
     available = [o for o in candidates if o not in tried and o!=OFFICE]
     if not available:
-        available = [o for o in candidates if o!=OFFICE and (o,candidates[o][0]) not in known]
+        available = [o for o,n in conn.execute('''SELECT office,employer FROM daily_source
+                        WHERE success IS NULL AND status='gelb' ORDER BY attempted,id''')
+                     if o in candidates and o!=OFFICE and candidates[o][0]==n]
     fresh = available[:5]
     summary['portal_candidates'] = len(available)
     order = rank(fresh,[candidates[o][1] for o in fresh],trace,'Portal') if fresh else []
-    targets = list(known)+[(o,candidates[o][0]) for o in order]
+    # Oldest verified routes rotate. Keep one discovery opportunity even at capacity.
+    new = [(o,candidates[o][0]) for o in order]
+    targets = list(known[:2])+new[:1]+list(known[2:])+new[1:]
+    summary['deferred'] = len(available)+conn.execute(
+        'SELECT count(*) FROM daily_source WHERE success IS NOT NULL').fetchone()[0]
     summary['reused'] = 0
     for office,name in targets[:4]:
         required = 1 + sum(isinstance(r,dict) and r.get('departmentLink')==endpoint(office).path
@@ -257,6 +267,7 @@ def refresh(conn, summary, session=None):
                 or s.reader.deadline and monotonic()+required>=s.reader.deadline):
             summary['errors'].append('Land · Abrufgrenze')
             break
+        summary['deferred'] -= 1
         summary['reused'] += int((office,name) in known)
         try:
             proofs = inspect(s,data,office,name,trace,now().date(),(office,name) in known)
@@ -357,7 +368,7 @@ def project(conn, jobs):
                 for number,item in records.items():
                     url = item['url']
                     m = land.DETAIL.fullmatch(url)
-                    if (not m or m[1]!=number or number!=item['number']
+                    if (not social_role(item['title']) or not m or m[1]!=number or number!=item['number']
                             or item['postal'] not in land.postal_codes(item['city']).split()
                             or not item['posted']<=str(today)<item['deadline']):
                         color,error='gelb','Identität oder Frist erneut prüfen'
@@ -366,6 +377,8 @@ def project(conn, jobs):
                     active.append(item)
         result['sources'].append(dict(id=key,version=1,employer=name,office=office,attempt=attempt,
             success=stamp,status=color,error=error,count=len(active) if color=='grün' else None,
+            last_items=[dict(number=i['number'],title=i['title'],city=i['city']) for i in records.values()]
+                       if color!='grün' else [],
             previous=len(records),delta=json.loads(delta) if color=='grün' and delta else None,
             due=str(datetime.fromisoformat(attempt).date()+timedelta(days=1))))
         for item in active:
