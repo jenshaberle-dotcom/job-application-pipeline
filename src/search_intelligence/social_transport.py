@@ -55,6 +55,8 @@ class Reader:
         self.deadline = None
 
     def read(self, url, *, api_key=None, asset=None):
+        if asset == "state-index" and (url != STATE_INDEX or self.allowed != {STATE_INDEX} or api_key):
+            raise Blocked("invalid index route")
         if api_key and url not in (BA, BA_SAMPLE):
             raise Blocked("invalid credential destination")
         if self.deadline is None:
@@ -85,6 +87,7 @@ class Reader:
                     url = urljoin(url, r.getheader('Location'))
                     continue
                 types = {"script": ("application/javascript", "text/javascript"),
+                         "state-index": ("application/json",),
                          "stylesheet": ("text/css",),
                          None: ("application/json" if api_key else "text/html",)}[asset]
                 if r.status != 200 or r.headers.get_content_type() not in types:
@@ -106,3 +109,4 @@ class Reader:
 BA = ('https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs'
       '?was=Sozialarbeit&wo=Hannover&umkreis=10&page=1&size=5&angebotsart=1')
 BA_SAMPLE = BA.replace('size=5&', 'size=100&')
+STATE_INDEX = "https://karriere.niedersachsen.de/api/job-links"

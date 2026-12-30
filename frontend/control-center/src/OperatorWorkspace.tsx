@@ -174,6 +174,7 @@ type ProductPayload = {
     top_job_count: number;
     application_ready_count: number;
   };
+  regional_health?: {count:number; compared:number; overlap:number; checked:string; errors:string[]};
   census_health?: Array<{employer:string; status:string; message:string; url:string; checked:string; inspected:number}>;
   local_profile?: Record<string,string>;
   job_readiness: Job[];
@@ -818,6 +819,10 @@ function Jobs({
       </div>
     </header>
 
+    {socialPreview && payload.regional_health && <section style={{padding:"10px 16px",background:"#10283b",borderRadius:10}}>
+      <b>Land Niedersachsen · Schulsozialarbeit</b> · {payload.regional_health.count} Originale · {payload.regional_health.overlap} Überschneidungen mit {payload.regional_health.compared} BA-Hinweisen
+      <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Hannover und Barsinghausen · begrenzter Abgleich"}</small>
+    </section>}
     {socialPreview && !!payload.census_health?.length &&
       <details style={{padding:"10px 16px", background:"#10283b", borderRadius:10}}>
         <summary style={{cursor:"pointer"}}>Census · Quellenstand ({payload.census_health.length})</summary>
@@ -1495,7 +1500,7 @@ export default function OperatorWorkspace() {
       try {
         const result = await (await fetch(url, { cache: "no-store" })).json();
         if (active && result.status === "running") {
-          setNotice(result.phase + " | BA " + result.ba + " | Census " + result.census +
+          setNotice(result.phase + " | BA " + result.ba + " | Census " + result.census + " | Land " + (result.regional ?? "…") +
             " | " + Math.floor((Date.now() - start) / 1000) + " s");
         }
       } catch { /* The outstanding POST supplies the final state. */ }
@@ -1511,7 +1516,7 @@ export default function OperatorWorkspace() {
       const result = await response.json();
       await refresh();
       setRetrySearch(result.status === "partial");
-      setNotice("BA " + result.ba + " | Census " + result.census + " | Originale " +
+      setNotice("BA " + result.ba + " | Census " + result.census + " | Land " + (result.regional ?? "…") + " | Originale " +
         result.verified + (result.issues.length ? " | Fehler bei " + result.issues.join(", ") : ""));
     } catch {
       setRetrySearch(true);

@@ -24,7 +24,7 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def acquire(conn, archive, publish):
+def acquire(conn, archive, publish, *, regional=True):
     state = dict(ba=0, census=0, verified=0, issues=[])
 
     def report(phase, status='running'):
@@ -58,6 +58,12 @@ def acquire(conn, archive, publish):
             social_coverage.record(conn, land, social_coverage.failure(exc), 'Landesportal nicht vollständig geprüft',
                                    social_state.OFFICE)
             state['issues'].append('Landesportal')
+    from . import social_regional
+    if regional:
+        try:
+            schools, problems = social_regional.scan(report)
+        except SOURCE_ERRORS:
+            schools, problems = [], ['Abruf fehlgeschlagen']
     report('BA')
     try:
         # Same public client identifier as src.config, without dotenv in desktop.
@@ -65,6 +71,7 @@ def acquire(conn, archive, publish):
     except SOURCE_ERRORS:
         signals = []
         state['issues'].append('BA')
+    captured = []
     seen = set()
     attempts = 0
     portal = None
@@ -74,6 +81,7 @@ def acquire(conn, archive, publish):
         if not all(isinstance(s, str) and s.strip() for s in (signal.employer, signal.title, signal.town)):
             continue
         seen.add(ref)
+        captured.append((ref,signal))
         listing = DIRECT.get(signal.employer)
         evidence = None
         reason = 'BA-Hinweis ohne freigegebene Arbeitgeberroute'
@@ -180,6 +188,15 @@ def acquire(conn, archive, publish):
         if len(seen) == 50:
             break
 
+    if regional:
+        report('Land · BA-Abgleich')
+        problems.extend(social_regional.correlate(schools,captured))
+        if 'BA' in state['issues']:
+            problems.append('BA nicht verfügbar')
+        social_regional.persist(conn, schools, problems, now(), len(captured))
+        state['regional'] = len(schools)
+        if problems:
+            state['issues'].append('Landesstellen')
     report('Census')
     try:
         if not any(row['employer'] == ASSOCIATION and

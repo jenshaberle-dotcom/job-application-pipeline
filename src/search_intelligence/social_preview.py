@@ -32,7 +32,7 @@ def classic_rows(connection):
 
 def save_review(connection, origin, reference, signal, checked, reason, *, excluded=False):
     """Keep separate lineage for unconfirmed and excluded observations."""
-    if origin not in ('BA', 'Census') or not reference or not checked or not reason:
+    if origin not in ('BA', 'Census', 'Land') or not reference or not checked or not reason:
         raise ValueError('incomplete review')
     with connection:
         connection.execute('''CREATE TABLE IF NOT EXISTS social_reviews (
@@ -241,13 +241,17 @@ def preview_payload(connection):
             job.update(origin='BA', review_reason='Erneute Prüfung erforderlich',
                        product_readiness_status='review', source_url=None)
             jobs.append(job)
+    regional = None
+    if 'regional_health' in tables:
+        from .social_regional import project as project_regional
+        regional = project_regional(connection, reviews, jobs)
     coverage = []
     if 'census_health' in tables:
         for employer, status, message, url, checked, inspected in connection.execute(
                 'SELECT employer,state,message,url,checked,inspected FROM census_health ORDER BY employer'):
             coverage.append(dict(employer=employer, status=status, message=message, url=url,
                                  checked=checked, inspected=inspected))
-    return dict(job_readiness=jobs, census_health=coverage, top_jobs=[], summary={'top_job_count': 0},
+    return dict(job_readiness=jobs, regional_health=regional, census_health=coverage, top_jobs=[], summary={'top_job_count': 0},
                 source_connector_overview={'summary': {'attention_count': 0}})
 
 

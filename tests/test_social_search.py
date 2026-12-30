@@ -24,7 +24,7 @@ class SearchTests(unittest.TestCase):
         self.events = []
 
     def lookup(self):
-        return search.acquire(self.db, None, self.events.append)
+        return search.acquire(self.db, None, self.events.append, regional=False)
 
     def test_ba_failure_then_retry_no_duplicate_or_unverified_link(self):
         self.ba_signals.side_effect = TimeoutError()

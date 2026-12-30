@@ -52,6 +52,9 @@ def original(db, url):
             return body if (evidence[2], evidence[4], evidence[5]) == (external, url, number) else None
         if not any(r['source_url'] == url for r in rows):
             return None
+        if any(r['source_url'] == url and r['origin'] in ('Land','Land + BA') for r in rows):
+            from src.search_intelligence import social_regional
+            return social_regional.reopen(conn, url)
         if any(r['source_url'] == url and r['origin'] == 'Census' for r in rows):
             from src.search_intelligence import social_state
             if social_state.DETAIL.fullmatch(url):
