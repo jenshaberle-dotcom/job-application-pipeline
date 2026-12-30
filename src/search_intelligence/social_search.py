@@ -32,7 +32,7 @@ def acquire(conn, archive, publish):
         publish(snapshot)
         return snapshot
 
-    from . import social_state, social_ats, social_agency, social_routes, social_linked
+    from . import social_state, social_ats, social_agency, social_routes, social_linked, social_coverage
     agency_index = None
     agency_count = 0
     visited_roots = set()
@@ -40,15 +40,23 @@ def acquire(conn, archive, publish):
     linked_budget = 5
     ats_attempted = False
     started = now()
-    rows = []
     try:
         rows = import_preview(archive, conn)
-        if any(row['employer'] == social_state.EMPLOYER and
-               ('REGION_HANNOVER', 'SOCIAL') in map(tuple, row['memberships']) for row in rows):
-            report('Census Land')
-            state['census'] += social_state.scan(conn)
     except SOURCE_ERRORS:
-        if rows:
+        rows = []
+    eligible = {r['employer']:r for r in rows if ('REGION_HANNOVER','SOCIAL') in map(tuple,r['memberships'])}
+    state['census'] += social_coverage.scan(conn, rows, report, state['issues'], {social_state.EMPLOYER, ASSOCIATION})
+    land = eligible.get(social_state.EMPLOYER)
+    if land:
+        report('Census Land')
+        try:
+            inspected = social_state.scan(conn)
+            state['census'] += inspected
+            social_coverage.record(conn, land, 'Liste geprüft', f'{inspected} Detailprüfungen · SAP ausgenommen',
+                                   social_state.OFFICE, inspected)
+        except SOURCE_ERRORS as exc:
+            social_coverage.record(conn, land, social_coverage.failure(exc), 'Landesportal nicht vollständig geprüft',
+                                   social_state.OFFICE)
             state['issues'].append('Landesportal')
     report('BA')
     try:
@@ -183,7 +191,12 @@ def acquire(conn, archive, publish):
             report('Census')
             observe_census(conn, board, link)
             state['census'] += 1
-    except SOURCE_ERRORS:
+        social_coverage.record(conn, eligible[ASSOCIATION], 'Liste geprüft',
+                               f'{len(local[:3])} Detailprüfungen Hannover', BOARD, len(local[:3]))
+    except SOURCE_ERRORS as exc:
+        if ASSOCIATION in eligible:
+            social_coverage.record(conn, eligible[ASSOCIATION], social_coverage.failure(exc),
+                                   'Stellenliste nicht vollständig geprüft', BOARD)
         state['issues'].append('Census')
     from .social_preview import preview_payload
     state['verified'] = sum(bool(row['source_url']) and row['last_checked'] >= started for row in preview_payload(conn)['job_readiness'])

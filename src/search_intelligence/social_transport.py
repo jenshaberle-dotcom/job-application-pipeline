@@ -94,7 +94,8 @@ class Reader:
                     data.extend(chunk)
                     if len(data) > 1_000_000 or time.monotonic() > self.deadline:
                         raise Blocked("response budget")
-                return url, data.decode('utf-8')
+                encoding = 'iso-8859-15' if u.hostname == 'www.dzhw.eu' and r.headers.get_content_charset() == 'iso-8859-15' else 'utf-8'
+                return url, data.decode(encoding)
             except (http.client.HTTPException, UnicodeError, ValueError) as exc:
                 raise Blocked("invalid response") from exc
             finally:

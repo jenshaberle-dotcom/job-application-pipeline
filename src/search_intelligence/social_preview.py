@@ -241,7 +241,13 @@ def preview_payload(connection):
             job.update(origin='BA', review_reason='Erneute Prüfung erforderlich',
                        product_readiness_status='review', source_url=None)
             jobs.append(job)
-    return dict(job_readiness=jobs, top_jobs=[], summary={'top_job_count': 0},
+    coverage = []
+    if 'census_health' in tables:
+        for employer, status, message, url, checked, inspected in connection.execute(
+                'SELECT employer,state,message,url,checked,inspected FROM census_health ORDER BY employer'):
+            coverage.append(dict(employer=employer, status=status, message=message, url=url,
+                                 checked=checked, inspected=inspected))
+    return dict(job_readiness=jobs, census_health=coverage, top_jobs=[], summary={'top_job_count': 0},
                 source_connector_overview={'summary': {'attention_count': 0}})
 
 

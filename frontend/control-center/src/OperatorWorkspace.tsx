@@ -174,6 +174,7 @@ type ProductPayload = {
     top_job_count: number;
     application_ready_count: number;
   };
+  census_health?: Array<{employer:string; status:string; message:string; url:string; checked:string; inspected:number}>;
   local_profile?: Record<string,string>;
   job_readiness: Job[];
   top_jobs: Job[];
@@ -817,6 +818,16 @@ function Jobs({
       </div>
     </header>
 
+    {socialPreview && !!payload.census_health?.length &&
+      <details style={{padding:"10px 16px", background:"#10283b", borderRadius:10}}>
+        <summary style={{cursor:"pointer"}}>Census · Quellenstand ({payload.census_health.length})</summary>
+        <p>Letzte Prüfung je Arbeitgeber. Detailprüfungen sind keine zusätzlichen Stellen.</p>
+        {payload.census_health.map(item => <div key={item.employer}
+          style={{display:"grid",gridTemplateColumns:"2fr 1fr 3fr",gap:12,padding:"8px 0",borderTop:"1px solid #365162"}}>
+          <b>{item.employer}</b><span>{item.status}</span>
+          <div>{item.message}<br/><small>{new Date(item.checked).toLocaleString("de-DE")} · {item.url && new URL(item.url).hostname}</small></div>
+        </div>)}
+      </details>}
     <section className="ow-job-toolbar">
       <div className="ow-filter-row">
         {socialPreview && payload.local_profile && <>
