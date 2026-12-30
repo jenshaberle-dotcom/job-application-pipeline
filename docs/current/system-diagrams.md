@@ -24,14 +24,21 @@ flowchart TD
 ```mermaid
 flowchart TD
     UI[Windows Classic UI] <--> API[Local Python service]
-    API <--> DB[(Local store)]
+    API <--> DB[(Channel SQLite)]
     API -->|Selected key and version| Check{Current observation?}
     Check -->|No| Reload[Reject and refresh selection]
     Check -->|Yes| Search[Source discovery and verification]
     API -->|New search| Search
     Search --> Web[Public job sites]
     Search -. Optional candidate hints .-> LLM[Local Ollama]
-    Search --> DB
+    Search --> Candidates[Observed public candidates]
+    Candidates --> Gate{Identity and freshness proven?}
+    Gate -->|Yes| Original[Current original]
+    Gate -->|No| Partial[Partial evidence and obstacle]
+    Original --> DB
+    Partial --> DB
+    Partial -. Public fields only .-> Operator[Optional independent operator research]
+    Operator -. Observed hints only .-> Candidates
     DB --> Fit[Private local matching]
     Fit --> API
 ```

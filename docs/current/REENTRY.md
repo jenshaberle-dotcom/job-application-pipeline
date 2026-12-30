@@ -18,3 +18,23 @@
 5. The [November source review](URLFINDER-SOURCE-INTEGRATION.md) records earlier
    inputs. Its pending status and old PR numbers are not current state. Verify
    the actual checkout. No installed version, imported census or live success is assumed.
+
+## V2 session handoff
+
+Resume [priorities](../planning/active/roadmap.md) in the existing single writer.
+Reconcile host, branch, local and remote SHA, installed revision, private evidence,
+actual model use, causes and next measurable target. Treat earlier reports of seven
+rows, ten manual options, zero automatic originals in ten cases, readability
+defects and test counts as diagnostic leads pending revalidation. Preview is open
+for testing only. After relevant validated iterations update the isolated Preview,
+protect unsaved input, verify process ownership and preserve the working rollback.
+
+During the 48-hour evaluation and until review, replace earlier remaining-budget
+targets with simultaneous limits. Count all work including closeout. Allow at most
+60 minutes per session, five hours minimum between regular starts, four sessions
+and four hours per Europe/Berlin day. Cap weekly quota consumption at five percentage
+points per session and fifteen per day with at least 30% reserve. Include prior
+usage and delayed readings. Separate account and project costs. Shorten work if
+uncertain. Keep unknowns null and record actual time, checks, blockers, stop reason
+and next registered run privately. Reconcile existing schedules before resuming.
+No duplicate tasks. NOVI verifies the privacy-reviewed branch backup and timing.

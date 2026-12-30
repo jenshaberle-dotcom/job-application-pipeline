@@ -6,7 +6,7 @@ Target only. No live acceptance claimed. See [flow diagrams](system-diagrams.md)
 ## User outcome
 
 One local Windows user opens Classic without a developer console, searches for
-social work in Hannover city and Region Hannover, understands a match and reaches
+social work in Hannover, Region Hannover (including Neustadt am Rübenberge) and Schaumburg, understands a match and reaches
 the employer's current vacancy in one click. Keep the existing React / WebView2
 interaction and visual language. Show location, hours, deadline, fit rationale,
 source, last checked time, progress, partial failures and retry. Keep personal
@@ -36,8 +36,7 @@ filters and history private. Missing facts remain unknown. No applications sent.
 
 ## Data and deployment
 
-One local store for employers, vacancies, evidence and user state. SQLite is the
-preferred candidate pending a measured migration. Minimize retained fields,
+One local store for employers, vacancies, evidence and user state. Use compact SQLite with measured migration and rollback. Minimize retained fields,
 bound logs and caches, avoid permanent raw pages. Test migration on a copy,
 compare counts, referential integrity and user state, rehearse rollback. Never
 delete operator data. Offline startup shows the last known results as stale.
@@ -55,11 +54,58 @@ Remove obsolete paths after replacement tests. Keep unrelated infrastructure int
 | A3 | Repeat import, restart, disconnect network and disable optional inference. Check no duplicate growth, provenance, preserved user state and visible partial failures. |
 | A4 | Package and launch on Windows without cloud credentials, runners or external DB. Check dependency graph and observed network destinations. Show UI evidence with synthetic data. |
 | A5 | NOVI independently verifies results on the tested revision. Record actual human interventions and attempted resumptions. Product owner decides final acceptance. |
+| A6 | Complete the isolated Windows delivery checks below, including a new search, selected recheck and actual vacancy opening. |
+| A7 | Reconcile acquisition, persistence and visible counts for each source and region. Demonstrate progress, errors, retry and no demo cap. |
+| A8 | Exercise the German DeepOcean UI and all actions at the Windows sizes below. Verify source distinctions and readable states. |
+| A9 | Check details, unknowns, independent Fit and Affinity explanations and local history across refresh and restart. |
 
-Proposed initial A2 gate pending owner approval: at least 30 independent cases,
-at least 20 retrievable originals and 10 negative/conflict cases, at least 80%
-of retrievable originals correct and zero false confirmations in that set.
-Report failures and denominators. A replay alone cannot close A1 or A4.
+## V2 acceptance · 2026-12-30
+
+Preview remains unaccepted. All gates require independent revision-specific evidence.
+Record status, denominator, exclusions, limitations and next test privately per ID.
+A replay alone cannot close live gates. The provisional 30-case proposal and
+earlier three-arm definitions are superseded.
+
+**A2.** After ten real development cases freeze 50 independent real BA signals
+before further tuning. Label each independently with dated evidence. Exclude
+development and diagnostic cases. Include municipalities, nonprofits, associations,
+clinics, schools, public institutions, ATS, dynamic portals, expired, negative
+and ambiguous cases. Compare A deterministic, B generic agentic, C combined
+with revalidated routes and D additional frontier escalation where available.
+Keep identical cases and final verification rules. Report unavailable arms,
+unknown labels and partial results. Per arm report denominator, demonstrably
+findable originals, employers, portals, correct and false confirmations, open
+and expired cases, mean and median time, search actions, model calls, escalations
+and blocks. Require at least 80% correct among independently findable originals
+and zero false confirmations across the sample. No tuning on test labels or
+synthetic substitutes. Preserve supplemental conflict tests.
+
+**A7.** Trace the reported seven visible rows from BA parameters, radius, terms,
+pagination, caps and filters through storage, deduplication and UI. Exercise
+social work, social pedagogy, school social work, family, parent, educational
+and youth counselling, foster care services, child and youth welfare, social
+services, psychosocial counselling and variants. Keep census and market sensors
+independent of BA. For each source distinguish implementation, reachability,
+extraction, verification, restrictions, defects and untested stages. Show last
+success and yield. Count BA requests, census population, employers checked,
+reachable portals, jobs, duplicates, exclusions, open cases, originals and blocks.
+
+**A8.** “Stellenanzeige öffnen” prefers a current verified employer detail,
+then a verified delegated ATS detail, then a clearly labelled BA posting.
+BA fallback never counts as original. Separate portal, recheck, manual web
+search and comparison actions. Verify full titles, employers and dates,
+German errors, responsive sizing, no overlap and readable controls including
+hover, focus and disabled states. Measure normal text contrast at least 4.5:1.
+Inspect interactions and privacy-safe screenshots in Windows WebView2 at
+1024 px width, half desktop, 1366 × 768 and 1920 × 1080 with available scaling
+without changing user settings.
+
+**A9.** Show title, employer, location, duties, requirements, hours, part-time
+options, contract duration, pay, tariff, deadline, publication, distance, travel
+time, original, last check, source and user status and notes. Mark missing facts.
+After discovery reuse Classic Fit for formal and professional eligibility and
+Affinity for personal appeal. Explain exclusions, preferences and uncertainty
+separately. Apply only approved private local criteria. Keep all values outside Git.
 
 ## U5 · human-style search for unresolved vacancies
 
@@ -75,17 +121,17 @@ proven website or career link for explicit manual review even if an embedded ATS
 blocks automation. Show source kind, verification, obstacle, time and next action
 separately. Only current verified details get the original action.
 
-First reproduce the privately recorded embedded-portal regression in isolation.
-Exercise ten distinct real employers without custom routes as development
-cases. Keep them separate from the independent comparison below. Repeat the desktop
-regression after validated package cutover. Report website, portal, detail found,
-correct original, available manual action, blocks, false assignments, elapsed time
-and model calls separately. Count unknown labels explicitly. This sequence governs
-U5 regardless of the provisional A2 thresholds.
-
-Benchmark A/B/C on 50 independent real BA signals when access permits, reporting
-portal success separately from confirmed original vacancies. Keep the A2
-negative cases even if the live cohort lacks sufficient conflicts.
+Reproduce both public development regressions through the generic product path.
+A is Landeshauptstadt Hannover, Fallkoordinator*in Eingliederungshilfe,
+BA 18506-3f2a34fc9cfc86e9-S, [detail reference](https://karriere.hannover.de/Stellenangebote/Fallkoordinator%2Ain-Eingliederungshilfe).
+B is Diakonisches Werk Hannover, Pädagogische Leitung Grundschulkindbetreuung
+und Schulassistenz, [career portal](https://diakonisches-werk-hannover.de/arbeiten/jobs/)
+with embedded ATS. These are diagnostic references only. Never seed the search
+with expected URLs, add employer exceptions or assume continued availability.
+Check expiry, preserve partial evidence and exclude both from A2. Repeat on
+the packaged desktop. For ten distinct real employers without custom routes
+measure sites, portals and details found versus verified, manual action availability,
+errors, blocks, latency and model use separately.
 
 ## A6 · isolated Windows Preview acceptance
 
@@ -121,4 +167,4 @@ and server requirements are historical. Keep the repository separate.
   deployment, shortcut launch, loaded UI, core research and detail clicks,
   offline data, shutdown and successful second launch without manual steps.
   Keep private test logs and synthetic screenshots where possible. Verify P1–P5
-  and A1–A5 independently. A passing unit suite alone cannot establish readiness.
+  and A1–A5 plus A7–A9 independently. A passing unit suite alone cannot establish readiness.

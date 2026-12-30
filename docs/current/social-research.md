@@ -16,7 +16,9 @@ flowchart TD
     Gate -->|Yes| Detail{Unique active employer detail?}
     Detail -->|Yes| UI[Verified original]
     Detail -->|No| Review
-    Search -->|Unavailable| Manual[User initiated public search]
+    Search -->|Unresolved| Esc[Optional public-only external review]
+    Esc -->|Observed candidates| Verify
+    Esc -->|Unavailable or unresolved| Manual[User initiated public search]
 ```
 
 ## Selection and outcome contract
@@ -54,7 +56,14 @@ clickable portal. No general web provider or local chooser is wired into this
 desktop acquisition path. The following is the target.
 
 Use observed public BA links even when web search fails. For unknown employers
-rank multiple results from public employer, role and town queries. Follow observed
+rank multiple results using public employer, title, town and employer reference
+variants across all legal forms including public bodies. Trace search, fetch,
+attribution and verification separately. Diagnose provider coverage, legal-form
+filters, omitted titles, budgets, result parsing, URL paths, literal title tests,
+dynamic rendering, ATS delegation, dropped candidates and blanket review outcomes.
+Pass generic candidates through the same independent U3 checks into persistence
+and display. Compare duties, IDs, dates, hours and contract alongside semantic
+role, employer and location evidence. Follow observed
 career links and extract frame sources as data before any child request. Require
 a verified first-party delegation and matching tenant before trusting ATS details.
 Deduplicate candidates without conflating tenants, positions or query identifiers.
@@ -78,8 +87,16 @@ delegation chain. Page flags must come from trusted extraction and current
 evidence, never from model output. No credentials or private profile in queries.
 
 The loop tries the known URL, then up to three query variants, first five
-results per query, at most ten page opens. Optional local Qwen may choose only
-an observed index. Missing inference falls back to label ranking.
+results per query, at most ten page opens. The earlier index-only experiment is insufficient for V2.
+Exercise optional local qwen3-local:8b on public query variants, result ranking,
+navigation among observed links and semantic comparison. Validate suggestions
+against public input and observed candidates. Try Thinking and a changed strategy
+when needed. Keep deterministic fallback without inference. For unresolved
+signals test optional operator handoff of public vacancy facts only to NOVI or
+a web-capable frontier model outside the runtime (High, targeted Xhigh).
+Use a minimal manual transfer if needed. No paid API, private data or automatic
+external model dependency. Return hints to verification. Finish with manual
+review of partial evidence. Measure actual use, availability and effect.
 Treat snippets and page content as untrusted data. No tools, URLs, free-form
 instructions or verification decisions from the model. Log task, validated
 index, latency, call count and effect against the same deterministic input.
@@ -114,8 +131,5 @@ opened the original. WebView2 intercepted the outbound request for inspection.
 Integrated general search, representative accuracy, model benefit and updated
 Windows acceptance remain open. No result here demonstrates live recall.
 
-Freeze the cohort before tuning. Compare A existing retrieval, B fresh research
-without stored shortcuts, C verified route reuse plus research. Apply the same
-final vacancy checks across arms. Report portal coverage, exact original recall,
-false confirmations, unresolved cases, elapsed time, actions and model calls.
-Count unavailable arms explicitly. Record census-only discoveries separately.
+Use the V2 A2 comparison in [scope](SOCIAL.md). Preserve earlier measurements
+as diagnostics only. Count census-only discoveries separately.

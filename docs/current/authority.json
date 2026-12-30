@@ -58,7 +58,7 @@
       "use": "entry"
     },
     "docs/current/REENTRY.md": {
-      "sha256": "36694771274857bbe306cbef4ed3d68d827290143e06386da28673ed0833a621",
+      "sha256": "b313e84ec4c0936371acaae49d92dac3906095c9ed510ce00fac2792fe22436c",
       "use": "workflow"
     },
     "docs/current/REPOSITORY-IDENTITY.json": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "7d7506bd3f5c875e69a62c09a57da03c67affaab47edd167d681a2b515eae525",
+      "sha256": "a27f5f372a460db458d0fbc62c34024b6f61c38e5fd4c2554a58fd98ae1d779c",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -78,7 +78,7 @@
       "use": "baseline"
     },
     "docs/current/architecture.md": {
-      "sha256": "ecae69fbc685f0f1a13ec9b6aa3cd1fa004e770a7603b6609b87c53e917eddd2",
+      "sha256": "3a714986394e52e607b1902437166f760e011d44550a4b01e56755d3f15b2717",
       "use": "baseline"
     },
     "docs/current/browser-protected-origin-verification.md": {
@@ -114,11 +114,11 @@
       "use": "baseline"
     },
     "docs/current/social-research.md": {
-      "sha256": "59ce1b4e7377b19673e95725c114a9a75427c35aa7c5aae233cf245e68723afc",
+      "sha256": "68221f5f7cc54bc5c505f3549b264b84a5bc8d7860f78a1fe52a599a465c9089",
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {
-      "sha256": "e55da83b9c62ff010f1fbf2131d6dc65601a7d4b548cb522adc9bba6cec0862d",
+      "sha256": "b3fbf2be64eb8dab01389c2aa624cab0ddf506caf1d5108a4307920dd6a392d0",
       "use": "explanation"
     },
     "docs/current/urlfinder-factory-arc42.md": {
@@ -146,7 +146,7 @@
       "use": "reference-only"
     },
     "docs/planning/active/roadmap.md": {
-      "sha256": "51a9817b2418b1894cd3c2f892fc56d751f29b2123a2950d1452545701809d1a",
+      "sha256": "de2d11d8fd91d66ea8086101337492d927eb17d63dc309d0138857d812474cd3",
       "use": "plan"
     },
     "docs/reference/product-contract/PRD.md": {
