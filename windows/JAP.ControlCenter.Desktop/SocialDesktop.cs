@@ -85,7 +85,7 @@ internal static class SocialDesktop
                             }
                             await child.StandardInput.WriteLineAsync(path);
                             var encoded = await child.StandardOutput.ReadLineAsync();
-                            if (encoded is null or "-") throw new IOException("Aktuelle Bestätigung fehlt. Bitte später erneut versuchen.");
+                            if (encoded is null or "-") throw new IOException("Quelle konnte nicht erneut bestätigt werden. Bitte später erneut prüfen.");
                             using var response = JsonDocument.Parse(Convert.FromBase64String(encoded));
                             var data = response.RootElement;
                             string action = data.GetProperty("action").GetString()!;

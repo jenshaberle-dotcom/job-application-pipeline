@@ -211,3 +211,28 @@ class HandoffTests(TestCase):
                              h.SEARCH+'Testfreunde+GmbH+Hannover')
             for key in ('company_name','city'):
                 self.assertNotIn('search',h.destinations(dict(job,**{key:bad})))
+
+    def test_failed_revalidation_returns_retry_message_without_redirect_or_token(self):
+        from http.client import HTTPConnection
+        from threading import Thread
+        from scripts.social_preview_server import server
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/'assets').mkdir()
+            with server(root,self.db) as http, patch('scripts.social_preview_server.handoff',
+                    side_effect=ValueError('state index unavailable')):
+                Thread(target=http.serve_forever,daemon=True).start()
+                client=HTTPConnection('127.0.0.1',http.server_port,timeout=5)
+                try:
+                    path='/open/original/'+'a'*64+'/'+'b'*64
+                    client.request('GET',path,headers={'Sec-Fetch-User':'?1',
+                        'Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'})
+                    response=client.getresponse()
+                    self.assertEqual(response.status,409)
+                    self.assertIsNone(response.getheader('Location'))
+                    self.assertEqual(response.getheader('Cache-Control'),'no-store')
+                    self.assertEqual(response.read().decode(),
+                                     'Quelle konnte nicht erneut bestätigt werden. Bitte später erneut prüfen.')
+                finally:
+                    client.close()
+                    http.shutdown()

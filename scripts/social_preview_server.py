@@ -334,7 +334,9 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
                         from social_desktop import original
                     _, url, _ = handoff(db,self.path,original)
                 except (*SOURCE_ERRORS,sqlite3.Error,ImportError):
-                    return self.send_error(409)
+                    # No URL, request token or exception text in the browser error page.
+                    text = 'Quelle konnte nicht erneut bestätigt werden. Bitte später erneut prüfen.'
+                    return self.content(409,'text/plain',text.encode('utf-8'))
                 finally:
                     gate.release()
                 self.send_response(303)
@@ -362,7 +364,10 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
                 data = path.read_bytes()
             else:
                 return self.send_error(404)
-            self.send_response(200)
+            self.content(200,mime,data)
+
+        def content(self,status,mime,data):
+            self.send_response(status)
             self.send_header('Content-Type', mime + '; charset=utf-8')
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
