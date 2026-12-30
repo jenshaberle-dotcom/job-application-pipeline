@@ -257,6 +257,87 @@ class DiscoveryTests(TestCase):
             self.assertEqual(ev['search_error'],'unavailable')
             self.assertNotIn('advice',ev)
 
+    def precheck(self, signal, *jobs):
+        self.pages[self.ba]=''.join('<script type="application/ld+json">'+
+            json.dumps(dict(j,**{'@type':'JobPosting'}))+'</script>' for j in jobs)
+        self.urls.clear()
+        return d.discover(signal,'ref',d.Session(parent_only=True))[0]
+
+    def test_format_does_not_erase_boundaries_or_change_legal_form(self):
+        signal=Signal('Büro Nord GmbH','Beratung 20 Std.','Hannover')
+        job=dict(self.job,title=' Beratung\t20\u202fStd. ',
+                 identifier=dict(value='ref',name='Büro Nord GmbH'),
+                 hiringOrganization=dict(name='Bu\u0308ro\u00a0 Nord GmbH'))
+        ev=self.precheck(signal,job)
+        self.assertEqual(ev['ba_check'],'format')
+        self.assertIn('ba_until',ev)
+        for mismatch,expected in [(dict(title='Beratung 30 Std.'),'title'),
+                                   (dict(title='Beratung20 Std.'),'title'),
+                                   (dict(title='Beratung\u200b 20 Std.'),'title'),
+                                   (dict(hiringOrganization=dict(name='Büro Nord gGmbH')),'employer'),
+                                   (dict(identifier=dict(value='ref',name='Büro Nord AG')),'employer')]:
+            rejected=self.precheck(signal,{**job,**mismatch})
+            self.assertEqual(rejected['ba_check'],expected)
+            self.assertNotIn('ba_until',rejected)
+
+    def test_explicit_shortening_never_proves_identity(self):
+        job=dict(self.job,title='Beratung Nord, Stelle 27')
+        for suffix in ('...','…'):
+            signal=Signal(self.signal.employer,'Beratung Nord'+suffix,'Hannover')
+            ev=self.precheck(signal,job)
+            self.assertEqual(ev['ba_check'],'short')
+            self.assertNotIn('ba_until',ev)
+            self.assertEqual(ev['obstacle'],'AMBIGUOUS')
+        self.assertEqual(self.precheck(self.signal,job)['ba_check'],'title')
+
+    def test_only_known_locality_alias_with_exact_country_and_postcode(self):
+        signal=Signal(self.signal.employer,self.signal.title,'Gehrden')
+        addr=dict(addressLocality='Gehrden, Han',postalCode='30989',addressCountry='DE')
+        def check(**fields):
+            return self.precheck(signal,dict(self.job,jobLocation=dict(address={**addr,**fields})))
+        good=check()
+        self.assertEqual(good['ba_check'],'alias')
+        self.assertIn('ba_until',good)
+        for fields in [dict(postalCode='30159'),dict(postalCode=None),dict(addressCountry='AT'),
+                       dict(addressCountry=None),dict(addressLocality='Gehrden Mitte'),
+                       dict(addressLocality='Gehrden',postalCode='30159')]:
+            self.assertNotIn('ba_until',check(**fields))
+        exact=dict(address=dict(addressLocality='Gehrden',postalCode='30989'))
+        multi=dict(self.job,jobLocation=[exact,dict(address=addr)])
+        self.assertEqual(self.precheck(signal,multi)['ba_check'],'multiple')
+        multi['jobLocation'][0]=dict(address=dict(addressLocality='Celle'))
+        proof=self.precheck(signal,multi)
+        self.assertTrue(proof['location_list'])
+        self.assertEqual(proof['ba_check'],'alias')
+
+    def test_structural_reference_and_date_failures_are_distinct(self):
+        for fields,code in [(dict(url=self.ba+'/other'),'url'),
+                            (dict(identifier=dict(name=self.signal.employer,value='other')),'reference'),
+                            (dict(datePosted='2999-01-01'),'date'),(dict(validThrough='n/a'),'date'),
+                            (dict(datePosted='2020-01-01',validThrough='2019-12-31'),'date'),
+                            (dict(validThrough='2001-01-01'),'expired')]:
+            ev=self.precheck(self.signal,{**self.job,**fields})
+            self.assertEqual(ev['ba_check'],code)
+            self.assertNotIn('ba_until',ev)
+            self.assertEqual(len(self.urls),2)
+            row={}
+            d.project(row,'ref',datetime.now(timezone.utc).isoformat(),ev)
+            self.assertFalse(row['ba_eligible'])
+            self.assertEqual(row['source_details']['BA-Vorprüfung']['Zuordnung'],d.BA_CHECKS[code])
+            with self.assertRaises(ValueError):
+                d.project({},'ref',datetime.now(timezone.utc).isoformat(),dict(ev,ba_until=None))
+        self.assertEqual(self.precheck(self.signal,self.job,self.job)['ba_check'],'count')
+        self.local.assert_not_called()
+
+    def test_spent_provider_budget_does_not_look_like_zero_hits(self):
+        signal=self.no_route()
+        session=d.Session()
+        session.queries.update(['one','two','three'])
+        ev,_=d.discover(signal,'ref',session)
+        self.assertEqual((ev['ba_check'],ev['search_error'],ev['results']),('exact','query_limit',None))
+        self.assertFalse(any('wiby' in u for u in self.urls))
+        self.local.assert_not_called()
+
 
 class TransportTests(TestCase):
     def test_denials_stop_before_another_get(self):

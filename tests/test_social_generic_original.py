@@ -167,3 +167,13 @@ class GenericOriginalTests(TestCase):
         f.pages[f.site] = f.pages[f.site].split('<a href="/jobs')[0]
         self.assertEqual(d.discover(f.signal,'ref')[0]['disposition'],d.REVIEW)
         self.assertNotIn(self.link,f.urls)
+
+    def test_normalized_ba_title_only_allows_verified_parent(self):
+        self.job['title']='  Beratung\u00a0'
+        self.seed()
+        self.assertEqual(api.refresh_one(self.db,self.row()['recheck']),'review')
+        job=self.row()
+        self.assertIn('portal',job['actions'])
+        self.assertNotIn('original',job['actions'])
+        self.assertNotIn(self.link,self.f.urls)
+        self.assertIsNone(job['source_url'])

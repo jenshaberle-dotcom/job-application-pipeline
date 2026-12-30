@@ -99,6 +99,28 @@ and recheck its exact public parent destination. Never pass a client URL to a
 shell. Do not load the restricted frame in the automatic reader. Mark the manual
 handoff clearly and keep it out of successful original counts.
 
+## Generic BA identity precheck
+
+Require one structured posting at the observed canonical BA URL with the
+exact BA reference. Check both employer names, title, place and supplied
+dates. A different identifier stays unresolved in this generic route even
+when a separately verified source can corroborate its own vacancy number.
+Record formatting differences, shortened titles, field conflicts, ambiguous
+location lists and date failures separately. Do not infer expiry from a
+provider failure.
+
+NFC and horizontal whitespace normalization preserve punctuation, identifiers
+and legal forms. An approved locality alias requires a matching German
+postal code and country. These adjustments allow BA and employer research
+only. Retain the exact single-location checks for an original. Never expand
+a shortened title by guessing. Never infer an original from a parent site.
+
+A bulk acquisition shares one discovery session across up to five generic
+signals, with at most three distinct provider queries and two local model
+attempts, also bounded by the reader. A selected recheck starts a new
+session. Distinguish provider limits from empty results. An experiment
+sharing limits across independent rechecks must report that constraint.
+
 ## Discovery and transport
 
 A ranking over a known employer listing cannot discover an unknown employer.

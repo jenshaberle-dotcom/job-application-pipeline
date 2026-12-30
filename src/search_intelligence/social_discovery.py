@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import json
 import re
+import unicodedata
 from http.client import HTTPException
 from time import monotonic
 from hashlib import sha256
@@ -361,6 +362,97 @@ def prove_detail(signal, sensor, detail, board, legal):
                 identity=[signal.employer,signal.title,signal.town],**facts)
 
 
+BA_CHECKS = {
+    'exact':'BA-Referenz und Stellenangaben stimmen überein',
+    'format':'Nur Schreibformat abweichend · Original offen',
+    'alias':'Ortszusatz über PLZ zugeordnet · Original offen',
+    'count':'Keine eindeutige strukturierte BA-Anzeige',
+    'url':'BA-Detailadresse weicht ab',
+    'reference':'BA-Kennung fehlt oder weicht ab',
+    'employer':'Arbeitgeberangaben fehlen oder widersprechen sich',
+    'title':'Stellentitel fehlt oder weicht ab',
+    'short':'Gekürzter Titel · Stellenidentität offen',
+    'location':'Arbeitsort fehlt oder weicht ab',
+    'postal':'PLZ oder Land nicht eindeutig',
+    'multiple':'Keine eindeutige Zuordnung in der Ortsliste',
+    'date':'Datumsangaben unklar oder widersprüchlich',
+    'expired':'BA-Frist erreicht · Anzeige nicht freigegeben',
+}
+BA_OK = ('exact','format','alias')
+
+
+def presentation(text):
+    """Preserve words, case, legal form, numbers, punctuation and boundaries."""
+    if (not isinstance(text,str) or not text.strip() or len(text)>512
+            or any(c!='\t' and unicodedata.category(c) in ('Cc','Cf') for c in text)):
+        return None
+    return re.sub(r'[ \t\u00a0\u202f]+',' ',unicodedata.normalize('NFC',text)).strip(' ')
+
+
+def ba_check(signal, sensor, url, ref, today):
+    from .social_regional import ALIASES, postal_codes
+    if len(sensor.jobs)!=1 or not isinstance(sensor.jobs[0],dict):
+        return 'count'
+    job, = sensor.jobs
+    if job.get('url')!=url or sensor.url!=url:
+        return 'url'
+    marker = job.get('identifier')
+    if not isinstance(marker,dict) or marker.get('value')!=ref:
+        return 'reference'
+    org = job.get('hiringOrganization')
+    names = (marker.get('name'),org.get('name') if isinstance(org,dict) else None)
+    expected = presentation(signal.employer)
+    if not expected or any(presentation(n)!=expected for n in names):
+        return 'employer'
+    title = presentation(job.get('title'))
+    hint = presentation(signal.title)
+    if not title or not hint:
+        return 'title'
+    if title!=hint:
+        for short,long in ((title,hint),(hint,title)):
+            prefix = short.rstrip('.…').rstrip()
+            if prefix and short.endswith(('…','...')) and long.startswith(prefix):
+                return 'short'
+        return 'title'
+    result = 'exact' if job['title']==signal.title and names==(signal.employer,)*2 else 'format'
+    locations = job.get('jobLocation')
+    multi = isinstance(locations,list)
+    locations = locations if multi else [locations]
+    if not 1<=len(locations)<=50:
+        return 'multiple'
+    matches = 0
+    codes = postal_codes(signal.town).split()
+    for location in locations:
+        addr = location.get('address') if isinstance(location,dict) else None
+        town = presentation(addr.get('addressLocality')) if isinstance(addr,dict) else None
+        if not town:
+            return 'location'
+        if ALIASES.get(town,town)!=signal.town:
+            continue
+        postal = addr.get('postalCode')
+        if addr.get('addressCountry','DE')!='DE' or (postal and codes and postal not in codes):
+            return 'postal'
+        if town!=signal.town:
+            if addr.get('addressCountry')!='DE' or postal not in codes:
+                return 'postal'
+            result = 'alias'
+        elif addr['addressLocality']!=signal.town:
+            result = 'format'
+        matches += 1
+    if matches!=1:
+        return 'multiple' if multi else 'location'
+    try:
+        posted = datetime.fromisoformat(job['datePosted']).date() if 'datePosted' in job else None
+        until = datetime.fromisoformat(job['validThrough']).date() if job.get('validThrough') is not None else None
+    except (TypeError,ValueError):
+        return 'date'
+    if posted and (posted>today or (until and posted>until)):
+        return 'date'
+    if until and until<=today:
+        return 'expired'
+    return result
+
+
 def discover(signal, ref, session=None):
     session = session or Session()
     if not re.fullmatch('[A-Za-z0-9_-]{1,100}',ref):
@@ -371,25 +463,16 @@ def discover(signal, ref, session=None):
     session.blocked = session.failed = False
     try:
         sensor = session.page(url)
+        check = ba_check(signal,sensor,url,ref,datetime.now(timezone.utc).date())
+        ev['ba_check'] = check
+        if check not in BA_OK:
+            if check!='expired':
+                ev['obstacle'] = 'AMBIGUOUS'
+            return ev, BA_CHECKS[check]
         job, = sensor.jobs
-        locations = job['jobLocation']
-        if isinstance(locations,list):
-            # A single matching location can identify the organization, never
-            # the exact vacancy of a multi-site advertisement.
-            if not 1 <= len(locations) <= 50:
-                raise ValueError
-            matching = [v for v in locations if v['address']['addressLocality']==signal.town]
-            locations, = matching
+        if isinstance(job['jobLocation'],list):
             ev['location_list'] = True
-        if not (job['url']==url and job['identifier']['value']==ref
-                and job['identifier']['name']==job['hiringOrganization']['name']==signal.employer
-                and job['title']==signal.title and locations['address']['addressLocality']==signal.town):
-            raise ValueError
-        # Only a matching public BA observation can renew the fallback.
-        until = job.get('validThrough')
-        if until is not None and datetime.fromisoformat(until).date() <= datetime.now(timezone.utc).date():
-            return ev, 'BA-Frist erreicht · Anzeige nicht freigegeben'
-        ev['ba_until'] = until
+        ev['ba_until'] = job.get('validThrough')
         navigate(session,signal,sensor,ev)
     except (KeyError,ValueError,IndexError,TypeError,AttributeError,RecursionError):
         ev['obstacle'] = 'AMBIGUOUS'
@@ -449,7 +532,10 @@ def unbound_search(session, signal, ev, plan):
         return []
     safe, variants = plan
     available = [q for q in variants if q.casefold() not in session.queries and len(quote_plus(q))<=600]
-    if not available or len(session.queries)>=3:
+    if len(session.queries)>=3:
+        ev['search_error'] = 'query_limit'
+        return []
+    if not available:
         ev['search_error'] = 'duplicate_or_limit'
         return []
     first = advise(session, ev, 'query', safe, available, 0)
@@ -676,7 +762,8 @@ def follow(session, signal, sensor, ev, initial, target, *, bound, chooser=None)
                     any(social_documents.eligible(host,x,label) for x,label in doc.links.items())):
                 social_documents.compare(session,signal,sensor,ev,social_documents.BoardPage(u,doc.source))
                 return Page(u,employer_bound=True)
-            if (not ev.get('location_list') and len(details)==1 and doc.links[details[0]].strip()==signal.title
+            if (ev.get('ba_check')=='exact' and not ev.get('location_list')
+                    and len(details)==1 and doc.links[details[0]].strip()==signal.title
                     and u in observed and detail_path(u,details[0]) and not doc.frames):
                 detail = session.page(details[0])
                 proof = prove_detail(signal,sensor,detail,u,legal_doc.url)
@@ -727,6 +814,9 @@ def project(row, ref, checked, ev):
     if not 0 <= age < 86400 or ev['sensor']!=SENSOR+ref or ev['disposition'] not in (REVIEW,ORIGINAL):
         raise ValueError
     row['ba_eligible'] = False
+    check = ev.get('ba_check')
+    if check is not None and check not in BA_OK and ('ba_until' in ev or ev.get('verification') or ev.get('original')):
+        raise ValueError('unbound BA observation')
     if 'ba_until' in ev:
         until = ev['ba_until']
         row['ba_eligible'] = until is None or datetime.fromisoformat(until).date() > datetime.now(timezone.utc).date()
@@ -814,13 +904,20 @@ def project(row, ref, checked, ev):
         row['source_details']['Stellenanzeige als PDF'] = documents
         row['source_warning'] = warning
         row['review_reason'] = warning
+    if check is not None:
+        detail = {'Zuordnung':BA_CHECKS[check]}
+        if 'search_error' in ev:
+            detail['Suchanbieter'] = {'duplicate_or_limit':'Keine weitere zulässige Suchvariante',
+                'query_limit':'Suchlimit für diesen Lauf erreicht',
+                'unavailable':'Abruf nicht möglich','public_fields_unavailable':'Keine freigegebene Suchanfrage'}[ev['search_error']]
+        row['source_details']['BA-Vorprüfung'] = detail
     if ev['disposition']==ORIGINAL:
         # A rejected stored proof must never leave an original disposition behind.
         row['research_state']['disposition'] = REVIEW
         proof = ev['original']
         now = datetime.now(timezone.utc).date()
         identity = [row['company_name'],row['title'],row['city']]
-        if (level!=PORTAL or ev['obstacle'] or proof['identity']!=identity
+        if (check not in (None,'exact') or level!=PORTAL or ev['obstacle'] or proof['identity']!=identity
                 or ev.get('location_list') or proof.get('profile_proof')!=profile
                 or any(proof[k]!=ev[k] for k in ('sensor','entry','legal'))
                 or not detail_path(ev['entry'],proof['detail'])
