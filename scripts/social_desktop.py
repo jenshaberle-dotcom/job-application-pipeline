@@ -7,14 +7,14 @@ from threading import Thread
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from scripts.social_preview_server import server
+from scripts.social_preview_server import server, preview_connection
 from src.search_intelligence.social_preview import preview_payload
 from src.search_intelligence.social_portal import Portal, Signal
 from src.search_intelligence.social_direct import find_direct
 
 
 def original(db, url):
-    conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)
+    conn = preview_connection(db, 'ro')
     try:
         rows = preview_payload(conn)['job_readiness']
         if url and any(r.get('linked_candidate') == url for r in rows):

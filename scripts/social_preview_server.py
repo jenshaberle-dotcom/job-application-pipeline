@@ -15,9 +15,22 @@ from src.search_intelligence.social_portal import Portal, Signal
 from src.search_intelligence.social_preview import preview_payload, save_direct, save_review
 
 
+def preview_connection(db, mode):
+    # Connection-local scratch only. Preserve normal SQLite durability/journaling.
+    conn = sqlite3.connect(db.resolve().as_uri() + '?mode=' + mode, uri=True)
+    try:
+        conn.execute('PRAGMA temp_store=MEMORY')
+        if conn.execute('PRAGMA temp_store').fetchone() != (2,):
+            raise sqlite3.OperationalError('memory scratch unavailable')
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
 def refresh_one(db):
     """Recheck one previously approved direct route. No client-supplied URLs."""
-    conn = sqlite3.connect(db.resolve().as_uri() + '?mode=rw', uri=True)
+    conn = preview_connection(db, 'rw')
     try:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_direct'").fetchone():
             return 'empty'
@@ -75,7 +88,7 @@ def server(dist: Path, db: Path, archive=None):
                         if not 0 < size <= 8192 or self.headers.get_content_type() != 'application/json':
                             raise ValueError
                         self.connection.settimeout(4)
-                        with closing(sqlite3.connect(db.resolve().as_uri() + '?mode=rw', uri=True)) as conn:
+                        with closing(preview_connection(db, 'rw')) as conn:
                             store(conn, json.loads(self.rfile.read(size)))
                     except (ValueError, RecursionError):
                         return self.send_error(400)
@@ -85,7 +98,7 @@ def server(dist: Path, db: Path, archive=None):
                     return self.send_error(429)
                 next_allowed = monotonic() + 30
                 if action == 'search':
-                    with closing(sqlite3.connect(db.resolve().as_uri() + '?mode=rw', uri=True)) as conn:
+                    with closing(preview_connection(db, 'rw')) as conn:
                         result = acquire(conn, archive or db.parent.parent.parent / 'Cache' / SNAPSHOT, publish)
                 else:
                     result = {'status': refresh_one(db)}
@@ -106,7 +119,7 @@ def server(dist: Path, db: Path, archive=None):
                 self.end_headers()
                 return
             if self.path == '/api/v1/product-v1':
-                conn = sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)
+                conn = preview_connection(db, 'ro')
                 try:
                     data = json.dumps(enrich(conn, preview_payload(conn))).encode()
                 finally:

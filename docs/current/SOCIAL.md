@@ -90,6 +90,13 @@ and server requirements are historical. Keep the repository separate.
 - P4. Limit logs to 14 days and 500 MB, cache to 2 GB. Automatically clean
   disposable temporary files. No page archives, unbounded build artifacts or
   automatic deletion of personal data.
+  Preview enforces zero persistent HTTP logs and zero disk page archives.
+  SQLite temporary tables use connection-local memory. Never remove journals,
+  profiles, evidence, release files, Census inputs or unknown files. The shared
+  Document source budget is 128 MB (UTF-8 payload), WebView2 requests 64 MiB
+  disk cache. Browser-managed profile size is not a verified hard quota.
+  No disposable file producer is authorized by this policy. Any future writer
+  must enforce ownership and limits before writing.
 - P5. Close only application-owned processes gracefully on exit. Preserve
   shared services. No persistent watchdog, auto-login, autostart registration
   or changes to power settings.

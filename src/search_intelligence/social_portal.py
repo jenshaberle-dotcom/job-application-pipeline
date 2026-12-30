@@ -2,6 +2,8 @@
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 import json
+from threading import RLock
+from weakref import finalize
 import re
 from dataclasses import replace
 from urllib.parse import quote, urljoin, urlsplit
@@ -38,10 +40,33 @@ def ba_signals(api_key, endpoint_url=BA):
             yield row.get('referenznummer'), Signal(row['firma'], row['stellenangebotsTitel'], town, sensor_fields=ba_fields(row))
 
 
+class SourceBudget:
+    """Shared across concurrent lookups. Never evict evidence mid-verification."""
+    def __init__(self, limit=128_000_000):
+        self.limit = limit
+        self.used = 0
+        self.lock = RLock()
+
+    def reserve(self, owner, size):
+        with self.lock:
+            if size > self.limit - self.used:
+                raise Blocked("source cache capacity")
+            finalize(owner, self.release, size)
+            self.used += size
+
+    def release(self, size):
+        with self.lock:
+            self.used -= size
+
+
+_SOURCE_BUDGET = SourceBudget()
+
+
 class Document(HTMLParser):
     def __init__(self, url, body):
         super().__init__()
         self.url = url
+        _SOURCE_BUDGET.reserve(self, len(body.encode("utf-8")))
         self.source = body  # transient only, never serialized to the Preview database
         self.links = {}
         self.jobs = []
