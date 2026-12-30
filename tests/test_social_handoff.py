@@ -37,6 +37,40 @@ class HandoffTests(TestCase):
     def row(self):
         return h.issue(selectable(self.conn)[0],token)['job_readiness'][0]
 
+    def test_ba_fallback_bound_to_current_selection(self):
+        refs = ('12345-12345678-S', '12345-abc12345-S', '12345-abcde_1ab-2-S',
+                '12345-12345678-1234-S', '12345-abcdef01_JB1234567-S')
+        stamp = datetime.now(timezone.utc).isoformat()
+        for ref in refs:
+            save_review(self.conn, 'BA', ref, self.signal, stamp, 'review')
+        jobs = h.issue(selectable(self.conn)[0], token)['job_readiness']
+        self.assertEqual({job['ba_reference'] for job in jobs}, set(refs))
+        for job in jobs:
+            path = job['actions']['ba']
+            self.assertNotIn('original', job['actions'])
+            self.assertEqual(handoff(self.db, path, self.reader),
+                             ('ba', h.discovery.SENSOR + job['ba_reference'], None))
+            for bad in (path + '?url=https://other.de/', path.replace('/ba/', '/original/')):
+                self.assertRaises(ValueError, handoff, self.db, bad, self.reader)
+        self.conn.execute("UPDATE social_reviews SET checked='2021-01-01T00:00:00+00:00'")
+        self.conn.commit()
+        self.assertRaises(ValueError, handoff, self.db, path, self.reader)
+        self.assertNotIn('ba', self.row()['actions'])
+        self.reader.assert_not_called()
+
+    def test_ba_invalid_expired_or_verified(self):
+        job = self.seed()
+        for value in ('12345-12345678-S/other', 'https://other.de', '12345-abc%20-S',
+                      '12345-1234567_../bad-S', '12345-abcdef-xyz-S'):
+            self.assertNotIn('ba', h.destinations(dict(job, ba_reference=value)))
+        job['ba_reference'] = '12345-12345678-S'
+        job['research_state']['obstacle'] = h.discovery.EXPIRED
+        self.assertNotIn('ba', h.destinations(job))
+        job.update(source_url='https://jobs.example/detail/123', product_readiness_status='exact_match')
+        for kind in ('employer', 'ats'):
+            job['research_state'].update(kind=kind, verification=h.discovery.ORIGINAL, obstacle=None)
+            self.assertEqual(h.destinations(job), {'original': job['source_url']})
+
     def test_blocked_child_parent_only(self):
         job = self.seed()
         self.assertEqual(job['research_state']['verification'],PORTAL)

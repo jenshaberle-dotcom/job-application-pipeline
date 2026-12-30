@@ -29,12 +29,15 @@ defects and test counts as diagnostic leads pending revalidation. Preview is ope
 for testing only. After relevant validated iterations update the isolated Preview,
 protect unsaved input, verify process ownership and preserve the working rollback.
 
-During the 48-hour evaluation and until review, replace earlier remaining-budget
-targets with simultaneous limits. Count all work including closeout. Allow at most
-60 minutes per session, five hours minimum between regular starts, four sessions
-and four hours per Europe/Berlin day. Cap weekly quota consumption at five percentage
-points per session and fifteen per day with at least 30% reserve. Include prior
-usage and delayed readings. Separate account and project costs. Shorten work if
+The current evaluation limits supersede earlier session caps and waiting periods.
+Count all work including closeout. Allow at most four sessions, each up to 120
+minutes, and eight hours total per Europe/Berlin day. After a secured closeout
+resume without a mandatory wait if all limits permit. Limit account-wide daily
+consumption to exactly 100/7 percentage points of weekly quota, shared flexibly
+across sessions, and preserve at least 30% weekly reserve. Check before and after
+each turn. Allow conservatively for prior consumption on the current plan,
+concurrent usage, rounding and delayed readings. Keep historical plan usage
+separate. No purchases or plan changes. Separate account and project costs. Shorten work if
 uncertain. Keep unknowns null and record actual time, checks, blockers, stop reason
 and next registered run privately. Reconcile existing schedules before resuming.
 No duplicate tasks. NOVI verifies the privacy-reviewed branch backup and timing.

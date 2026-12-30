@@ -58,7 +58,7 @@
       "use": "entry"
     },
     "docs/current/REENTRY.md": {
-      "sha256": "b313e84ec4c0936371acaae49d92dac3906095c9ed510ce00fac2792fe22436c",
+      "sha256": "b24a311cbae15f5bfdb17eece4552f51975dce742a1005ef14af1d5fb9c049be",
       "use": "workflow"
     },
     "docs/current/REPOSITORY-IDENTITY.json": {

@@ -8,7 +8,8 @@ from . import social_discovery as discovery
 from .social_transport import endpoint, public_address
 
 COMPARISONS = ('linked_candidate','employer_url','comparison_url','board_url')
-EXTERNAL = ('portal','website','search','wiby')
+EXTERNAL = ('portal','website','search','wiby','ba')
+BA_REFERENCE = re.compile(r'[0-9]{4,6}-[A-Za-z0-9]{5,40}(?:_[A-Za-z0-9]{1,20})?(?:-[0-9]{1,8})?-S')
 SEARCH = 'https://duckduckgo.com/?q='
 
 
@@ -44,6 +45,9 @@ def destinations(job):
         return {}
     actions = {field:job[field] for field in COMPARISONS if job.get(field)}
     if job.get('recheck') and job['origin']=='BA':
+        ref = job.get('ba_reference','')
+        if BA_REFERENCE.fullmatch(ref) and state.get('obstacle')!=discovery.EXPIRED:
+            actions['ba'] = discovery.SENSOR+ref
         if level in (discovery.PORTAL,discovery.SITE) and job.get('parent_evidence'):
             actions[state['kind']] = job['parent_evidence']['entry']
         if 'Öffentliche Recherche · Wiby' in job.get('source_details',{}):
@@ -76,10 +80,17 @@ def lookup(conn, path, selectable, token):
         matches = [r for r in rows for k in (*COMPARISONS,'source_url') if r.get(k)==url]
         if len(matches)!=1:
             raise ValueError
-    if action in ('portal','website'):
-        version, ref, signal, _ = targets[job['recheck']['key']]
+    if action in ('portal','website','ba'):
+        target = targets.get(job['recheck']['key'])
+        if not target:
+            raise ValueError
+        version, ref, signal, _ = target
         if version != job['recheck']['version']:
             raise ValueError
+        if action=='ba':
+            if not BA_REFERENCE.fullmatch(ref) or url!=discovery.SENSOR+ref:
+                raise ValueError
+            return action,url,None
         return action,url,(signal,ref,job['parent_evidence'],job['research_state']['verification'])
     return action,url,None
 

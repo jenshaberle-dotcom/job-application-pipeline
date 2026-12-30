@@ -67,6 +67,8 @@ def selectable(conn):
         if not row or not re.fullmatch('[A-Za-z0-9_-]{1,100}',row[0]):
             continue
         ref, *route = row
+        if job['origin']=='BA':
+            job['ba_reference'] = ref
         opaque = token(['BA',ref])
         version = token([order, job, row])
         job['recheck'] = {'key': opaque, 'version': version}

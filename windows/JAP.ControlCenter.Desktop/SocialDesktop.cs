@@ -70,12 +70,13 @@ internal static class SocialDesktop
                                 || uri.Scheme != "https" || uri.Port != 443 || uri.UserInfo != "" || uri.Fragment != ""
                                 || url.Length > 4096 || Regex.IsMatch(url, @"[\s\\\x00-\x1f]"))
                                 throw new IOException("Ungültiges Ziel.");
-                            if (action is "search" or "wiby" or "portal" or "website")
+                            if (action is "ba" or "search" or "wiby" or "portal" or "website")
                             {
                                 if (testing || !e.IsUserInitiated) return;
                                 bool safe = action switch
                                 {
                                     "search" => Regex.IsMatch(url, @"\Ahttps://duckduckgo\.com/\?q=[a-zA-Z0-9%+_.~-]+\z"),
+                                    "ba" => Regex.IsMatch(url, @"\Ahttps://www\.arbeitsagentur\.de/jobsuche/jobdetail/[0-9]{4,6}-[A-Za-z0-9]{5,40}(?:_[A-Za-z0-9]{1,20})?(?:-[0-9]{1,8})?-S\z"),
                                     "wiby" => url == "https://wiby.me/",
                                     _ => Regex.IsMatch(url, @"\Ahttps://[a-z0-9.-]+\.de/[a-zA-Z0-9_/-]*\z")
                                 };

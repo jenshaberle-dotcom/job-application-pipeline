@@ -356,15 +356,124 @@ button, input { font: inherit; }
   }
 }
 
-/* Keep review-only rows in the Classic grid without empty application columns. */
-.social-mode .social-preview .ow-job-list > :is(.ow-job-list-head, button) {
-  grid-template-columns: 64px 116px minmax(165px, 1fr) 105px 95px !important;
-  min-width: 610px !important;
-  font-size: 12px;
+/* SOCIAL uses the existing DeepOcean palette, including native form controls. */
+.social-mode {
+  --ow-muted: #b7d1df;
+  color-scheme: dark;
 }
+.social-mode .ow-topline { height: auto; min-height: 54px; padding-block: 8px; flex-wrap: wrap; gap: 8px; }
+.social-mode .ow-topline > div, .social-mode .ow-filter-row { align-items: center; flex-wrap: wrap; }
+.social-mode .ow-topline-actions { min-width: 0; justify-content: flex-end; }
+.social-mode .ow-topline span, .social-mode .ow-page-header p,
+.social-mode .ow-job-list-head :is(span,button), .social-mode .ow-job-name small,
+.social-mode .ow-location b, .social-mode .ow-facts :is(span,b),
+.social-mode .social-preview .ow-job-list > button .ow-observed,
+.social-mode .ow-job-detail small { font-size: 13px; line-height: 1.45; }
+.social-mode .ow-topline [role=status] { overflow-wrap: anywhere; white-space: normal; }
+.social-mode .ow-job-toolbar { flex-wrap: wrap; }
+.social-mode .ow-search input { font-size: 14px; min-width: 0; }
+.social-mode .ow-search input::placeholder { color: #b7d1df; opacity: 1; }
+.social-mode .social-preview { grid-template-columns: minmax(0, 1.6fr) minmax(345px, 1fr); }
+.social-mode .social-preview .ow-job-list > :is(.ow-job-list-head,button) {
+  grid-template-columns: 68px 108px minmax(0,1fr) 92px 86px !important;
+  gap: 8px;
+  min-width: 0 !important;
+  font-size: 14px;
+  padding: 12px;
+}
+.social-mode .ow-job-list > button > *, .social-mode .ow-job-name :is(b,small),
+.social-mode .ow-job-detail, .social-mode .ow-location b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  line-height: 1.45;
+}
+.social-mode .ow-job-name b { font-size: 15px; overflow: visible; }
+.social-mode .ow-job-list > button > strong { font-size: 13px; }
 .social-mode .social-preview .ow-job-list > button > :is(.ow-published,.ow-gate-state,span:last-child) {
   display: none !important;
 }
 .social-mode .social-preview .ow-job-list-head span:last-child,
 .social-mode .social-preview .ow-job-list > button .ow-observed { display: block !important; }
-.social-mode .social-preview .ow-job-detail > p { line-height: 1.55; color: #bdd3e1; }
+.social-mode .ow-job-detail { position: sticky; top: 68px; max-height: calc(100vh - 80px); padding: 16px; }
+.social-mode .ow-job-detail .ow-detail-head h2 { font-size: 21px; line-height: 1.25; }
+.social-mode .ow-job-detail p, .social-mode .ow-job-detail summary { font-size: 14px; color: #d1e5ef; }
+.social-mode .ow-job-detail summary { cursor: pointer; padding: 6px 0; }
+.social-mode .ow-job-detail .ow-facts { grid-template-columns: 1fr; }
+.social-mode .ow-job-detail .ow-facts > div { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
+.social-mode :is(.ow-job-detail,.ow-filter-row,.ow-topline,dialog) button,
+.social-mode .ow-job-detail a {
+  display: inline-block;
+  min-height: 36px;
+  background: #12394e;
+  color: #f3faff;
+  border: 1px solid #5797b7;
+  border-radius: 7px;
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+.social-mode dialog :is(input,select,option) {
+  background: #061925;
+  color: #f3faff;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid #5797b7;
+  border-radius: 5px;
+  font: inherit;
+}
+.social-mode :is(.ow-job-detail,.ow-filter-row,.ow-topline,dialog) button:hover:not(:disabled),
+.social-mode .ow-job-detail a:hover { background: #20536b; color: white; }
+.social-mode .ow-job-detail .social-vacancy a {
+  display: grid;
+  gap: 3px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 750;
+  color: #062233;
+  background: #64ddff;
+  border-color: #64ddff;
+  padding: 11px;
+  margin-bottom: 10px;
+}
+.social-mode .ow-job-detail .social-vacancy a:hover { background: #a2ecff; color: #062233; }
+.social-mode .social-vacancy a small { color: inherit; font-weight: 550; }
+.social-mode :is(button,a,summary,select,input):focus-visible {
+  outline: 3px solid #ffd478;
+  outline-offset: 2px;
+}
+.social-mode .ow-job-list > button:focus-visible { outline-offset: -4px; }
+.social-mode :is(.ow-job-detail,.ow-filter-row,.ow-topline,dialog) button:disabled {
+  background: #233a48;
+  color: #c9dce7;
+  border-color: #668598;
+  opacity: 1;
+  cursor: not-allowed;
+}
+@media (max-width: 1210px) {
+  .social-mode .ow-sidebar { display: none; }
+  .social-mode .ow-content-shell { margin-left: 0; }
+  .social-mode .ow-main { padding: 12px; }
+}
+@media (max-width: 1090px), (min-width: 1211px) and (max-width: 1350px) {
+  .social-mode .social-preview .ow-job-list > :is(.ow-job-list-head,button) {
+    grid-template-columns: 56px 90px minmax(0,1fr) 77px 82px !important;
+    gap: 6px;
+    padding: 10px 8px;
+  }
+}
+@media (max-width: 920px) {
+  .social-mode .social-preview { grid-template-columns: minmax(0,1fr); }
+  .social-mode .social-preview .ow-job-list { max-height: 36vh; overflow: auto; }
+  .social-mode .social-preview .ow-job-detail { position: static; max-height: none; }
+  .social-mode .ow-topline { position: static; }
+  .social-mode .ow-search { width: 100%; }
+}
+@media (max-width: 600px) {
+  .social-mode .social-preview .ow-job-list > .ow-job-list-head { display: none; }
+  .social-mode .social-preview .ow-job-list > button { grid-template-columns: 1fr 1fr !important; }
+  .social-mode .ow-job-name { grid-column: 1 / -1; }
+}

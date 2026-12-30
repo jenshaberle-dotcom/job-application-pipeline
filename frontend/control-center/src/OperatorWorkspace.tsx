@@ -708,6 +708,30 @@ const researchLabels: Record<string,string> = {
   AMBIGUOUS:"Mehrdeutige Zuordnung", UNCONFIRMED:"Zuordnung offen", TENANT_UNPROVEN:"Portalbetreiber ungeklärt",
 };
 
+function signedPath(job:Job, action:string) {
+  const path = job.actions?.[action];
+  const age = Date.now() - Date.parse(job.last_checked || "");
+  return age >= 0 && age < 86400000 && path?.startsWith("/open/"+action+"/")
+    && /^\/open\/[a-z_]+\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(path) ? path : undefined;
+}
+
+function VacancyAction({job}:{job:Job}) {
+  const state = job.research_state;
+  const verified = state?.verification === "ORIGINAL_VERIFIED" && job.source_url;
+  const original = verified && signedPath(job,"original");
+  const ba = !verified && job.origin === "BA" && job.product_readiness_status === "review"
+    && signedPath(job,"ba");
+  const href = original || ba;
+  const source = ba ? "BA-Anzeige · Original offen"
+    : state?.kind === "ats" ? "Bestätigtes Bewerberportal · Stellenanzeige"
+    : "Bestätigte Originalstelle";
+  return <div className="social-vacancy">
+    {href ? <a href={href} target="_blank" rel="noopener noreferrer">
+      <span>Stellenanzeige öffnen ↗</span><small>{source}</small>
+    </a> : <p>Keine aktuell geprüfte Anzeige verfügbar.</p>}
+  </div>;
+}
+
 function ResearchActions({job}:{job:Job}) {
   const state = job.research_state;
   if (!state) return null;
@@ -715,8 +739,8 @@ function ResearchActions({job}:{job:Job}) {
   const age = Date.now() - Date.parse(job.last_checked || "");
   const fresh = age >= 0 && age < 86400000;
   function link(action:string, text:string) {
-    const path = job.actions?.[action];
-    return fresh && path && path.startsWith("/open/"+action+"/") && /^\/open\/[a-z_]+\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(path)
+    const path = signedPath(job,action);
+    return path
       ? <p><a className="ow-primary-link" href={path} target="_blank" rel="noopener noreferrer">{text} ↗</a></p> : null;
   }
   return <section aria-label="Quellenprüfung">
@@ -724,7 +748,6 @@ function ResearchActions({job}:{job:Job}) {
       Nachweis: {label(state.verification)}<br/>
       Hindernis: {state.obstacle ? label(state.obstacle) : "keines gemeldet"}{state.blocked_hop==="frame" ? " im eingebetteten Portal" : ""}<br/>
       Ergebnis: {label(state.disposition)}</p>
-    {state.verification==="ORIGINAL_VERIFIED" && job.source_url && link("original","Originalstelle öffnen")}
     {state.verification==="EMPLOYER_PORTAL_VERIFIED" && link("portal","Karriereseite manuell prüfen")}
     {state.verification==="EMPLOYER_WEBSITE_VERIFIED" && link("website","Arbeitgeberseite manuell prüfen")}
     {link("linked_candidate","Detail mit BA vergleichen")}
@@ -859,7 +882,7 @@ function Jobs({
     <header className="ow-page-header">
       <div>
         {socialPreview ? <><span>JAP Classic Preview · Region Hannover</span><h1>SOCIAL · Stellenprüfung</h1>
-        <p>Gespeicherter Stand. Nur bestätigte Originalstellen lassen sich öffnen. Offene und ausgeschlossene Hinweise bleiben zur Prüfung sichtbar.</p></> : <><span>Review surface</span>
+        <p>Gespeicherter Stand. Wenn das Original fehlt, lässt sich eine verfügbare BA-Anzeige öffnen. Offene und ausgeschlossene Hinweise bleiben zur Prüfung sichtbar.</p></> : <><span>Review surface</span>
         <h1>All Jobs</h1>
         <p>
           Current employer-origin vacancies only. Market sensors and historical jobs remain auditable outside this review list.
@@ -914,7 +937,7 @@ function Jobs({
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Title, employer, location…"
+            placeholder={socialPreview ? "Titel, Arbeitgeber, Ort…" : "Title, employer, location…"}
           />
         </label>
 
@@ -979,7 +1002,7 @@ function Jobs({
 
             <span className="ow-job-name">
               <b>{job.title || "Untitled job"}</b>
-              <small>{socialPreview && job.profile_fit_decision && decisions[job.profile_fit_decision] + " | "}{employerName(job)}</small>
+              <small>{socialPreview && job.profile_fit_decision && "Profil: " + decisions[job.profile_fit_decision] + " | "}{employerName(job)}</small>
             </span>
 
             <span className="ow-location">
@@ -1019,13 +1042,14 @@ function Jobs({
         })}
 
         {filtered.length === 0 &&
-          <p className="ow-empty">No jobs match this filter.</p>}
+          <p className="ow-empty">{socialPreview ? "Keine Stellen für diesen Filter." : "No jobs match this filter."}</p>}
       </div>
 
       {selected
         ? socialPreview ? <aside className="ow-job-detail">
           <div className="ow-detail-head"><span>{selected.origin}</span><h2>{selected.title}</h2><p>{selected.company_name} · {selected.city}</p></div>
           <section className="ow-facts"><div><span>Letzte Prüfung</span><b>{new Date(selected.last_checked || "").toLocaleString("de-DE")}</b></div></section>
+          <VacancyAction job={selected}/>
           {selected.recheck && <button type="button" disabled={checking} onClick={() => {
             setActiveKey(selected.recheck?.key);
             onRecheck(selected);
@@ -1636,12 +1660,12 @@ export default function OperatorWorkspace() {
   return <div className={socialPreview ? "ow-shell social-mode" : "ow-shell"}>
     <aside className="ow-sidebar">
       <div className="ow-brand"><div>DO</div><span><b>{socialPreview ? "JAP Classic" : "Deep Ocean"}</b><small>{socialPreview ? "Preview" : "Intelligence"}</small></span></div>
-      <nav aria-label="Primary navigation">{navItems.filter(item => !socialPreview || item.id === "jobs").map((item, index) => <div key={item.id} className={index === 5 ? "ow-nav-break" : undefined}><button type="button" className={view === item.id ? "active" : ""} onClick={() => item.id === "jobs" ? openJobs(null) : setView(item.id)}><i>{item.glyph}</i><span>{item.label}</span>{navBadges[item.id] != null && <b>{navBadges[item.id]}</b>}</button></div>)}</nav>
-      <footer><span><i /> {socialPreview ? "Lokale Daten" : "Live data"}</span><small>Review-first · no automatic applications</small></footer>
+      <nav aria-label="Primary navigation">{navItems.filter(item => !socialPreview || item.id === "jobs").map((item, index) => <div key={item.id} className={index === 5 ? "ow-nav-break" : undefined}><button type="button" className={view === item.id ? "active" : ""} onClick={() => item.id === "jobs" ? openJobs(null) : setView(item.id)}><i>{item.glyph}</i><span>{socialPreview ? "Stellen" : item.label}</span>{navBadges[item.id] != null && <b>{navBadges[item.id]}</b>}</button></div>)}</nav>
+      <footer><span><i /> {socialPreview ? "Lokale Daten" : "Live data"}</span><small>{socialPreview ? "Keine automatische Bewerbung" : "Review-first · no automatic applications"}</small></footer>
     </aside>
     <div className="ow-content-shell">
       <header className="ow-topline">
-        <div><b>{navItems.find((item) => item.id === view)?.label}</b><span>{socialPreview ? "Lokaler Prüfstand" : "Live job data"}</span></div>
+        <div><b>{socialPreview ? "Stellen" : navItems.find((item) => item.id === view)?.label}</b><span>{socialPreview ? "Lokaler Prüfstand" : "Live job data"}</span></div>
         <div className="ow-topline-actions">
           {socialPreview && <><span role="status">{notice}</span>
             <button type="button" disabled={checking || refreshing} onClick={() => void searchSocial()}>
