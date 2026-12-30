@@ -72,7 +72,7 @@ class DailyTests(TestCase):
         self.save(first)
         def status():
             return d.project(self.db,[])['sources'][0]
-        self.assertEqual(status()['delta']['added'],1)
+        self.assertEqual(status()['delta'],dict(baseline=True,added=0,changed=0,missing=0))
         self.save(first)
         self.assertEqual(sum(status()['delta'].values()),0)
         d.save(self.db,OFFICE,NAME,None,STAMP.isoformat(),'gesperrt',True)
@@ -104,7 +104,35 @@ class DailyTests(TestCase):
             self.assertGreater(row['affinity_preview_score'],0)
             self.assertIn('Gleichwertigkeit offen',row['formal_reason'])
 
-    def test_no_unrelated_or_mixed_scope(self):
+    def test_explicit_last_vacancy_disappears_only_with_two_empty_witnesses(self):
+        self.save(self.proofs())
+        other={'4567__1':dict(self.data['1234__1'],departmentLink='/dienststellen/andere.html')}
+        self.s.pages={d.land.LIST:SimpleNamespace(links={OFFICE:NAME})}
+        self.office.links={}
+        self.office.source=NAME+' Derzeit haben wir keine offenen Stellen.'
+        self.office.frames=[]
+        self.office.jobs=[]
+        for text in [NAME, NAME+' Fehler. Aktuell keine Stellen.',NAME+' Aktuell keine Stellen für diese Auswahl.']:
+            with patch.object(self.office,'source',text):
+                self.assertRaises(ValueError,d.inspect,self.s,other,OFFICE,NAME,[],STAMP.date(),True)
+        self.assertRaises(ValueError,d.inspect,self.s,self.data,OFFICE,NAME,[],STAMP.date(),True)
+        self.assertRaises(ValueError,d.inspect,self.s,other,OFFICE,NAME,[],STAMP.date())
+        result=d.inspect(self.s,other,OFFICE,NAME,[],STAMP.date(),True)
+        self.assertEqual(result,{})
+        d.save(self.db,OFFICE,NAME,result,STAMP.isoformat(),complete=True)
+        src=d.project(self.db,[])['sources'][0]
+        self.assertEqual((src['status'],src['count'],src['delta']['missing']),('grün',0,1))
+
+    def test_mixed_list_checks_all_ids_and_only_opens_social(self):
+        second=URL.replace('1234','4567')
+        self.office.links[second]='Verwaltung'
+        self.office.source+=' Stellennummer: 4567'
+        self.data['4567__1']=dict(self.data['1234__1'],jobLink=d.endpoint(second).path,kurzbezeichnung='Verwaltung')
+        self.assertEqual(list(self.proofs()),['1234'])
+        self.office.links.pop(second)
+        self.assertRaises(ValueError,self.proofs)
+
+    def test_no_unrelated_scope(self):
         self.data['1234__1']['kurzbezeichnung']='Hausmeister'
         self.assertRaises(ValueError,self.proofs)
 

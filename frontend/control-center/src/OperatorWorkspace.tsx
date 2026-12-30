@@ -185,13 +185,13 @@ type ProductPayload = {
   };
   daily?: {
     start?:string; end?:string; phase?:string; due:string; errors?:string[];
-    ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number; deferred?:number;
+    ba_baseline?:boolean; member_baseline?:boolean; ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number; deferred?:number;
     model?:Array<{stage:string; choices:number; choice:number|null}>;
     hints:Array<{employer:string;place:string;homepage:string;checked:string}>;
     sources:Array<{id:string; employer:string;office:string;success:string|null;due:string;status:string;
       count:number|null;previous:number;error:string;attempt:string;version:number;
       last_items?:Array<{number:string;title:string;city:string}>;
-      delta:null|{added:number;changed:number;missing:number}}>;
+      delta:null|{baseline?:boolean;added:number;changed:number;missing:number}}>;
   };
   ba_market?: {
     checked:string; last_success?:string; unique:number; raw:number; duplicate:number; invalid:number; offer:number;
@@ -815,8 +815,8 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
     <h2>Connectoren · Landesportal</h2>
     <p>Start {fmt(daily.start)} · {daily.end ? "Ende " + fmt(daily.end) : "Lauf ohne Abschluss · " + (daily.phase || "offen")}
       {" · "}Nächster Tageslauf {daily.due} bei geöffneter App, sonst beim nächsten Start.</p>
-    <p>BA-Hinweise {daily.ba ?? "offen"} · neu {daily.new_ba ?? "offen"} · Verzeichniseinträge {daily.members ?? "offen"}
-      {" · "}neu {daily.new_members ?? "offen"} · Wiederverwendete Wege {daily.reused ?? "offen"} · Zurückgestellt {daily.deferred ?? "offen"}</p>
+    <p>BA-Hinweise {daily.ba ?? "offen"} · {daily.ba_baseline ? "Erstbestand" : "neu " + (daily.new_ba ?? "offen")} · Verzeichniseinträge {daily.members ?? "offen"}
+      {" · "}{daily.member_baseline ? "Erstbestand" : "neu " + (daily.new_members ?? "offen")} · Wiederverwendete Wege {daily.reused ?? "offen"} · Zurückgestellt {daily.deferred ?? "offen"}</p>
     <p>Lokales Qwen · {daily.model?.map(m => m.stage + " " + (m.choice == null ? "ohne gültige Antwort" : "Auswahl " + (m.choice+1) + " von " + m.choices)).join(" · ") || "kein Aufruf"}</p>
     {!!daily.errors?.length && <p role="alert">{daily.errors.join(" · ")}</p>}
     <p>Nur vollständig geprüfte Dienststellen liefern Änderungen. „Verschwunden“ bezieht sich auf die letzte vollständige Liste. Fehlende Prüfung bleibt offen.</p>
@@ -825,7 +825,7 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
       <h3><span style={{color:src.status==="grün"?"#70e2bc":src.status==="rot"?"#ff9696":"#fbd079"}}>● {src.status}</span> · {src.employer}</h3>
       <p>{src.office} · v{src.version} · {src.id.slice(0,12)}</p>
       <p>Versuch {fmt(src.attempt)} · Letzter Erfolg {fmt(src.success)} · Fällig {src.due}</p>
-      <p>Aktuell bestätigt {src.count ?? "offen"} · Neu {src.delta?.added ?? "–"} · Geändert {src.delta?.changed ?? "–"} · Verschwunden {src.delta?.missing ?? "–"}</p>
+      <p>Aktuell bestätigt {src.count ?? "offen"} · {src.delta?.baseline ? "Erstbestand" : <>Neu {src.delta?.added ?? "–"} · Geändert {src.delta?.changed ?? "–"} · Verschwunden {src.delta?.missing ?? "–"}</>}</p>
       {src.error && <p>{src.error} · Letzter gespeicherter Bestand {src.previous}</p>}
       {!!src.last_items?.length && <details><summary>Letzter Stand · derzeit unbestätigt</summary>
         {src.last_items.map(item => <p key={item.number}>{item.title} · {item.city} · Nr. {item.number}</p>)}

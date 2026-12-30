@@ -161,6 +161,17 @@ def item_proof(doc, office, name, url, row, today):
                 posted=start.isoformat(),requirement=requirement,hash=sha256(text.encode()).hexdigest())
 
 
+def empty_list(page):
+    """Require a positive assertion of absence on a complete, unfiltered listing."""
+    text = visible(page.source)
+    return (not page.frames and not page.jobs and not page.challenge
+            and not re.search(r'weitere stellen|mehr laden|nächste seite|suchergebnis|fehler|wartung|filter aktiv',text)
+            and not re.search(r'(?i)rel=["\x27]next|\bdata-(?:page|offset|load-more)\b',page.source)
+            and bool(re.search(r'\b(?:derzeit|aktuell|zurzeit|momentan) (?:haben wir |sind |gibt es |liegen )?'
+                               r'keine (?:offenen |aktuellen )?(?:stellenangebote|stellenausschreibungen|stellen)\b'
+                               r'(?: zu besetzen| vorhanden| verfügbar| ausgeschrieben)?(?:[.!]|$)',text)))
+
+
 def inspect(session, data, office_url, name, trace, today, reuse=False):
     """No persisted address may cause a request without fresh index binding."""
     if not land.OFFICE.fullmatch(office_url) or not clean(name):
@@ -180,15 +191,28 @@ def inspect(session, data, office_url, name, trace, today, reuse=False):
         rows[url] = v
     if len({land.DETAIL.fullmatch(u)[1] for u in rows})!=len(rows):
         raise ValueError('Mehrdeutige Stellenkennung')
-    if not rows or len(rows)>4 or not all(social_role(v['kurzbezeichnung']) for v in rows.values()):
-        raise ValueError('Liste leer oder Prüflimit erreicht')
+    # Empty and mixed lists need a second, independent coverage check.
+    if not rows and (not reuse or not data or land.LIST not in session.pages
+                     or session.pages[land.LIST].links.get(office_url,'').strip()!=name):
+        raise ValueError('Leere Dienststelle nicht erneut verknüpft')
     office = session.page(office_url)
     listed = {url for url in office.links if url.startswith(land.LAND+'stellenausschreibungen/')}
     ids = re.findall(r'stellennummer:\s*(\d+)',visible(office.source))
     if (office.challenge or office.canonicals!=[office_url] or listed!=set(rows)
             or sorted(ids)!=sorted(land.DETAIL.fullmatch(url)[1] for url in listed)):
         raise ValueError('Dienststellenliste unvollständig')
-    order = list(rows)
+    if (name.casefold() not in visible(office.source) or getattr(office,'frames',[])
+            or re.search(r'(?i)rel=["\x27]next|\bdata-load-more\b',office.source)):
+        raise ValueError('Dienststelle nicht vollständig bestätigt')
+    if not rows:
+        if not reuse or not empty_list(office):
+            raise ValueError('Leere Liste unbestätigt')
+        return {}
+    if any(office.links[u].strip()!=v['kurzbezeichnung'].strip() for u,v in rows.items()):
+        raise ValueError('Abweichender Titel in der Liste')
+    order = [u for u,v in rows.items() if social_role(v['kurzbezeichnung'])]
+    if not order or len(order)>4:
+        raise ValueError('SOCIAL-Umfang ungeklärt oder Prüflimit erreicht')
     if not reuse:
         order = rank(order,[rows[u]['kurzbezeichnung'].strip() for u in order],trace,'Anzeige')
     proofs = {}
@@ -219,10 +243,10 @@ def setup(conn):
             employer TEXT, place TEXT, home TEXT, checked TEXT, PRIMARY KEY(employer,place))''')
 
 
-def save(conn, office, name, proofs, stamp, error='', restricted=False):
+def save(conn, office, name, proofs, stamp, error='', restricted=False, *, complete=False):
     key = identity(office,name)
     with conn:
-        if not proofs:
+        if proofs is None or error or (not proofs and not complete):
             # No error, missing feed or empty index can erase an older snapshot.
             conn.execute("""INSERT INTO daily_source VALUES(?,?,?,?,NULL,?,?,'{}',NULL)
               ON CONFLICT(id) DO UPDATE SET attempted=excluded.attempted,
@@ -231,8 +255,10 @@ def save(conn, office, name, proofs, stamp, error='', restricted=False):
             return
         previous = conn.execute('SELECT jobs FROM daily_source WHERE id=?',(key,)).fetchone()
         old = json.loads(previous[0]) if previous else {}
-        delta = dict(added=len(proofs.keys()-old.keys()),missing=len(old.keys()-proofs.keys()),
-                     changed=sum(old[k]!=proofs[k] for k in old.keys() & proofs.keys()))
+        baseline = not conn.execute('SELECT success FROM daily_source WHERE id=? AND success IS NOT NULL',(key,)).fetchone()
+        delta = (dict(baseline=True,added=0,changed=0,missing=0) if baseline else
+                 dict(added=len(proofs.keys()-old.keys()),missing=len(old.keys()-proofs.keys()),
+                     changed=sum(old[k]!=proofs[k] for k in old.keys() & proofs.keys())))
         conn.execute('INSERT OR REPLACE INTO daily_source VALUES(?,?,?,?,?,?,?,?,?)',
                      (key,name,office,stamp,stamp,'grün','',json.dumps(proofs),json.dumps(delta)))
 
@@ -262,6 +288,7 @@ def refresh(conn, summary, session=None):
     summary['reused'] = 0
     for office,name in targets[:4]:
         required = 1 + sum(isinstance(r,dict) and r.get('departmentLink')==endpoint(office).path
+                           and social_role(str(r.get('kurzbezeichnung')))
                            for r in data.values())
         if (s.reader.stopped or s.reader.requests+required>14
                 or s.reader.deadline and monotonic()+required>=s.reader.deadline):
@@ -281,7 +308,7 @@ def refresh(conn, summary, session=None):
             if s.blocked or s.failed or isinstance(exc,Blocked):
                 break
             continue
-        save(conn,office,name,proofs,now().isoformat())
+        save(conn,office,name,proofs,now().isoformat(),complete=True)
         summary['verified'] += len(proofs)
     summary['http'] = s.reader.requests
 
@@ -295,12 +322,13 @@ def collect_members(conn, summary):
     with conn:
         conn.executemany('INSERT OR REPLACE INTO directory_hint VALUES(?,?,?,?)',
                          [(n,t,u,stamp) for (n,t),u in rows.items()])
-    summary.update(members=len(rows),new_members=len(rows.keys()-previous))
+    summary.update(members=len(rows),member_baseline=not previous,new_members=len(rows.keys()-previous) if previous else 0)
 
 
 def market(conn, summary):
     from . import social_market as ba
     import os
+    first = not conn.execute("SELECT 1 FROM sqlite_master WHERE name='ba_market'").fetchone()
     cursor = ba.resume(conn)
     stats = {}
     signals = ba.collect(os.getenv('BA_API_KEY','jobboerse-jobsuche'),cursor=cursor,
@@ -309,7 +337,7 @@ def market(conn, summary):
     ba.store(conn,signals,stamp,stats)
     stats.update(unique=len(signals),attempted=0)
     ba.checkpoint(conn,cursor,stats,stamp)
-    summary.update(ba=len(signals),new_ba=stats['inserted'])
+    summary.update(ba=len(signals),ba_baseline=first,new_ba=0 if first else stats['inserted'])
     if stats['errors']:
         summary['errors'].append('BA · Teilabruf')
 
