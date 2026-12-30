@@ -276,6 +276,11 @@ the action on a failed recheck. No Wiby or inference fallback on this path.
 The current return path is narrow and manual. It cannot establish general
 search completeness, automatically discover the board or confirm a vacancy.
 
+When a verified BA organization profile lists no homepage, keep the eligible
+public brief for manual comparison. Explain the missing binding and suppress
+board input. Reject even a signed board submission for that observation before
+any request. A selected recheck can refresh the profile evidence.
+
 For an HTTP homepage listed identically in both the BA posting and its bound
 organization profile, compare the host with the observed board on the same
 two-label German domain, allowing only the www prefix on the HTTP reference.

@@ -998,6 +998,8 @@ def project(row, ref, checked, ev):
                 raise ValueError
         documents, warning = social_documents.projection(ev)
     row['research_state'] = {k:ev[k] for k in ('kind','verification','obstacle','disposition')}
+    if not level and ev.get('profile_status')=='missing':
+        row['research_state']['profile_home_missing'] = True
     if ev.get('blocked_hop')=='frame':
         row['research_state']['blocked_hop'] = 'frame'
     row['source_details'] = {'Öffentliche Recherche · Wiby':fields}

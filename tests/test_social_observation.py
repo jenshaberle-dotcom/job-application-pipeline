@@ -74,6 +74,29 @@ class ObservationTests(TestCase):
             self.assertIsNone(row['source_url'])
             self.assertEqual(row['research_state']['obstacle'],'ACCESS_RESTRICTED')
 
+    def test_missing_home_preserves_brief_but_rejects_board_before_io(self):
+        f = self.f
+        profile = f.job['hiringOrganization']['sameAs']
+        original = f.pages[profile]
+        f.pages[profile] = original.split('<a id="agdarstellung-websitelink')[0]
+        evidence = f.run_case()
+        self.assertEqual(evidence['profile_status'], 'missing')
+        server.social_linked.save(self.c, f.ref, self.stamp, evidence)
+        row = self.payload()[0]
+        self.assertTrue(row['research_state']['profile_home_missing'])
+        self.assertEqual(row['public_brief'], self.job['public_brief'])
+        self.assertIsNone(row['research_state']['verification'])
+        f.calls.clear()
+        for choice in (self.selection, row['recheck']):
+            self.assertRaises(server.SelectionConflict, server.check_observation, self.db, choice, f.board)
+        self.assertFalse(f.calls)
+        self.assertEqual(self.payload()[0], row)
+        f.pages[profile] = original
+        self.assertEqual(server.refresh_one(self.db, row['recheck']), 'review')
+        fresh = self.payload()[0]
+        self.assertNotIn('profile_home_missing', fresh['research_state'])
+        self.assertEqual(server.check_observation(self.db, fresh['recheck'], f.board), 'portal')
+
     def test_only_native_single_observation_no_free_url(self):
         with server.server(self.tmp,self.db) as http:
             self.assertEqual(http.observe(self.cmd),'invalid')

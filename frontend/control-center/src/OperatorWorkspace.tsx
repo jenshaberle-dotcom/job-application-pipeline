@@ -16,7 +16,7 @@ type Job = {
   public_query?: string;
   ba_partner?: boolean;
   public_brief?: { Arbeitgeber: string; Stelle: string; Ort: string; BA: string };
-  research_state?: { kind:string; verification?:string; obstacle?:string; disposition:string; blocked_hop?:string };
+  research_state?: { kind:string; verification?:string; obstacle?:string; disposition:string; blocked_hop?:string; profile_home_missing?:boolean };
   recheck?: { key: string; version: string };
   employer_url?: string;
   linked_candidate?: string;
@@ -810,7 +810,10 @@ function PublicResearch({job, checking}:{job:Job; checking:boolean}) {
     <p>Optional für NOVI oder eine Websuche. Prüfe den Text vor dem Kopieren. JAP sendet ihn nicht automatisch.</p>
     <textarea aria-label="Öffentlicher Recherchetext" readOnly value={brief} rows={7}
       onFocus={event => event.currentTarget.select()}/>
-    {desktopMessages() && !checking && [key,version].every(v => /^[a-f0-9]{64}$/.test(v)) && <>
+    {job.research_state?.profile_home_missing ? <p role="status">
+      Im BA-Profil fehlt die Website des Arbeitgebers. JAP kann einen gefundenen Link deshalb nicht zuordnen.
+      Vergleiche die Anzeige manuell. Wenn sich das Profil ändert, prüfe die Stelle erneut.
+    </p> : desktopMessages() && !checking && [key,version].every(v => /^[a-f0-9]{64}$/.test(v)) && <>
       <p>Hast du eine öffentliche Stellenliste gefunden? JAP kann sie prüfen, wenn Anzeige und BA-Profil dieselbe HTTP-Homepage nennen. Ein Portal allein bestätigt keine Stelle.</p>
       <a className="ow-primary-link" href={"/observe/"+key+"/"+version} target="_blank" rel="noopener noreferrer">Karrierehinweis prüfen</a>
     </>}

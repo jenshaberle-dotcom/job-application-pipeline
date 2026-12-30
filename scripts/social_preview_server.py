@@ -169,7 +169,8 @@ def refresh_one(db, selection, *, session=None):
 
 def observation_target(conn, selection):
     ref,signal,route,row = selected_observation(conn,selection)
-    if route or not row.get('public_brief') or row['silver_job_id']>=0 or not row['silver_job_id']%2:
+    if (route or not row.get('public_brief') or row['research_state'].get('profile_home_missing')
+            or row['silver_job_id']>=0 or not row['silver_job_id']%2):
         raise SelectionConflict()
     return ref,signal,row['last_checked']
 
