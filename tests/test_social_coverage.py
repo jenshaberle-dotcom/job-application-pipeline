@@ -38,6 +38,7 @@ class CoverageTests(TestCase):
             self.assertEqual(self.scan(),1)
         data=preview_payload(self.db)
         self.assertEqual(len(data['census_health']),1)
+        self.assertEqual(data['census_summary'],dict(details=1,entries=1,excluded=0,originals=0,unresolved=1))
         row,=data['job_readiness']
         self.assertEqual((row['origin'],row['source_url'],row['product_readiness_status']),('Census',None,'review'))
 
@@ -61,3 +62,4 @@ class CoverageTests(TestCase):
         self.scan()
         self.assertTrue(self.issues)
         self.assertEqual(preview_payload(self.db)['census_health'][0]['status'],'Zugriff beschränkt')
+        self.assertEqual(preview_payload(self.db)['census_summary'],dict(details=0,entries=0,excluded=0,originals=0,unresolved=1))

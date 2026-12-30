@@ -6,27 +6,11 @@ import json
 import re
 
 from .social_portal import ba_fields, Signal
-from .social_regional import REGION
+from .social_regional import ALIASES, SCHAUMBURG, postal_codes
 from .social_transport import BA_AREAS, BA_TERMS, BA_SIZE, Reader, ba_url
 
 REQUEST_LIMIT = 12
-# Only locations with a known municipality are included. A radius alone
-# also returns neighbouring districts and even another federal state.
-SCHAUMBURG = {
-    'Stadthagen':'31655', 'Bückeburg':'31675', 'Rinteln':'31737', 'Bad Nenndorf':'31542',
-    'Obernkirchen':'31683', 'Bad Eilsen':'31707', 'Nienstädt':'31688',
-    'Seggebruch':'31691', 'Helpsen':'31691', 'Lindhorst':'31698', 'Rodenberg':'31552',
-    'Sachsenhagen':'31553', 'Hagenburg':'31558', 'Lauenau':'31867', 'Auetal':'31749',
-    'Niedernwöhren':'31712', 'Lauenhagen':'31714', 'Pollhagen':'31718', 'Wölpinghausen':'31556',
-}
-ALIASES = {
-    'Gehrden, Han':'Gehrden','Lehrte bei Hannover':'Lehrte','Laatzen bei Hannover':'Laatzen',
-    'Langenhagen, Han':'Langenhagen', 'Hemmingen, Han':'Hemmingen',
-    'Burgdorf, Kreis Hannover':'Burgdorf','Gehrden / Hannover':'Gehrden',
-    'Lindhorst bei Stadthagen':'Lindhorst','Nienstädt bei Stadthagen':'Nienstädt',
-    'Lauenhagen bei Stadthagen':'Lauenhagen','Hagenburg bei Wunstorf':'Hagenburg',
-    'Rodenberg, Deister':'Rodenberg','Bückeburg, Niedersachsen':'Bückeburg',
-}
+
 SOCIAL = re.compile(
     r'sozial[\s-]*(?:arbeit|pädagog|paedagog|dienst|beratung|psychiatr)|'
     r'(?:jugend|familien|erziehungs|eltern|sucht|schuldner|migrations|schul)[\s-]*(?:hilfe|arbeit|beratung|sozial)|'
@@ -42,7 +26,7 @@ def location(address):
     if not isinstance(town,str) or not town.strip():
         return 'location'
     place = ALIASES.get(town,town)
-    codes = REGION.get(place) or SCHAUMBURG.get(place)
+    codes = postal_codes(place)
     if (not codes or address.get('land')!='DEUTSCHLAND'
             or address.get('region')!='NIEDERSACHSEN'):
         return 'outside'

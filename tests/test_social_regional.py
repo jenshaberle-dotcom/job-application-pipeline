@@ -133,6 +133,8 @@ class SchoolTests(TestCase):
 
     def test_region_pair_must_be_confirmed_on_both_pages(self):
         for town,code,valid in [('Garbsen','30823',True),('Lehrte','31275',True),
+                                ('Bückeburg','31675',True),('Stadthagen','31655',True),
+                                ('Stadthagen','31675',False),('Rinteln','31655',False),
                                 ('Celle','29221',False),('Hannover','30111',False),
                                 ('Lehrte','30823',False),('Neustadt','31535',False)]:
             with self.subTest(town=town,code=code):
@@ -172,3 +174,44 @@ class SchoolTests(TestCase):
             self.assertEqual(inspect.call_count,1)
             self.assertIn('101',errors[0])
             self.assertIn('2 ungeprüft (102, 103)',errors[-1])
+
+    def test_schaumburg_alias_requires_exact_codes_and_vacancy_evidence(self):
+        town='Rodenberg'
+        self.job['jobLocation'][0]['address'].update(addressLocality=town,addressRegion=town,postalCode='31552')
+        self.detail.source=self.office.source=self.text.replace('30559 Hannover','31552 '+town)
+        item=self.verify()
+        signal=Signal('Test Land Niedersachsen',self.title,town)
+        address=dict(addressLocality='Rodenberg, Deister',postalCode='31552')
+        job=dict(identifier=dict(name=signal.employer,value='123'),jobLocation=dict(address=address),
+                 hiringOrganization=dict(name=signal.employer),title=self.title,
+                 description=self.detail.source,url=state.SENSOR+'ref')
+        doc=SimpleNamespace(jobs=[job],canonicals=[job['url']])
+        with patch.object(state,'fetch',return_value=doc):
+            for changes in [dict(postalCode='31655'),dict(addressLocality='Rodenberg West'),
+                            dict(addressLocality='Lindhorst bei Stadthagen')]:
+                with patch.dict(address,changes):
+                    self.assertTrue(state.correlate([item],[('ref',signal)]))
+                    self.assertNotIn('ba',item)
+            with patch.dict(job['identifier'],value='456'):
+                self.assertTrue(state.correlate([item],[('ref',signal)]))
+                self.assertNotIn('ba',item)
+            self.assertFalse(state.correlate([item],[('ref',signal)]))
+        stamp=datetime.now(timezone.utc).isoformat()
+        save_review(self.db,'BA','ref',signal,stamp,'review')
+        state.persist(self.db,[item],[],stamp,1)
+        for _ in range(2):
+            result=preview_payload(self.db)
+            row,=result['job_readiness']
+            self.assertEqual((row['origin'],row['source_url']),('Land + BA',item['url']))
+            self.assertEqual(row['source_details']['Land Niedersachsen']['Region'],'Schaumburg')
+            self.assertEqual(result['regional_health']['overlap'],1)
+
+    def test_empty_or_unrecognized_state_index_is_not_a_zero_result(self):
+        board=SimpleNamespace(canonicals=[state.LIST],source='JobOfferSearch')
+        with patch.object(state,'fetch',return_value=board), patch.object(state,'Reader') as reader:
+            for body in (b'[]',b'{}',b'{"message":"unavailable"}',b'{"123__1":{}}'):
+                reader.return_value.read.return_value=(state.STATE_INDEX,body)
+                with self.subTest(body=body), self.assertRaises(ValueError):
+                    state.index()
+            reader.return_value.read.return_value=(state.STATE_INDEX,b'{"123__1":{"jobLink":"/test"}}')
+            self.assertIn('123__1',state.index())

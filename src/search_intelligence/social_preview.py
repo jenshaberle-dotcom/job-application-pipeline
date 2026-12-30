@@ -267,12 +267,20 @@ def preview_payload(connection):
                 'SELECT employer,state,message,url,checked,inspected FROM census_health ORDER BY employer'):
             coverage.append(dict(employer=employer, status=status, message=message, url=url,
                                  checked=checked, inspected=inspected))
+    # Count actual projected rows independently from historical employer and detail counts.
+    census_rows = [j for j in jobs if j['origin'] in ('Census','BA + Census')]
+    census_summary = dict(details=sum(r['inspected'] for r in coverage),
+                          entries=len(census_rows),
+                          excluded=sum(j['product_readiness_status']=='excluded' for j in census_rows),
+                          originals=sum(bool(j.get('source_url')) for j in census_rows),
+                          unresolved=sum(r['status'] not in ('Liste geprüft','Keine offenen Stellen') for r in coverage))
     market = None
     if 'ba_market' in tables:
         row = connection.execute('SELECT summary FROM ba_market WHERE id=1').fetchone()
         if row:
             market = json.loads(row[0])
-    return dict(job_readiness=jobs, ba_market=market, regional_health=regional, census_health=coverage, top_jobs=[], summary={'top_job_count': 0},
+    return dict(job_readiness=jobs, ba_market=market, regional_health=regional, census_health=coverage,
+                census_summary=census_summary, top_jobs=[], summary={'top_job_count': 0},
                 source_connector_overview={'summary': {'attention_count': 0}})
 
 

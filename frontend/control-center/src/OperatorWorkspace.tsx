@@ -187,6 +187,7 @@ type ProductPayload = {
     pages:Array<{term:string; town:string; radius:number; page:number; total?:number; raw:number; added:number; inserted?:number; error?:string}>;
   };
   regional_health?: {count:number; compared:number; overlap:number; checked:string; errors:string[]};
+  census_summary?: {details:number; entries:number; excluded:number; originals:number; unresolved:number};
   census_health?: Array<{employer:string; status:string; message:string; url:string; checked:string; inspected:number}>;
   local_profile?: Record<string,string>;
   job_readiness: Job[];
@@ -973,16 +974,20 @@ function Jobs({
         {payload.ba_market.pending} mit Folgeseiten. Ergänzt nur BA-Hinweise. Originalprüfung bleibt offen.
       </section>}
     {socialPreview && payload.regional_health && <section style={{padding:"10px 16px",background:"#10283b",borderRadius:10}}>
-      <b>Land Niedersachsen · Schulsozialarbeit</b> · {payload.regional_health.count} Originale · {payload.regional_health.overlap} Überschneidungen mit {payload.regional_health.compared} BA-Hinweisen
-      <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Region Hannover · begrenzter Abgleich"}</small>
+      <b>Land Niedersachsen · Schulsozialarbeit in der Region Hannover und Teilen Schaumburgs</b> · {payload.regional_health.count} Originale · {payload.regional_health.overlap} Überschneidungen mit {payload.regional_health.compared} BA-Hinweisen
+      <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Begrenzter Abgleich"}</small>
     </section>}
     {socialPreview && !!payload.census_health?.length &&
       <details style={{padding:"10px 16px", background:"#10283b", borderRadius:10}}>
-        <summary style={{cursor:"pointer"}}>Census · Quellenstand ({payload.census_health.length})</summary>
-        <p>Letzte Prüfung je Arbeitgeber. Detailprüfungen sind keine zusätzlichen Stellen.</p>
+        <summary style={{cursor:"pointer"}}>Census · {payload.census_health.length} Arbeitgeber mit Prüfstatus
+          {payload.census_summary && <> · {payload.census_summary.unresolved} ungeklärt oder eingeschränkt · {payload.census_summary.entries} Stelleneinträge</>}</summary>
+        {payload.census_summary && <p>Letzte Quellenprüfungen · {payload.census_summary.details} geprüfte Details.
+          Im Bestand vor Filtern · {payload.census_summary.originals} bestätigte Originale · {payload.census_summary.excluded} ausgeschlossen.
+          BA-Überschneidungen sind möglich.</p>}
+        <p>Historische Arbeitgeberauswahl Region Hannover. Eine geprüfte Liste kann nur einen Ausschnitt zeigen.</p>
         {payload.census_health.map(item => <div key={item.employer}
           style={{display:"grid",gridTemplateColumns:"2fr 1fr 3fr",gap:12,padding:"8px 0",borderTop:"1px solid #365162"}}>
-          <b>{item.employer}</b><span>{item.status}</span>
+          <b>{item.employer}</b><span>{item.status}<br/>{item.inspected} Details</span>
           <div>{item.message}<br/><small>{new Date(item.checked).toLocaleString("de-DE")} · {item.url && new URL(item.url).hostname}</small></div>
         </div>)}
       </details>}

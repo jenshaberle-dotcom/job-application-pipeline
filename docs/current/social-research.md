@@ -60,6 +60,18 @@ Census and the regional portal keep separate budgets. Show pending checks,
 partial failures and the last local result. A BA hint alone never establishes
 an original or a complete market count.
 
+## Independent employer and state sources
+
+Report historical Hannover Census employer statuses separately from inspected
+details, projected observations, exclusions and verified originals. A restricted
+or ambiguous source does not establish the absence of jobs. The state school
+social work sensor shares the known municipality and postal code pairs for
+Region Hannover and the covered part of Schaumburg with BA. Require the
+official office and vacancy pages to corroborate the place and the detail
+to pass identity and freshness checks independently of BA. For a BA overlap,
+allow only mapped town aliases with the same exact postal code and the full
+vacancy comparison. A shared original counts once, with both sources.
+
 ## Selection and outcome contract
 
 POST recheck from the visible detail, including the filtered default row.

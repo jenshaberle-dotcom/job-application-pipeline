@@ -16,7 +16,12 @@ def index():
     if board.canonicals != [LIST] or 'JobOfferSearch' not in board.source:
         raise ValueError('listing unavailable')
     _, body = Reader([STATE_INDEX]).read(STATE_INDEX, asset='state-index')
-    return json.loads(body)
+    data = json.loads(body)
+    if not isinstance(data,dict) or not any(re.fullmatch(r'[1-9]\d{1,8}__\d+',key)
+                                            and isinstance(row,dict) and row.get('jobLink')
+                                            for key,row in data.items()):
+        raise ValueError('state index unavailable')
+    return data
 
 
 def select(data):
@@ -66,6 +71,31 @@ REGION = {
 }
 
 
+# Only locations with a known municipality are included. A radius alone
+# also returns neighbouring districts and even another federal state.
+SCHAUMBURG = {
+    'Stadthagen':'31655', 'Bückeburg':'31675', 'Rinteln':'31737', 'Bad Nenndorf':'31542',
+    'Obernkirchen':'31683', 'Bad Eilsen':'31707', 'Nienstädt':'31688',
+    'Seggebruch':'31691', 'Helpsen':'31691', 'Lindhorst':'31698', 'Rodenberg':'31552',
+    'Sachsenhagen':'31553', 'Hagenburg':'31558', 'Lauenau':'31867', 'Auetal':'31749',
+    'Niedernwöhren':'31712', 'Lauenhagen':'31714', 'Pollhagen':'31718', 'Wölpinghausen':'31556',
+}
+
+
+ALIASES = {
+    'Gehrden, Han':'Gehrden','Lehrte bei Hannover':'Lehrte','Laatzen bei Hannover':'Laatzen',
+    'Langenhagen, Han':'Langenhagen', 'Hemmingen, Han':'Hemmingen',
+    'Burgdorf, Kreis Hannover':'Burgdorf','Gehrden / Hannover':'Gehrden',
+    'Lindhorst bei Stadthagen':'Lindhorst','Nienstädt bei Stadthagen':'Nienstädt',
+    'Lauenhagen bei Stadthagen':'Lauenhagen','Hagenburg bei Wunstorf':'Hagenburg',
+    'Rodenberg, Deister':'Rodenberg','Bückeburg, Niedersachsen':'Bückeburg',
+}
+
+
+def postal_codes(town):
+    return REGION.get(town) or SCHAUMBURG.get(town,'')
+
+
 def verify(item, agency, detail, today):
     url, office, title = item['url'], item['office'], item['title']
     if (agency.challenge or detail.challenge or agency.url != office or detail.url != url
@@ -84,7 +114,7 @@ def verify(item, agency, detail, today):
     if (job['title'].strip() != title or job.get('url',url) != url
             or job['hiringOrganization']['name'] != school or addr['addressCountry'] != 'DE'
             or addr['addressLocality'] not in (town,'Niedersachsen')
-            or postal not in REGION.get(town,'').split()
+            or postal not in postal_codes(town).split()
             or any(school.casefold() not in s or not re.search(r'(?<!\w)'+re.escape(place)+r'(?!\w)',s)
                     for s in (text,directory))
             or not posted <= today < end or end.strftime('%d.%m.%Y') != item['limit']
@@ -183,11 +213,13 @@ def correlate(rows, signals):
             marker = job['identifier']
             address = job['jobLocation']['address']
             text = visible(job['description'])
+            locality = address['addressLocality']
             candidates = [r for r in matches if doc.canonicals == [url] and job['url']==url
                           and marker['name']==job['hiringOrganization']['name']==signal.employer
                           and 'land niedersachsen' in signal.employer.casefold()
                           and marker['value']==r['number'] != ref and r['title']==job['title']==signal.title
-                          and address['addressLocality']==signal.town and address['postalCode']==r['postal']
+                          and ALIASES.get(locality,locality)==signal.town
+                          and address['postalCode']==r['postal'] and r['postal'] in postal_codes(signal.town).split()
                           and re.findall(r'portal lautet (\d+)',text)==[r['file']]
                           and r['hours']+' wochenstunden' in text]
             candidate, = candidates
@@ -234,14 +266,15 @@ def project(conn, reviews, jobs):
         row = reviews[1-2*key]
         item = json.loads(raw)
         match = DETAIL.fullmatch(url)
-        if (item['postal'] not in REGION.get(item['city'],'').split()
+        if (item['postal'] not in postal_codes(item['city']).split()
                 or not match or match[1]!=item['number'] or url!=item['url'] or not OFFICE.fullmatch(item['office'])
                 or (row['company_name'],row['title'],row['city'])!=(item['school'],item['title'],item['city'])
                 or not timedelta(0) <= now-datetime.fromisoformat(checked) < timedelta(hours=24)
                 or not item['posted'] <= str(now.date()) < item['deadline']
                 or (stamp!=checked and 'Abruf fehlgeschlagen' not in health['errors'])):
             continue
-        fields = {'Stellennummer':item['number'], 'Meldeaktenzeichen':item['file'], 'PLZ':item['postal'],
+        fields = {'Region':'Schaumburg' if item['city'] in SCHAUMBURG else 'Region Hannover',
+                  'Stellennummer':item['number'], 'Meldeaktenzeichen':item['file'], 'PLZ':item['postal'],
                   'Beginn':item['start'], 'Tarif':item['tariff'], 'Veröffentlichung':item['posted'],
                   'Dienststelle':item['office'], 'Stellenliste':LIST}
         refs = item.get('ba',[])
