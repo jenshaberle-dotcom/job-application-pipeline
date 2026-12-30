@@ -139,6 +139,13 @@ def choose_local(target: Signal, labels: list[str], *, task="ranking", timeout=1
         "prompt": json.dumps([target.employer[:120], target.title[:120],
                               target.town[:80], labels], ensure_ascii=False),
     }
+    if task == "navigation":
+        if not 2<=len(labels)<=5:
+            raise ValueError("unsupported route count")
+        payload["format"] = {"type":"object","properties":{"index":{"type":"integer",
+            "enum":list(range(len(labels)))}},"required":["index"],"additionalProperties":False}
+        payload["prompt"] = json.dumps([target.employer[:120],target.title[:120],target.town[:80],
+                                        list(enumerate(labels))],ensure_ascii=False)
     conn = HTTPConnection("127.0.0.1", 11434, timeout=timeout)
     try:
         conn.request("POST", "/api/generate", json.dumps(payload),

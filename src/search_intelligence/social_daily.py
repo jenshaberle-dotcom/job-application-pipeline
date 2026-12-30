@@ -119,10 +119,10 @@ def rank(values, labels, trace, stage):
     trace.append(step)
     start = monotonic()
     try:
-        pos = research.choose_local(research.Signal('Öffentliche Dienststelle',
-            'Sozialarbeit Sozialpädagogik Beratung', 'Region Hannover und Schaumburg'), labels)
+        pos = research.choose_local(research.Signal('Öffentlicher Stellenmarkt',
+            'Sozialarbeit Sozialpädagogik Beratung', 'Region Hannover und Schaumburg'), labels, task='navigation')
         if type(pos)==int and 0<=pos<len(values):
-            step['choice'] = pos
+            step.update(choice=pos,changed=pos!=0)
             return [values[pos],*values[:pos],*values[pos+1:]]
     except (OSError,ValueError,TypeError,HTTPException,KeyError):
         pass
