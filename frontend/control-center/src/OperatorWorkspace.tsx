@@ -708,10 +708,14 @@ const researchLabels: Record<string,string> = {
   AMBIGUOUS:"Mehrdeutige Zuordnung", UNCONFIRMED:"Zuordnung offen", TENANT_UNPROVEN:"Portalbetreiber ungeklärt",
 };
 
+function currentCheck(job:Job) {
+  const age = Date.now() - Date.parse(job.last_checked || "");
+  return age >= 0 && age < 86400000;
+}
+
 function signedPath(job:Job, action:string) {
   const path = job.actions?.[action];
-  const age = Date.now() - Date.parse(job.last_checked || "");
-  return age >= 0 && age < 86400000 && path?.startsWith("/open/"+action+"/")
+  return currentCheck(job) && path?.startsWith("/open/"+action+"/")
     && /^\/open\/[a-z_]+\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(path) ? path : undefined;
 }
 
@@ -722,13 +726,22 @@ function VacancyAction({job}:{job:Job}) {
   const ba = !verified && job.origin === "BA" && job.product_readiness_status === "review"
     && signedPath(job,"ba");
   const href = original || ba;
+  const reason = state?.disposition === "VACANCY_EXPIRED" || state?.obstacle === "VACANCY_EXPIRED"
+    ? "Diese Stellenanzeige ist abgelaufen."
+    : job.product_readiness_status === "excluded" ? "Diese Stelle wurde ausgeschlossen."
+    : !currentCheck(job) ? "Für diesen Link fehlt eine Prüfung innerhalb der letzten 24 Stunden."
+    : "Für diese Stelle ist kein sicherer Anzeigenlink verfügbar.";
   const source = ba ? "BA-Anzeige · Original offen"
     : state?.kind === "ats" ? "Bestätigtes Bewerberportal · Stellenanzeige"
     : "Bestätigte Originalstelle";
   return <div className="social-vacancy">
     {href ? <a href={href} target="_blank" rel="noopener noreferrer">
       <span>Stellenanzeige öffnen ↗</span><small>{source}</small>
-    </a> : <p>Keine aktuell geprüfte Anzeige verfügbar.</p>}
+    </a> : <>
+      <button type="button" disabled aria-describedby="vacancy-unavailable">Stellenanzeige öffnen</button>
+      <p id="vacancy-unavailable">{reason}{!job.recheck && job.product_readiness_status !== "excluded"
+        ? " Über „Neue Stellen suchen“ lassen sich die Quellen aktualisieren." : ""}</p>
+    </>}
   </div>;
 }
 
@@ -736,8 +749,7 @@ function ResearchActions({job}:{job:Job}) {
   const state = job.research_state;
   if (!state) return null;
   const label = (v?:string) => v ? (researchLabels[v] || v) : "offen";
-  const age = Date.now() - Date.parse(job.last_checked || "");
-  const fresh = age >= 0 && age < 86400000;
+  const fresh = currentCheck(job);
   function link(action:string, text:string) {
     const path = signedPath(job,action);
     return path
@@ -1053,7 +1065,7 @@ function Jobs({
           {selected.recheck && <button type="button" disabled={checking} onClick={() => {
             setActiveKey(selected.recheck?.key);
             onRecheck(selected);
-          }}>Diese Stelle nachprüfen</button>}
+          }}>{currentCheck(selected) ? "Diese Stelle nachprüfen" : "Stelle erneut prüfen"}</button>}
           <p>{selected.review_reason}</p>
           <ResearchActions job={selected}/>
           {selected.source_details && <details key={selected.local_key + "-sources"}>

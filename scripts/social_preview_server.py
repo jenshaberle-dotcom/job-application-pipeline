@@ -67,7 +67,8 @@ def selectable(conn):
         if not row or not re.fullmatch('[A-Za-z0-9_-]{1,100}',row[0]):
             continue
         ref, *route = row
-        if job['origin']=='BA':
+        # A rejected or expired direct proof is not a fresh BA observation.
+        if job['origin']=='BA' and not route and job.get('ba_eligible',True):
             job['ba_reference'] = ref
         opaque = token(['BA',ref])
         version = token([order, job, row])
@@ -234,9 +235,13 @@ def server(dist: Path, db: Path, archive=None, *, native=False):
                 if not gate.acquire(blocking=False):
                     return self.send_error(409)
                 try:
-                    from scripts.social_desktop import original
+                    # The packaged entry point sits at the release root.
+                    if Path(__file__).with_name('social_desktop.py').is_file():
+                        from scripts.social_desktop import original
+                    else:
+                        from social_desktop import original
                     _, url, _ = handoff(db,self.path,original)
-                except (*SOURCE_ERRORS,sqlite3.Error):
+                except (*SOURCE_ERRORS,sqlite3.Error,ImportError):
                     return self.send_error(409)
                 finally:
                     gate.release()

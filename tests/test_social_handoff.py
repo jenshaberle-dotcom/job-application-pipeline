@@ -58,6 +58,33 @@ class HandoffTests(TestCase):
         self.assertNotIn('ba', self.row()['actions'])
         self.reader.assert_not_called()
 
+    def test_ba_expired_or_mismatched_recheck_does_not_renew_fallback(self):
+        import json
+        ref = '12345-12345678-S'
+        url = h.discovery.SENSOR + ref
+        for fields, allowed in (({}, True), ({'validThrough':'2001-02-03'}, False),
+                                ({'validThrough':'invalid'}, False), ({'title':'Other'}, False)):
+            job = dict(self.f.job, url=url, identifier=dict(name=self.signal.employer, value=ref))
+            job.update(fields)
+            self.f.pages[url] = '<script type="application/ld+json">' + json.dumps(
+                dict(job, **{'@type':'JobPosting'})) + '</script>'
+            ev, reason = discover(self.signal, ref)
+            stamp = datetime.now(timezone.utc).isoformat()
+            save_review(self.conn, 'BA', ref, self.signal, stamp, reason)
+            save(self.conn, ref, stamp, ev)
+            row = self.row()
+            self.assertIn('recheck', row)
+            self.assertEqual('ba' in row['actions'], allowed, fields)
+
+    def test_expired_direct_no_ba_downgrade(self):
+        now = datetime.now(timezone.utc)
+        save_direct(self.conn, '12345-12345678-S', self.signal, self.f.board,
+                    Evidence(self.f.board+'42','42',now.date()-timedelta(days=2),
+                             now.date()-timedelta(days=1),'18','test',now))
+        job = self.row()
+        self.assertIn('recheck', job)
+        self.assertFalse({'original','ba'} & job['actions'].keys())
+
     def test_ba_invalid_expired_or_verified(self):
         job = self.seed()
         for value in ('12345-12345678-S/other', 'https://other.de', '12345-abc%20-S',
@@ -151,6 +178,14 @@ class HandoffTests(TestCase):
                         headers['Sec-Fetch-User']='?1'
                     client.request('GET',path,headers=headers)
                     self.assertEqual(client.getresponse().status,403)
+                    self.assertFalse(self.f.urls)
+                    if not native:
+                        headers['Sec-Fetch-User']='?1'
+                        client.request('GET',path,headers=headers)
+                        response=client.getresponse()
+                        self.assertEqual(response.status,303)
+                        self.assertEqual(response.getheader('Location'),self.f.board)
+                        self.f.urls.clear()
                 finally:
                     client.close()
                     http.shutdown()

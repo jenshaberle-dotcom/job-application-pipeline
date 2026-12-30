@@ -234,6 +234,11 @@ def discover(signal, ref, session=None):
                 and job['identifier']['name']==job['hiringOrganization']['name']==signal.employer
                 and job['title']==signal.title and job['jobLocation']['address']['addressLocality']==signal.town):
             raise ValueError
+        # Only a matching public BA observation can renew the fallback.
+        until = job.get('validThrough')
+        if until is not None and datetime.fromisoformat(until).date() <= datetime.now(timezone.utc).date():
+            return ev, 'BA-Frist erreicht · Anzeige nicht freigegeben'
+        ev['ba_until'] = until
         navigate(session,signal,sensor,ev)
     except (KeyError,ValueError,IndexError,TypeError,AttributeError,RecursionError):
         ev['obstacle'] = 'AMBIGUOUS'
@@ -378,6 +383,10 @@ def project(row, ref, checked, ev):
     age = (datetime.now(timezone.utc)-datetime.fromisoformat(checked)).total_seconds()
     if not 0 <= age < 86400 or ev['sensor']!=SENSOR+ref or ev['disposition'] not in (REVIEW,ORIGINAL):
         raise ValueError
+    row['ba_eligible'] = False
+    if 'ba_until' in ev:
+        until = ev['ba_until']
+        row['ba_eligible'] = until is None or datetime.fromisoformat(until).date() > datetime.now(timezone.utc).date()
     level = ev['verification']
     if level not in (None,SITE,PORTAL):
         raise ValueError

@@ -439,6 +439,7 @@ button, input { font: inherit; }
   padding: 11px;
   margin-bottom: 10px;
 }
+.social-mode .social-vacancy button:disabled { width: 100%; min-height: 48px; font-size: 16px; }
 .social-mode .ow-job-detail .social-vacancy a:hover { background: #a2ecff; color: #062233; }
 .social-mode .social-vacancy a small { color: inherit; font-weight: 550; }
 .social-mode :is(button,a,summary,select,input):focus-visible {
