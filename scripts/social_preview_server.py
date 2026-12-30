@@ -4,7 +4,7 @@ import json
 import hmac
 import secrets
 import re
-from src.search_intelligence import social_linked
+from src.search_intelligence import social_linked, social_discovery
 from pathlib import Path
 from src.search_intelligence.social_fit import enrich, store
 import sqlite3
@@ -92,9 +92,7 @@ def research_selected(ref, signal, route):
         if evidence and (not route or (evidence.url == route[2] and evidence.employer_id == route[1])):
             return evidence, listing, None, ''
         return None, None, None, 'Zuordnung oder Aktualität nicht erneut bestätigt'
-    linked, reason = social_linked.discover(signal, ref, {})
-    if not (linked and linked.get('detail')) and 'Websuche' not in reason:
-        reason += ' · allgemeine Websuche noch nicht integriert'
+    linked, reason = social_discovery.discover(signal, ref)
     return None, None, linked, reason
 
 

@@ -53,8 +53,18 @@ class Reader:
         self.requests = 0
         self.last = 0
         self.deadline = None
+        self.bytes_read = 0
+        self.byte_limit = None
 
     def read(self, url, *, api_key=None, asset=None):
+        if asset in ('robots','wiby'):
+            target = endpoint(url)
+            if api_key or self.allowed != {url}:
+                raise Blocked('invalid scope')
+            if asset == 'robots' and (target.path != '/robots.txt' or target.query):
+                raise Blocked('invalid policy route')
+            if asset == 'wiby' and not re.fullmatch(r'https://wiby[.]me/json/[?]q=[a-zA-Z0-9_%+.-]{1,600}',url):
+                raise Blocked('invalid search')
         if asset == "state-index" and (url != STATE_INDEX or self.allowed != {STATE_INDEX} or api_key):
             raise Blocked("invalid index route")
         if api_key and url not in (BA, BA_SAMPLE):
@@ -86,7 +96,8 @@ class Reader:
                         raise Blocked("redirect denied")
                     url = urljoin(url, r.getheader('Location'))
                     continue
-                types = {"script": ("application/javascript", "text/javascript"),
+                types = {"robots": ("text/plain",), "wiby": ("application/json",),
+                         "script": ("application/javascript", "text/javascript"),
                          "state-index": ("application/json",),
                          "stylesheet": ("text/css",),
                          None: ("application/json" if api_key else "text/html",)}[asset]
@@ -95,6 +106,11 @@ class Reader:
                 data = bytearray()
                 while chunk := r.read1(16384):
                     data.extend(chunk)
+                    self.bytes_read += len(chunk)
+                    if self.byte_limit and self.bytes_read > self.byte_limit:
+                        raise Blocked('total byte budget')
+                    if asset == 'robots' and len(data)>256000:
+                        raise Blocked('policy too large')
                     if len(data) > 1_000_000 or time.monotonic() > self.deadline:
                         raise Blocked("response budget")
                 encoding = 'iso-8859-15' if u.hostname == 'www.dzhw.eu' and r.headers.get_content_charset() == 'iso-8859-15' else 'utf-8'

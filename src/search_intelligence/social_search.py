@@ -32,11 +32,11 @@ def acquire(conn, archive, publish, *, regional=True):
         publish(snapshot)
         return snapshot
 
-    from . import social_state, social_ats, social_agency, social_routes, social_linked, social_coverage
+    from . import social_state, social_ats, social_agency, social_routes, social_linked, social_coverage, social_discovery
     agency_index = None
     agency_count = 0
     visited_roots = set()
-    linked_cache = {}
+    session = social_discovery.Session()
     linked_budget = 5
     ats_attempted = False
     started = now()
@@ -157,17 +157,22 @@ def acquire(conn, archive, publish, *, regional=True):
                     state['issues'].append('Original')
                     attempts = 3  # stop this route on access failures
                     reason = 'Originalabruf unterbrochen'
-        elif linked_budget and social_linked.host_stem(signal):
-            report('BA-Verweis und Impressum')
+        elif linked_budget and not session.reader.stopped and session.reader.requests < 14:
+            report('BA · Websuche und Arbeitgeberprüfung')
             linked_budget -= 1
             try:
-                linked, reason = social_linked.discover(signal, ref, linked_cache)
+                linked, reason = social_discovery.discover(signal, ref, session)
+                if linked.get('obstacle') or linked.get('search_error'):
+                    if 'Webrecherche' not in state['issues']:
+                        state['issues'].append('Webrecherche')
             except OSError:
                 reason = 'BA- oder Arbeitgeberabruf gesperrt oder unterbrochen'
                 linked_budget = 0
                 state['issues'].append('BA-Verweis')
             except SOURCE_ERRORS:
                 reason = 'BA- oder Arbeitgeberdaten nicht eindeutig'
+        else:
+            reason = 'Abrufgrenze oder Zugriffsstopp · diese Stelle einzeln nachprüfen'
         if evidence:
             save_direct(conn, ref, signal, listing, evidence)
             state['verified'] += 1

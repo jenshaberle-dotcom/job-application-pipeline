@@ -22,6 +22,8 @@ class SearchTests(unittest.TestCase):
         self.Portal.return_value.document.return_value.title = 'Example'
         self.signal = search.Signal('Example', 'Social', 'Hannover')
         self.events = []
+        self.discovery = self.enterContext(patch('src.search_intelligence.social_discovery.discover',
+                                                 return_value=({'sensor':'fixture'},'open')))
 
     def lookup(self):
         return search.acquire(self.db, None, self.events.append, regional=False)
@@ -37,6 +39,7 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(len(rows), 4)
         self.assertFalse(any(row['source_url'] for row in rows))
         self.find_direct.assert_not_called()
+        self.assertEqual(self.discovery.call_args.args[:2],(self.signal,"ref"))
 
     def test_no_cross_region_activation_or_overwriting_exclusion(self):
         self.import_preview.return_value[0]['memberships'] = [['OTHER', 'SOCIAL'], ['REGION_HANNOVER', 'TECH']]

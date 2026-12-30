@@ -85,11 +85,11 @@ class RecheckTests(unittest.TestCase):
         url = 'https://www.arbeitsagentur.de/jobsuche/jobdetail/BA3'
         job = dict(url=url,identifier=dict(value='BA3',name='Club'),title='Third',
                    hiringOrganization=dict(name='Club'),jobLocation=dict(address=dict(addressLocality='Ort')))
-        with patch('src.search_intelligence.social_linked.read',return_value=SimpleNamespace(jobs=[job])) as read:
+        with patch('src.search_intelligence.social_discovery.Session.page',return_value=SimpleNamespace(jobs=[job],links={})) as read:
             self.assertEqual(refresh_one(self.db,self.selection('Third')),'review')
             read.assert_called_once_with(url)
         self.assertEqual(first,self.conn.execute('SELECT * FROM social_direct WHERE ref="BA1"').fetchone())
-        self.assertIn('Websuche',self.conn.execute("SELECT reason FROM social_reviews WHERE ref='BA3'").fetchone()[0])
+        self.assertIn('Original offen',self.conn.execute("SELECT reason FROM social_reviews WHERE ref='BA3'").fetchone()[0])
 
     @patch('scripts.social_preview_server.research_selected')
     def test_forged_and_midflight_conflict(self, lookup):

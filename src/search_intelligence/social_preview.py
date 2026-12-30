@@ -245,6 +245,14 @@ def preview_payload(connection):
     if 'regional_health' in tables:
         from .social_regional import project as project_regional
         regional = project_regional(connection, reviews, jobs)
+    from .social_discovery import outcome, ORIGINAL
+    for item in jobs:
+        if item.get('source_url') and item.get('product_readiness_status')=='exact_match':
+            item['research_state'] = dict(kind='detail', verification=ORIGINAL,
+                                          obstacle=None, disposition=outcome(original=True))
+        else:
+            item.setdefault('research_state',dict(kind=item.get('origin'),verification=None,
+                                                  obstacle=None, disposition=outcome()))
     coverage = []
     if 'census_health' in tables:
         for employer, status, message, url, checked, inspected in connection.execute(

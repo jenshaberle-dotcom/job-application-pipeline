@@ -69,6 +69,7 @@ class Document(HTMLParser):
         _SOURCE_BUDGET.reserve(self, len(body.encode("utf-8")))
         self.source = body  # transient only, never serialized to the Preview database
         self.links = {}
+        self.frames = []
         self.jobs = []
         self.canonicals = []
         self.title = ''
@@ -88,6 +89,8 @@ class Document(HTMLParser):
             return
         if tag == 'link' and a.get('rel') == 'canonical':
             self.canonicals.append(a.get('href'))
+        if tag == 'iframe' and a.get('src') and 'srcdoc' not in a and 'hidden' not in a:
+            self.frames.append(urljoin(self.url, a['src']))
         if tag == 'h1':
             self.heading = True
         if tag == 'a' and a.get('href') and 'hidden' not in a and a.get('aria-hidden') != 'true':

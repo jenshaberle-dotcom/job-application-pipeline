@@ -49,11 +49,12 @@ def deadline(text):
         return datetime.strptime(dates.pop(), '%d.%m.%Y').date()
 
 
-def discover(signal, ref, cache):
+def discover(signal, ref, cache, *, read_page=None):
+    read_page = read_page or read
     if not re.fullmatch('[A-Za-z0-9_-]{1,100}', ref):
         return None, 'Kein sicherer Einstieg aus Arbeitgeber und Ort'
     url = SENSOR + ref
-    sensor = read(url)
+    sensor = read_page(url)
     job, = sensor.jobs
     if (job['url'] != url or job['identifier']['value'] != ref
             or job['identifier']['name'] != signal.employer
@@ -73,7 +74,7 @@ def discover(signal, ref, cache):
             raise Blocked('route stopped')
         if link not in cache:
             try:
-                cache[link] = read(link)
+                cache[link] = read_page(link)
             except (OSError, ValueError):
                 cache[host] = None
                 raise
@@ -121,6 +122,10 @@ def project(conn, reviews):
         signal = Signal(row['company_name'], row['title'], row['city'])
         try:
             ev = json.loads(data)
+            if 'disposition' in ev:
+                from .social_discovery import project as project_discovery
+                project_discovery(row, ref, checked, ev)
+                continue
             now = datetime.now(timezone.utc)
             if (not 0 <= (now-datetime.fromisoformat(checked)).total_seconds() < 86400
                     or ev['sensor'] != SENSOR+ref or not allowed(signal, ev['entry'], 'entry')
@@ -147,10 +152,15 @@ def reopen(conn, url):
                for employer,title,city,ref,data in conn.execute("""SELECT r.employer,r.title,r.city,r.ref,l.data
                    FROM social_reviews r JOIN linked_routes l ON r.ref=l.ref AND r.checked=l.checked
                    WHERE r.origin='BA' AND r.status='review'""")
-               if (ev := json.loads(data)).get('detail') == url]
+               if (ev := json.loads(data)).get('detail') == url or ev.get('comparison',{}).get('detail') == url]
     if len(matches) != 1:
         return None
     signal, ref, saved = matches[0]
+    if 'comparison' in saved:
+        from .social_discovery import Session, discover as refresh
+        session = Session()
+        current, _ = refresh(signal,ref,session)
+        return session.pages[url].source if current.get('comparison')==saved['comparison'] and url in session.pages else None
     cache = {}
     current, _ = discover(signal, ref, cache)
     return cache[url].source if current == saved else None
