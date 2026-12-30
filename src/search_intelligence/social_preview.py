@@ -245,6 +245,8 @@ def preview_payload(connection):
     if 'regional_health' in tables:
         from .social_regional import project as project_regional
         regional = project_regional(connection, reviews, jobs)
+    from . import social_daily
+    daily = social_daily.project(connection,jobs)
     from .social_discovery import outcome, ORIGINAL, REVIEW
     from collections import Counter
     counts = Counter(j['source_url'] for j in jobs if j.get('source_url'))
@@ -279,7 +281,7 @@ def preview_payload(connection):
         row = connection.execute('SELECT summary FROM ba_market WHERE id=1').fetchone()
         if row:
             market = json.loads(row[0])
-    return dict(job_readiness=jobs, ba_market=market, regional_health=regional, census_health=coverage,
+    return dict(job_readiness=jobs, daily=daily, ba_market=market, regional_health=regional, census_health=coverage,
                 census_summary=census_summary, top_jobs=[], summary={'top_job_count': 0},
                 source_connector_overview={'summary': {'attention_count': 0}})
 

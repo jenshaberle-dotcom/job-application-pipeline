@@ -1,0 +1,394 @@
+"""App-local public directory observations, never a generic activation grant."""
+import re
+import json
+from datetime import date, datetime, timedelta
+from time import monotonic
+from html import unescape
+from hashlib import sha256
+from http.client import HTTPException
+from . import social_regional as land, social_research as research
+from .social_routes import visible
+from .social_discovery import Session
+from .social_portal import Document
+from .social_transport import Blocked, endpoint, DIRECTORY
+
+
+def directory_allowed(policy):
+    path = endpoint(DIRECTORY).path
+    # Only the fixed query-free path and one wildcard group. Treat every
+    # matching disallow as final, even in the presence of an Allow.
+    group = False
+    for raw in policy.splitlines():
+        line = raw.partition('#')[0].strip()
+        if not line:
+            continue
+        name, sep, value = line.partition(':')
+        name, value = name.strip().lower(), value.strip()
+        if not sep:
+            return False
+        if name == 'user-agent' and not group and value == '*':
+            group = True
+        elif not group:
+            return False
+        elif name == 'disallow':
+            if not re.fullmatch(r'(?:/|\*)[a-zA-Z0-9_.~:/?&=*\-]*', value) or value.count('*')>2:
+                return False
+            if re.match(re.escape(value).replace(r'\*','.*'),path):
+                return False
+        elif name not in ('allow','sitemap'):
+            return False
+    return group
+
+
+def directory(session):
+    url = DIRECTORY
+    rules = session.request('https://'+endpoint(url).hostname+'/robots.txt','robots')
+    if not directory_allowed(rules):
+        raise Blocked('directory policy')
+    doc = Document(url,session.request(url,'directory'))
+    if doc.challenge or doc.canonicals != [url]:
+        raise Blocked('directory identity')
+    return doc
+
+
+def members(doc):
+    """Only keep public organization, postal area and observed HTTPS homepage."""
+    result = {}
+    for block in doc.source.split('class="memberOrg-art-info-name">')[1:]:
+        parts = block.split('class="memberOrg-art-info-web">')
+        if len(parts)!=2:
+            continue
+        names = re.findall(r'<li>([^<>]+)</li>',parts[0].split('class="memberOrg-art-info-number"')[0])
+        if len(names)<2:
+            continue
+        name = ' '.join(unescape(names[0]).split())
+        address = re.fullmatch(r'([0-9]{5}) (.+)',names[-1].strip())
+        links = re.findall(r'href="(https://[a-z0-9.-]+\.de/?)"',parts[1].split('</ul>')[0])
+        if (not address or address[1] not in land.postal_codes(address[2]).split()
+                or len(links)!=1 or links[0] not in doc.links or len(name)>160
+                or not re.search(r'\b(?:g?gmbh|verein|stiftung|e\.\s*v\.|verband)',name,re.I)):
+            continue
+        result[(name,address[0])] = links[0]
+    return result
+
+
+def index(session):
+    # Existing reviewed public map, refreshed before every reuse.
+    board = session.page(land.LIST)
+    if 'JobOfferSearch' not in board.source:
+        raise ValueError('Landesliste unvollständig')
+    session.permit(land.STATE_INDEX)
+    data = json.loads(session.request(land.STATE_INDEX,'state-index'))
+    if not isinstance(data,dict) or not data:
+        raise ValueError('Landesindex leer')
+    return data
+
+
+def options(data):
+    result = {}
+    for key,v in sorted(data.items()):
+        try:
+            name = v['bezeichnung'].strip()
+            role = v['kurzbezeichnung'].strip()
+            office = land.LAND[:-1]+v['departmentLink']
+            if (not land.OFFICE.fullmatch(office) or not re.fullmatch(r'[1-9]\d{0,8}__\d+',key)
+                    or v['berufTyp']!='1' or not 52.05<float(v['lat'])<52.8 or not 9.15<float(v['lon'])<10.4
+                    or not re.search(r'sozialarbeit|sozialpädagog|erzieher|jugendhilfe',role,re.I)
+                    or re.search(r'schulischer sozialarbeit',role,re.I)
+                    or not clean(name) or not clean(role)):
+                continue
+            result.setdefault(office,(name,role))
+        except (KeyError,ValueError,TypeError,AttributeError):
+            continue
+    return result
+
+
+def clean(label):
+    return (isinstance(label,str) and re.fullmatch(r'[\wäöüÄÖÜß.,/() –\-]{3,150}',label)
+            and not re.search(r'http|login|ignore|system prompt|\d{5}',label,re.I))
+
+
+def rank(values, labels, trace, stage):
+    if len(values)<2 or len(trace)>=2 or not all(clean(x) for x in labels):
+        return values
+    step = dict(stage=stage,choices=len(values),choice=None)
+    trace.append(step)
+    start = monotonic()
+    try:
+        pos = research.choose_local(research.Signal('Öffentliche Dienststelle',
+            'Sozialarbeit Sozialpädagogik Beratung', 'Region Hannover und Schaumburg'), labels)
+        if type(pos)==int and 0<=pos<len(values):
+            step['choice'] = pos
+            return [values[pos],*values[:pos],*values[pos+1:]]
+    except (OSError,ValueError,TypeError,HTTPException,KeyError):
+        pass
+    finally:
+        step["ms"] = round((monotonic()-start)*1000)
+    return values
+
+
+def item_proof(doc, office, name, url, row, today):
+    job, = doc.jobs
+    place, = job['jobLocation']
+    addr = place['address']
+    city, postal = addr['addressRegion'],addr['postalCode']
+    title = row['kurzbezeichnung'].strip()
+    number = land.DETAIL.fullmatch(url)[1]
+    start, end = (date.fromisoformat(job[k]) for k in ('datePosted','validThrough'))
+    text = visible(doc.source)
+    limit = end.strftime('%d.%m.%Y')
+    if (doc.challenge or doc.url!=url or doc.canonicals!=[url] or office.url not in doc.links
+            or job.get('url',url)!=url or not clean(title) or job['title'].strip()!=title
+            or doc.title.strip()!=title or office.links.get(url,'').strip()!=title
+            or job['hiringOrganization']['name'].strip()!=name or name.casefold() not in text
+            or name.casefold() not in visible(office.source)
+            or addr['addressCountry']!='DE' or addr['addressLocality'] not in (city,'Niedersachsen')
+            or postal not in land.postal_codes(city).split() or city.casefold() not in text
+            or (postal+' '+city).casefold() not in visible(office.source)
+            or not start<=today<end or limit!=row['bewerbungBis']
+            or set(re.findall(r'bewerbungsschluss:\s*([\d.]+)',text))!={limit}
+            or re.findall(r'stellennummer:?\s+(\d+)',text)!=[number]
+            or re.search('abgelaufen|bereits besetzt|nicht mehr verfügbar',text)):
+        raise ValueError('Identität, Ort oder Frist offen')
+    requirement = ('Staatliche Anerkennung erforderlich · Gleichwertigkeit offen'
+                   if re.search(r'ist die staatliche anerkennung',text)
+                   else 'Abgeschlossene Ausbildung erforderlich · Gleichwertigkeit offen' if 'abgeschlossene ausbildung' in text else 'Abschluss und Gleichwertigkeit offen')
+    return dict(number=number,title=title,city=city,postal=postal,url=url,deadline=end.isoformat(),
+                posted=start.isoformat(),requirement=requirement,hash=sha256(text.encode()).hexdigest())
+
+
+def inspect(session, data, office_url, name, trace, today, reuse=False):
+    """No persisted address may cause a request without fresh index binding."""
+    if not land.OFFICE.fullmatch(office_url) or not clean(name):
+        raise ValueError('Dienststelle ungültig')
+    rows = {}
+    for key,v in data.items():
+        if (not isinstance(v,dict) or not isinstance(v.get('departmentLink'),str)
+                or not isinstance(v.get('jobLink'),str)):
+            raise ValueError('Index unvollständig')
+        if land.LAND[:-1]+v['departmentLink']!=office_url:
+            continue
+        url = land.LAND[:-1]+v['jobLink']
+        match = land.DETAIL.fullmatch(url)
+        if (not match or not re.fullmatch(match[1]+r'__\d+',key) or url in rows
+                or v['bezeichnung'].strip()!=name or not clean(v['kurzbezeichnung'].strip())):
+            raise ValueError('Mehrdeutige Dienststelle')
+        rows[url] = v
+    if len({land.DETAIL.fullmatch(u)[1] for u in rows})!=len(rows):
+        raise ValueError('Mehrdeutige Stellenkennung')
+    if not rows or len(rows)>4:
+        raise ValueError('Liste leer oder Prüflimit erreicht')
+    office = session.page(office_url)
+    listed = {url for url in office.links if url.startswith(land.LAND+'stellenausschreibungen/')}
+    ids = re.findall(r'stellennummer:\s*(\d+)',visible(office.source))
+    if (office.challenge or office.canonicals!=[office_url] or listed!=set(rows)
+            or sorted(ids)!=sorted(land.DETAIL.fullmatch(url)[1] for url in listed)):
+        raise ValueError('Dienststellenliste unvollständig')
+    order = list(rows)
+    if not reuse:
+        order = rank(order,[rows[u]['kurzbezeichnung'].strip() for u in order],trace,'Anzeige')
+    proofs = {}
+    for url in order:
+        proof = item_proof(session.page(url),office,name,url,rows[url],today)
+        if proof['number'] in proofs:
+            raise ValueError('Doppelte Stellenkennung')
+        proofs[proof['number']] = proof
+    return proofs
+
+
+def now():
+    return datetime.now().astimezone()
+
+
+def identity(office, name):
+    return sha256(('land-v1\n'+office+'\n'+name).encode()).hexdigest()
+
+
+def setup(conn):
+    with conn:
+        conn.execute('''CREATE TABLE IF NOT EXISTS daily_source(
+            id TEXT PRIMARY KEY, employer TEXT, office TEXT, attempted TEXT,
+            success TEXT, status TEXT, error TEXT, jobs TEXT, delta TEXT)''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS daily_cycle(
+            id INTEGER PRIMARY KEY CHECK(id=1), day TEXT, summary TEXT)''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS directory_hint(
+            employer TEXT, place TEXT, home TEXT, checked TEXT, PRIMARY KEY(employer,place))''')
+
+
+def save(conn, office, name, proofs, stamp, error='', restricted=False):
+    key = identity(office,name)
+    with conn:
+        if not proofs:
+            # No error, missing feed or empty index can erase an older snapshot.
+            conn.execute("""INSERT INTO daily_source VALUES(?,?,?,?,NULL,?,?,'{}',NULL)
+              ON CONFLICT(id) DO UPDATE SET attempted=excluded.attempted,
+              error=excluded.error,status=excluded.status,delta=NULL""",
+              (key,name,office,stamp,'rot' if restricted else 'gelb',error or 'Keine vollständige Liste'))
+            return
+        previous = conn.execute('SELECT jobs FROM daily_source WHERE id=?',(key,)).fetchone()
+        old = json.loads(previous[0]) if previous else {}
+        delta = dict(added=len(proofs.keys()-old.keys()),missing=len(old.keys()-proofs.keys()),
+                     changed=sum(old[k]!=proofs[k] for k in old.keys() & proofs.keys()))
+        conn.execute('INSERT OR REPLACE INTO daily_source VALUES(?,?,?,?,?,?,?,?,?)',
+                     (key,name,office,stamp,stamp,'grün','',json.dumps(proofs),json.dumps(delta)))
+
+
+def refresh(conn, summary, session=None):
+    from .social_state import OFFICE
+    s = session or Session()
+    trace = summary['model']
+    known = conn.execute('''SELECT office,employer FROM daily_source WHERE success IS NOT NULL
+                         ORDER BY attempted,id LIMIT 4''').fetchall()
+    data = index(s)
+    candidates = options(data)
+    tried = {o for o, in conn.execute('SELECT office FROM daily_source')}
+    available = [o for o in candidates if o not in tried and o!=OFFICE]
+    if not available:
+        available = [o for o in candidates if o!=OFFICE and (o,candidates[o][0]) not in known]
+    fresh = available[:5]
+    summary['portal_candidates'] = len(available)
+    order = rank(fresh,[candidates[o][1] for o in fresh],trace,'Portal') if fresh else []
+    targets = list(known)+[(o,candidates[o][0]) for o in order]
+    summary['reused'] = 0
+    for office,name in targets[:4]:
+        required = 1 + sum(isinstance(r,dict) and r.get('departmentLink')==endpoint(office).path
+                           for r in data.values())
+        if (s.reader.stopped or s.reader.requests+required>14
+                or s.reader.deadline and monotonic()+required>=s.reader.deadline):
+            summary['errors'].append('Land · Abrufgrenze')
+            break
+        summary['reused'] += int((office,name) in known)
+        try:
+            proofs = inspect(s,data,office,name,trace,now().date(),(office,name) in known)
+        except land.ERRORS as exc:
+            restricted = isinstance(exc,Blocked) and str(exc) in (
+                'robots disallow','policy unclear','challenge','access restriction','canonical mismatch')
+            reason = ('Zugriff oder Seitenidentität gesperrt' if restricted else
+                      'Abruf fehlgeschlagen' if isinstance(exc,OSError) else 'Liste oder Zuordnung unvollständig')
+            save(conn,office,name,None,now().isoformat(),reason,restricted)
+            summary['errors'].append(name+' · '+reason)
+            if s.blocked or s.failed or isinstance(exc,Blocked):
+                break
+            continue
+        save(conn,office,name,proofs,now().isoformat())
+        summary['verified'] += len(proofs)
+    summary['http'] = s.reader.requests
+
+
+def collect_members(conn, summary):
+    rows = members(directory(Session(advisor=False)))
+    if not rows:
+        raise ValueError('no members')
+    stamp = now().isoformat()
+    previous = set(conn.execute('SELECT employer,place FROM directory_hint'))
+    with conn:
+        conn.executemany('INSERT OR REPLACE INTO directory_hint VALUES(?,?,?,?)',
+                         [(n,t,u,stamp) for (n,t),u in rows.items()])
+    summary.update(members=len(rows),new_members=len(rows.keys()-previous))
+
+
+def market(conn, summary):
+    from . import social_market as ba
+    import os
+    cursor = ba.resume(conn)
+    stats = {}
+    signals = ba.collect(os.getenv('BA_API_KEY','jobboerse-jobsuche'),cursor=cursor,
+                         stats=stats,progress=lambda *_:None)
+    stamp = now().isoformat()
+    ba.store(conn,signals,stamp,stats)
+    stats.update(unique=len(signals),attempted=0)
+    ba.checkpoint(conn,cursor,stats,stamp)
+    summary.update(ba=len(signals),new_ba=stats['inserted'])
+    if stats['errors']:
+        summary['errors'].append('BA · Teilabruf')
+
+
+def cycle(conn, stop):
+    setup(conn)
+    day = now().date().isoformat()
+    old = conn.execute('SELECT day,summary FROM daily_cycle').fetchone()
+    if old and old[0]==day and json.loads(old[1]).get('end'):
+        return
+    status = dict(start=now().isoformat(),end=None,errors=[],verified=0,model=[])
+    def publish():
+        with conn:
+            conn.execute('INSERT OR REPLACE INTO daily_cycle VALUES(1,?,?)',(day,json.dumps(status)))
+    for phase,run in [('Land',refresh),('Mitglieder',collect_members),('BA',market)]:
+        if stop.is_set():
+            return
+        status['phase'] = phase
+        publish()
+        try:
+            run(conn,status)
+        except land.ERRORS as exc:
+            status['errors'].append(phase+' · '+('Zugriff eingeschränkt' if isinstance(exc,Blocked)
+                                                  else 'Abruf oder Prüfung fehlgeschlagen'))
+            if phase=='Land':
+                with conn:
+                    conn.execute("UPDATE daily_source SET status='gelb',error='Index nicht bestätigt',delta=NULL WHERE status='grün'")
+    status.update(end=now().isoformat(),phase='Ende')
+    publish()
+    return status
+
+
+def project(conn, jobs):
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='daily_cycle'").fetchone():
+        return None
+    last = conn.execute('SELECT day,summary FROM daily_cycle').fetchone()
+    result = json.loads(last[1]) if last else {}
+    current = now()
+    today = current.date()
+    result['due'] = str(date.fromisoformat(last[0])+timedelta(days=1)) if last else str(today)
+    result['sources'] = []
+    result['hints'] = [dict(employer=n,place=p,homepage=h,checked=t)
+        for n,p,h,t in conn.execute('SELECT * FROM directory_hint ORDER BY employer')]
+    seen = {j.get('source_url') for j in jobs}
+    numbers = set()
+    for key,name,office,attempt,stamp,color,error,raw,delta in conn.execute('SELECT * FROM daily_source ORDER BY employer'):
+        if key!=identity(office,name) or not land.OFFICE.fullmatch(office):
+            continue
+        records = json.loads(raw)
+        active = []
+        if stamp and color=='grün':
+            checked = datetime.fromisoformat(stamp)
+            if checked.date()!=today or checked>current:
+                color,error='gelb','Prüfung fällig'
+            else:
+                for number,item in records.items():
+                    url = item['url']
+                    m = land.DETAIL.fullmatch(url)
+                    if (not m or m[1]!=number or number!=item['number']
+                            or item['postal'] not in land.postal_codes(item['city']).split()
+                            or not item['posted']<=str(today)<item['deadline']):
+                        color,error='gelb','Identität oder Frist erneut prüfen'
+                        active = []
+                        break
+                    active.append(item)
+        result['sources'].append(dict(id=key,version=1,employer=name,office=office,attempt=attempt,
+            success=stamp,status=color,error=error,count=len(active) if color=='grün' else None,
+            previous=len(records),delta=json.loads(delta) if color=='grün' and delta else None,
+            due=str(datetime.fromisoformat(attempt).date()+timedelta(days=1))))
+        for item in active:
+            url = item['url']
+            if url in seen or item['number'] in numbers:
+                continue
+            seen.add(url)
+            numbers.add(item['number'])
+            jobs.append(dict(silver_job_id=2_000_000_000+int(item['number']),origin='Dienststelle',
+                title=item['title'],company_name=name,city=item['city'],last_checked=stamp,
+                source_url=url,product_readiness_status='exact_match',daily_id=key,
+                vacancy_identity=(url,key,item['number'],item['hash']),
+                source_details={'Dienststelle':{'Quelle':office,'Stellennummer':item['number'],
+                    'Frist':item['deadline'],'Anforderungen':item['requirement'],'PLZ':item['postal']}},
+                review_reason='Frist '+item['deadline']+' · '+item['requirement']))
+    return result
+
+
+def reopen(conn,url,key):
+    name,office,raw = conn.execute('SELECT employer,office,jobs FROM daily_source WHERE id=?',(key,)).fetchone()
+    if key!=identity(office,name):
+        return None
+    session = Session(advisor=False)
+    proofs = inspect(session,index(session),office,name,[],now().date(),True)
+    if proofs==json.loads(raw) and any(x['url']==url for x in proofs.values()):
+        return session.pages[url].source

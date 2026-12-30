@@ -422,5 +422,16 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
             gate.release()
 
     http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    def daily(stop):
+        from src.search_intelligence.social_daily import cycle
+        if not native or not gate.acquire(blocking=False):
+            return
+        try:
+            with closing(preview_connection(db,'rw')) as conn:
+                return cycle(conn,stop)
+        finally:
+            gate.release()
+
+    http.daily = daily
     http.observe = observe
     return http

@@ -115,7 +115,14 @@ def evaluate(job, p, f):
     # Source validity and self-assessed qualifications never contribute preference points.
     preferred = points > 0
     decision = 'excluded' if failures else 'preferred' if preferred else 'open'
-    job.update(local_qualification=f['qualification'] or 'open', profile_fit_decision=decision, profile_fit_factors=reasons,
+    qualification = f['qualification'] or 'open'
+    if job.get('daily_id'):
+        requirement = job['source_details']['Dienststelle']['Anforderungen']
+        if qualification == 'met' and not f['requirements'].strip():
+            qualification = 'open'
+        job['formal_reason'] = requirement + (' · eigener Beleg fehlt' if qualification=='open'
+                                               else ' · lokale Selbsteinschätzung')
+    job.update(local_qualification=qualification, profile_fit_decision=decision, profile_fit_factors=reasons,
                profile_fit_failed_factors=failures, affinity_preview_score=None if failures else points)
 
 

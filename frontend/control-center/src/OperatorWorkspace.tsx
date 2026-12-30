@@ -73,6 +73,7 @@ type Job = {
   source_warning?: string;
   observations?: {posted:string; fields:Record<string,{BA:string[]; Original:string[]}>};
   local_qualification?: string;
+  formal_reason?: string;
   local_key?: string;
   local_facts?: Record<string,string>;
   profile_fit_reason?: string;
@@ -181,6 +182,15 @@ type ProductPayload = {
     rankable_job_count: number;
     top_job_count: number;
     application_ready_count: number;
+  };
+  daily?: {
+    start?:string; end?:string; phase?:string; due:string; errors?:string[];
+    ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number;
+    model?:Array<{stage:string; choices:number; choice:number|null}>;
+    hints:Array<{employer:string;place:string;homepage:string;checked:string}>;
+    sources:Array<{id:string; employer:string;office:string;success:string|null;due:string;status:string;
+      count:number|null;previous:number;error:string;attempt:string;version:number;
+      delta:null|{added:number;changed:number;missing:number}}>;
   };
   ba_market?: {
     checked:string; last_success?:string; unique:number; raw:number; duplicate:number; invalid:number; offer:number;
@@ -361,6 +371,7 @@ function SocialAssessment({job}: {job: Job}) {
     </>}
     <b>Fit · fachliche und formale Selbsteinschätzung</b>
     <p>{fit[job.local_qualification || ""] || "Offen"}</p>
+    {job.formal_reason && <p>{job.formal_reason}</p>}
     <b>Affinity · persönliche Präferenzen</b>
     <p>{decisions[job.profile_fit_decision || "open"]}{job.affinity_preview_score != null && " · " + job.affinity_preview_score + " P."}</p>
     <b>Eigene Angaben zur Stelle</b>
@@ -796,6 +807,32 @@ function desktopMessages() {
   return (window as Window & { chrome?: { webview?: DesktopMessages } }).chrome?.webview;
 }
 
+function DailySources({daily}:{daily:ProductPayload["daily"]}) {
+  const fmt = (v?: string|null) => v ? new Date(v).toLocaleString("de-DE") : "offen";
+  if (!daily) return <p>Noch kein Tageslauf gespeichert.</p>;
+  return <section aria-label="Connectoren und Tageslauf" className="ow-stack">
+    <h2>Connectoren · Landesportal</h2>
+    <p>Start {fmt(daily.start)} · {daily.end ? "Ende " + fmt(daily.end) : "Lauf ohne Abschluss · " + (daily.phase || "offen")}
+      {" · "}Nächster Tageslauf {daily.due} bei geöffneter App, sonst beim nächsten Start.</p>
+    <p>BA-Hinweise {daily.ba ?? "offen"} · neu {daily.new_ba ?? "offen"} · Verzeichniseinträge {daily.members ?? "offen"}
+      {" · "}neu {daily.new_members ?? "offen"} · Wiederverwendete Wege {daily.reused ?? "offen"}</p>
+    <p>Lokales Qwen · {daily.model?.map(m => m.stage + " " + (m.choice == null ? "ohne gültige Antwort" : "Auswahl " + (m.choice+1) + " von " + m.choices)).join(" · ") || "kein Aufruf"}</p>
+    {!!daily.errors?.length && <p role="alert">{daily.errors.join(" · ")}</p>}
+    <p>Nur vollständig geprüfte Dienststellen liefern Änderungen. „Verschwunden“ bezieht sich auf die letzte vollständige Liste. Fehlende Prüfung bleibt offen.</p>
+    {!daily.sources.length && <p>Noch keine Dienststelle bestätigt.</p>}
+    {daily.sources.map(src => <article key={src.id} className="social-sources" style={{overflowWrap:"anywhere"}}>
+      <h3><span style={{color:src.status==="grün"?"#70e2bc":src.status==="rot"?"#ff9696":"#fbd079"}}>● {src.status}</span> · {src.employer}</h3>
+      <p>{src.office} · v{src.version} · {src.id.slice(0,12)}</p>
+      <p>Versuch {fmt(src.attempt)} · Letzter Erfolg {fmt(src.success)} · Fällig {src.due}</p>
+      <p>Aktuell bestätigt {src.count ?? "offen"} · Neu {src.delta?.added ?? "–"} · Geändert {src.delta?.changed ?? "–"} · Verschwunden {src.delta?.missing ?? "–"}</p>
+      {src.error && <p>{src.error} · Letzter gespeicherter Bestand {src.previous}</p>}
+    </article>)}
+    <details className="social-sources"><summary>Mitgliederverzeichnis · {daily.hints.length} Arbeitgeberhinweise · Portale ungeprüft</summary>
+      {daily.hints.map(h => <p key={h.employer+"|"+h.place}>{h.employer} · {h.place} · {h.homepage} · {fmt(h.checked)}</p>)}
+    </details>
+  </section>;
+}
+
 function PublicResearch({job, checking}:{job:Job; checking:boolean}) {
   if (!job.public_brief || !job.recheck || !currentCheck(job)) return null;
   const { key, version } = job.recheck;
@@ -874,6 +911,7 @@ function Jobs({
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<JobSort>(socialPreview ? "job_asc" : "fit_desc");
   const [scope, setScope] = useState("all");
+  const [section, setSection] = useState("originals");
   const [origin, setOrigin] = useState("");
   const [personal, setPersonal] = useState("");
   const totals = useMemo(() => overview(payload.job_readiness), [payload.job_readiness]);
@@ -904,6 +942,7 @@ function Jobs({
     const visible = payload.job_readiness
       .filter((job) => {
         if (socialPreview) {
+          if ((section === "originals") !== (socialStatus(job) === "original")) return false;
           if (scope !== "all" && scope !== "top" && socialStatus(job) !== scope) return false;
           if (origin && job.origin !== origin) return false;
           if (personal === "met" && job.local_qualification !== "met") return false;
@@ -930,7 +969,7 @@ function Jobs({
       });
     if (socialPreview && scope === "top") return topFive(visible, payload.job_readiness);
     return visible.sort((a, b) => compareJobs(a, b, sort));
-  }, [applicationByJobId, filter, scope, origin, personal, payload.local_profile, payload.job_readiness, search, sort]);
+  }, [applicationByJobId, filter, section, scope, origin, personal, payload.local_profile, payload.job_readiness, search, sort]);
 
   const selected =
     (activeKey && filtered.find((job) => job.recheck?.key === activeKey)) ||
@@ -996,11 +1035,19 @@ function Jobs({
 
     {socialPreview && <>
       <section className="ow-metrics" aria-label="Gesamtübersicht vor Filtern">
-        <Metric labelText="Aktiver Bestand" value={totals.original + totals.open} helper="Bestätigt und ungeklärt"/>
-        <Metric labelText="Original bestätigt" value={totals.original} helper="Bei der letzten Datenladung"/>
+        <Metric labelText="Arbeitgeberstellen" value={totals.original} helper="Nur aktuelle Originale"/>
+        <Metric labelText="Sensorhinweise" value={totals.open + totals.excluded} helper="Getrennt von Originalen"/>
         <Metric labelText="Ungeklärt" value={totals.open} helper="Original noch zu prüfen"/>
         <Metric labelText="Ausgeschlossen" value={totals.excluded} helper="Ausgeschlossen oder abgelaufen"/>
       </section>
+      <nav className="ow-filter-row" aria-label="Ansichten">
+        {[["originals","Originalstellen"],["signals","Sensorhinweise"],["daily","Connectoren"]].map(([id,text]) =>
+          <button type="button" key={id} aria-pressed={section===id} onClick={()=>{
+            setSection(id);setScope("all");setOrigin("");setSearch("");setPersonal("");setActiveKey(undefined);
+          }}>{section===id ? "● " : ""}{text}</button>)}
+      </nav>
+      {payload.daily?.start && !payload.daily.end && <p role="status">Tagesprüfung · {payload.daily.phase} · Abschluss noch offen</p>}
+      {section==="daily" && <DailySources daily={payload.daily}/>}
       <details className="social-sources">
         <summary>Quellenstatus · BA {payload.ba_market ? payload.ba_market.errors + " Fehler" : "offen"} · Land {payload.regional_health ? payload.regional_health.errors.length === 1 ? "1 Hinweis" : payload.regional_health.errors.length + " Hinweise" : "offen"} · Census {payload.census_health?.length || 0} Arbeitgeber</summary>
         <p>Letzte Läufe je Quelle, unabhängig von den Listenfiltern. Die Zahlen können sich überschneiden.</p>
@@ -1048,6 +1095,7 @@ function Jobs({
           </details>}
       </details>
     </>}
+    {section!=="daily" && <>
     {socialPreview && payload.ba_market && (payload.ba_market.remaining ?? payload.ba_market.pending) > 0 &&
       <section style={{padding:"10px 16px",background:"#10283b",color:"#fff",borderRadius:10}}>
         <button type="button" disabled={checking} onClick={onContinue}>BA-Suche fortsetzen</button>{" "}
@@ -1058,9 +1106,9 @@ function Jobs({
       <div className="ow-filter-row">
         {socialPreview && payload.local_profile && <>
           <select aria-label="Stellenstatus" value={scope} onChange={e => setScope(e.target.value)}>
-            <option value="all">Alle Stellen</option><option value="original">Bestätigte Originale</option>
-            <option value="open">Ungeklärt</option><option value="excluded">Ausgeschlossen</option>
-            <option value="top">Meine Top 5</option>
+            <option value="all">{section==="signals"?"Alle Hinweise":"Alle Originale"}</option>
+            {section==="signals" ? <><option value="open">Ungeklärt</option><option value="excluded">Ausgeschlossen</option></> :
+              <option value="top">Meine Top 5</option>}
           </select>
           <select aria-label="Herkunft" value={origin} onChange={e => setOrigin(e.target.value)}>
             <option value="">Alle Quellen</option>
@@ -1264,6 +1312,7 @@ function Jobs({
             <p className="ow-empty">{socialPreview ? scope === "top" ? "Noch keine passende Top-Auswahl. Prüfe die Filter und die Fit-Angaben." : "Keine Auswahl. Bitte Filter oder Suche anpassen." : "Select a job."}</p>
           </aside>}
     </section>
+    </>}
   </div>;
 }
 
@@ -1728,6 +1777,11 @@ export default function OperatorWorkspace() {
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
   const refresh = refreshProductTruth;
+  useEffect(() => {
+    if (!socialPreview || !payload || payload.daily?.end) return;
+    const id = window.setInterval(() => { void refresh().catch(() => undefined); }, 5000);
+    return () => window.clearInterval(id);
+  }, [!!payload, payload?.daily?.end, refresh]);
   const [retrySearch, setRetrySearch] = useState(false);
   useEffect(() => {
     const desktop = socialPreview && desktopMessages();

@@ -18,6 +18,10 @@ def original(db, url):
     conn = preview_connection(db, 'ro')
     try:
         rows = preview_payload(conn)['job_readiness']
+        for row in rows:
+            if url and row.get('daily_id') and row.get('source_url')==url:
+                from src.search_intelligence import social_daily
+                return social_daily.reopen(conn,url,row['daily_id'])
         if url and any(r.get('generic_original') and r.get('source_url')==url for r in rows):
             from src.search_intelligence.social_linked import reopen_original
             return reopen_original(conn, url)
@@ -91,10 +95,25 @@ def main():
     run(db,ROOT / 'ui')
 
 
+def due_loop(http, stop):
+    # Owned by the desktop child. No external scheduler or process.
+    while not stop.is_set():
+        try:
+            http.daily(stop)
+        except (OSError,ValueError,sqlite3.Error,KeyError,TypeError,IndexError,AttributeError):
+            if stop.wait(900):
+                break
+        if stop.wait(60):
+            break
+
+
 def run(db,dist):
     with server(dist, db, native=True) as http:
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()
+        from threading import Event
+        stop = Event()
+        Thread(target=due_loop, args=(http,stop), daemon=True).start()
         print(http.server_port, flush=True)
         try:
             for line in sys.stdin:
@@ -108,6 +127,7 @@ def run(db,dist):
                 except (OSError, ValueError, sqlite3.Error, KeyError, TypeError, IndexError, AttributeError):
                     print('-', flush=True)
         finally:
+            stop.set()
             http.shutdown()
             worker.join()
 

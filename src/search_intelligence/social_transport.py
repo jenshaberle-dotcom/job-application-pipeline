@@ -7,6 +7,9 @@ import time
 from urllib.parse import quote_plus, urljoin, urlsplit
 
 
+DIRECTORY = 'https://www.paritaetischer.de/mitgliedsorganisationen/unsere-mitgliedsorganisationen/'
+
+
 class Blocked(OSError):
     pass
 
@@ -72,6 +75,8 @@ class Reader:
         self.byte_limit = None
 
     def read(self, url, *, api_key=None, asset=None):
+        if asset == 'directory' and (api_key or url!=DIRECTORY or self.allowed!={url} or self.byte_limit!=4_000_000):
+            raise Blocked('invalid directory scope')
         if asset == 'vacancy-pdf':
             target = endpoint(url)
             if (self.allowed != {url} or api_key or not target.hostname.endswith('.de')
@@ -123,7 +128,7 @@ class Reader:
                         raise PermanentRedirect(locations[0])
                     url = urljoin(url, r.getheader('Location'))
                     continue
-                types = {"vacancy-pdf": ("application/pdf",), "robots": ("text/plain",), "wiby": ("application/json",),
+                types = {"directory": ("text/html",), "vacancy-pdf": ("application/pdf",), "robots": ("text/plain",), "wiby": ("application/json",),
                          "script": ("application/javascript", "text/javascript"),
                          "state-index": ("application/json",),
                          "stylesheet": ("text/css",),
@@ -144,7 +149,7 @@ class Reader:
                         raise Blocked('total byte budget')
                     if asset == 'robots' and len(data)>256000:
                         raise Blocked('policy too large')
-                    if len(data) > 1_000_000 or time.monotonic() > self.deadline:
+                    if len(data) > (3_900_000 if asset=="directory" else 1_000_000) or time.monotonic() > self.deadline:
                         raise Blocked("response budget")
                 if asset=='vacancy-pdf':
                     if ((lengths and int(lengths[0])!=len(data))
