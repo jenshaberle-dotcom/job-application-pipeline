@@ -164,3 +164,26 @@ def reopen(conn, url):
     cache = {}
     current, _ = discover(signal, ref, cache)
     return cache[url].source if current == saved else None
+
+
+def reopen_original(conn, url):
+    """Replay from the stored BA signal, never from the supplied URL."""
+    from .social_discovery import Session, discover as refresh, ORIGINAL
+    from .social_research import Signal
+    matches = []
+    for ref, employer, title, town, data in conn.execute("""
+            SELECT r.ref,r.employer,r.title,r.city,l.data FROM social_reviews r
+            JOIN linked_routes l ON l.ref=r.ref AND l.checked=r.checked
+            WHERE r.origin='BA' AND r.status='review'"""):
+        proof = json.loads(data).get('original')
+        if proof and proof.get('detail')==url:
+            matches.append((ref,Signal(employer,title,town),proof))
+    if len(matches)!=1:
+        return None
+    ref, signal, saved = matches[0]
+    session = Session()
+    session.reopening = True
+    fresh, _ = refresh(signal,ref,session)
+    if fresh['disposition']==ORIGINAL and fresh.get('original')==saved and url in session.pages:
+        return session.pages[url].source
+    return None

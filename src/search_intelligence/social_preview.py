@@ -245,8 +245,16 @@ def preview_payload(connection):
     if 'regional_health' in tables:
         from .social_regional import project as project_regional
         regional = project_regional(connection, reviews, jobs)
-    from .social_discovery import outcome, ORIGINAL
+    from .social_discovery import outcome, ORIGINAL, REVIEW
+    from collections import Counter
+    counts = Counter(j['source_url'] for j in jobs if j.get('source_url'))
     for item in jobs:
+        if item.get('generic_original') and counts[item['source_url']] != 1:
+            item.pop('generic_original')
+            item.pop('vacancy_identity')
+            item['research_state'].update(disposition=REVIEW,obstacle='AMBIGUOUS')
+            item.update(source_url=None,product_readiness_status='review',
+                        review_reason='Mehrdeutige Zuordnung · manuell prüfen')
         if item.get('source_url') and item.get('product_readiness_status')=='exact_match':
             item['research_state'] = dict(kind='detail', verification=ORIGINAL,
                                           obstacle=None, disposition=outcome(original=True))

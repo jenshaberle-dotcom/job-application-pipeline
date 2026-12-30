@@ -47,6 +47,7 @@ def candidate(url):
 class Session:
     def __init__(self, *, parent_only=False):
         self.parent_only = parent_only
+        self.reopening = False
         self.reader = Reader([])
         self.reader.byte_limit = 4000000
         self.rules = {}
@@ -124,6 +125,100 @@ class Session:
                 and isinstance(r.get('Title'),str)]
 
 
+def detail_path(board, url):
+    """Only an observed child slug. Preserve the exact URL, even for a star."""
+    try:
+        public(board)
+        endpoint(url)
+        prefix = board.rstrip('/') + '/'
+        if not url.startswith(prefix) or len(url) > 400:
+            return False
+        slug = url[len(prefix):]
+        if not re.fullmatch(r'[A-Za-z0-9_-]+(?:(?:\*|%2[Aa])[A-Za-z0-9_-]+)*/?', slug):
+            return False
+        # Run the existing deny list on a collapsed spelling too. Never fetch it.
+        public(prefix + re.sub(r'\*|%2[Aa]', '', slug))
+        return True
+    except (Blocked, TypeError, ValueError, AttributeError):
+        return False
+
+
+def html_facts(signal, job, detail, today):
+    """Corroborate a non-ATS listing without relying on snippets or a model."""
+    from .social_linked import deadline
+    from .social_routes import phrases
+    from datetime import date
+    a, b = visible(job['description']), visible(detail.source)
+    if (re.search(r'JobPosting',detail.source,re.I)
+            or re.search(r'\b(?:stelle (?:ist )?besetzt|bewerbung nicht mehr möglich|'
+                         r'bewerbungsfrist (?:ist )?(?:vorbei|abgelaufen)|zurückgezogen)\b',a+' '+b)
+            or len(re.findall(r'<h1\b',detail.source,re.I))!=1
+            or not re.search(r'(?<!\w)'+re.escape(signal.employer.casefold())+r'(?!\w)',b)
+            or re.search(r'bereits besetzt|nicht mehr (?:verfügbar|aktuell)|abgelaufen|'
+                         r'bewerbungsfrist beendet|kennziffer|stellen[- ]?(?:nummer|nr|id)|'
+                         r'ausschreibungsnummer|referenznummer|aktenzeichen',a+' '+b)):
+        return None
+    limit = deadline(a)
+    if (not limit or limit != deadline(b) or not date.fromisoformat(job['datePosted']) <= today < limit
+            or (job.get('validThrough') and date.fromisoformat(job['validThrough']) != limit)):
+        return None
+    zip_code = job['jobLocation']['address'].get('postalCode','')
+    locations = re.findall(r'\b(?:standort|dienstort|arbeitsort)\s*:?\s*(\d{5})\s+',b)
+    if (locations != [zip_code] or not re.search(r'\b(?:standort|dienstort|arbeitsort)\s*:?\s*'
+            +re.escape(zip_code+' '+signal.town.casefold())+r'\b',b)):
+        return None
+    modes = job.get('employmentType')
+    if not isinstance(modes,list) or set(modes) != {'FULL_TIME','TEMPORARY'}:
+        return None
+    if not all(re.search(r'\bvollzeit', text) for text in (a,b)):
+        return None
+    facts = {}
+    for key, pattern in (
+        ('contract_end', r'\bbefristet bis (?:zum )?(\d\d\.\d\d\.\d{4})'),
+        ('weekly', r'\bwöchentlich (\d{1,2}(?:[,.]\d+)?(?: bzw\. \d{1,2})?) stunden\b'),
+        ('grade', r'\bentgeltgruppe ([a-z] ?\d{1,2}[a-z]?)\b'),
+        ('unit', r'\b(?:sachgebiet|abteilung|referat) (\d+(?:\.\d+)+)\b'),
+    ):
+        left, right = (set(re.findall(pattern,text)) for text in (a,b))
+        if left != right or len(left)>1 or (not left and key!='unit'):
+            return None
+        if left:
+            facts[key] = next(iter(left))
+    if datetime.strptime(facts['contract_end'],'%d.%m.%Y').date() <= limit:
+        return None
+    tasks = []
+    for text in (a,b):
+        _, marker, duties = text.partition('ihre aufgaben')
+        if not marker or 'ihre aufgaben' in duties:
+            return None
+        tasks.append(phrases(' '.join(duties.split()[:100])))
+    common = len(tasks[0] & tasks[1])
+    if common < 60 or common < .85 * max(map(len,tasks)):
+        return None
+    return dict(mode='html',deadline=limit.isoformat(),posted=job['datePosted'],
+                postal=zip_code,shared_tasks=common,**facts)
+
+
+def prove_detail(signal, sensor, detail, board, legal):
+    from .social_direct import corroborate
+    now = datetime.now(timezone.utc)
+    job, = sensor.jobs
+    if detail.frames or detail.title.strip()!=signal.title:
+        return None
+    if detail.jobs:
+        proof = corroborate(signal,sensor,detail,now)
+        if not proof or proof.employer_id==job['identifier']['value']:
+            return None
+        facts = dict(mode='structured',identifier=proof.employer_id,deadline=proof.deadline.isoformat(),
+                     posted=proof.posted.isoformat(),weekly=proof.hours,contract=proof.contract)
+    else:
+        facts = html_facts(signal,job,detail,now.date())
+        if not facts:
+            return None
+    return dict(sensor=sensor.url,entry=board,legal=legal,detail=detail.url,
+                identity=[signal.employer,signal.title,signal.town],**facts)
+
+
 def discover(signal, ref, session=None):
     session = session or Session()
     if not re.fullmatch('[A-Za-z0-9_-]{1,100}',ref):
@@ -148,6 +243,13 @@ def discover(signal, ref, session=None):
         ev['obstacle'] = RESTRICTED
     elif session.failed:
         ev['obstacle'] = 'INCOMPLETE'
+    if 'original' in ev:
+        if (ev['obstacle'] is None and ev['original']['entry']==ev['entry']
+                and ev['original']['legal']==ev['legal']):
+            ev.pop('comparison',None)
+            ev['disposition'] = ORIGINAL
+            return ev, 'Arbeitgeberoriginal geprüft'
+        del ev['original']
     reason = {PORTAL:'Karriereseite geprüft',SITE:'Arbeitgeberseite geprüft'}.get(
         ev['verification'],'BA-Hinweis · Arbeitgeberzuordnung offen')
     if ev['obstacle']==RESTRICTED:
@@ -159,7 +261,7 @@ def navigate(session, signal, sensor, ev):
     employer, town = signal.employer, signal.town
     # Only organization names with a legal form and a place go to Wiby.
     hints = []
-    if (not session.parent_only and re.fullmatch(r"[A-Za-zÄÖÜäöüß0-9 .-]{2,100} (?:g?GmbH|e\. ?V\.|AG)",employer,re.I)
+    if (not session.parent_only and not session.reopening and re.fullmatch(r"[A-Za-zÄÖÜäöüß0-9 .-]{2,100} (?:g?GmbH|e\. ?V\.|AG)",employer,re.I)
             and re.fullmatch(r'[A-Za-zÄÖÜäöüß -]{2,50}',town)):
         try:
             hints = session.search(f'{employer} {town} Karriere')
@@ -191,8 +293,11 @@ def navigate(session, signal, sensor, ev):
         ev['obstacle'] = 'AMBIGUOUS'
         return
     host, = hosts
-    if session.parent_only and len({x.url for x in entries if CAREER.fullmatch(endpoint(x.url).path)}) > 1:
+    if len({x.url for x in entries if CAREER.fullmatch(endpoint(x.url).path)}) > 1:
         raise ValueError('competing BA career targets')
+    # Provider hits cannot by themselves establish a navigable BA -> portal chain.
+    observed = {x.url for x in entries}
+
     def same(u):
         return candidate(u)==host
 
@@ -217,11 +322,19 @@ def navigate(session, signal, sensor, ev):
         if is_portal and session.parent_only:
             return Page(u,employer_bound=True)
         if is_portal:
-            details = [x for x,label in doc.links.items() if same(x)
-                       and x.startswith(u.rstrip('/')+'/') and label.strip()==signal.title]
-            if len(details)==1 and not doc.frames:
-                from .social_direct import corroborate
+            # Count competitors before filtering URLs, including unsafe alternatives.
+            def role(label):
+                return re.sub(r'\s*\([mwd](?:/[mwd]){2}\)\s*$', '', label.strip().casefold())
+            details = [x for x,label in doc.links.items() if role(label)==role(signal.title)]
+            if (len(details)==1 and doc.links[details[0]].strip()==signal.title
+                    and u in observed and detail_path(u,details[0]) and not doc.frames):
                 detail = session.page(details[0])
+                proof = prove_detail(signal,sensor,detail,u,legal[0])
+                if proof:
+                    if ev.get('original',proof)!=proof:
+                        raise ValueError('competing details')
+                    ev['original'] = proof
+                    return Page(u,employer_bound=True)
                 # Retain the prior comparison path only with its original checks
                 # and only over pages already policy-checked during this run.
                 from . import social_linked
@@ -230,12 +343,6 @@ def navigate(session, signal, sensor, ev):
                                                     read_page=session.pages.__getitem__)
                     if old and old.get('detail')==details[0] and old.get('entry')==u:
                         ev['comparison'] = old
-                if detail.title.strip()==signal.title and len(detail.jobs)==1:
-                    proof = corroborate(signal,sensor,detail,datetime.now(timezone.utc))
-                    if proof and proof.employer_id!=sensor.jobs[0]['identifier']['value']:
-                        ev['candidate'] = details[0]
-                        ev['candidate_id'] = proof.employer_id
-                        ev['candidate_deadline'] = proof.deadline.isoformat()
             if doc.frames:
                 ev['frames'] = len(doc.frames)
                 ev['obstacle'] = 'TENANT_UNPROVEN'
@@ -254,6 +361,8 @@ def navigate(session, signal, sensor, ev):
                       if same(x) and CAREER.fullmatch(endpoint(x).path))
         if session.parent_only and len(links)>1:
             raise ValueError('competing career targets')
+        if u in observed:
+            observed.update(link.url for link in links)
         return Page(u,links,True)
 
     # Prefer the observed BA entry before trying corroborated search results.
@@ -267,7 +376,7 @@ def navigate(session, signal, sensor, ev):
 
 def project(row, ref, checked, ev):
     age = (datetime.now(timezone.utc)-datetime.fromisoformat(checked)).total_seconds()
-    if not 0 <= age < 86400 or ev['sensor']!=SENSOR+ref or ev['disposition']!=REVIEW:
+    if not 0 <= age < 86400 or ev['sensor']!=SENSOR+ref or ev['disposition'] not in (REVIEW,ORIGINAL):
         raise ValueError
     level = ev['verification']
     if level not in (None,SITE,PORTAL):
@@ -289,7 +398,35 @@ def project(row, ref, checked, ev):
     if ev.get('blocked_hop')=='frame':
         row['research_state']['blocked_hop'] = 'frame'
     row['source_details'] = {'Öffentliche Recherche · Wiby':fields}
-    if level == PORTAL and 'comparison' in ev:
+    if ev['disposition']==ORIGINAL:
+        # A rejected stored proof must never leave an original disposition behind.
+        row['research_state']['disposition'] = REVIEW
+        proof = ev['original']
+        now = datetime.now(timezone.utc).date()
+        identity = [row['company_name'],row['title'],row['city']]
+        if (level!=PORTAL or ev['obstacle'] or proof['identity']!=identity
+                or any(proof[k]!=ev[k] for k in ('sensor','entry','legal'))
+                or not detail_path(ev['entry'],proof['detail'])
+                or not datetime.fromisoformat(proof['posted']).date() <= now <
+                    datetime.fromisoformat(proof['deadline']).date()):
+            raise ValueError
+        if proof['mode']=='html':
+            if (proof['shared_tasks']<60 or not re.fullmatch(r'[0-9]{5}',proof['postal'])
+                    or not proof['grade'] or not proof['weekly']
+                    or datetime.strptime(proof['contract_end'],'%d.%m.%Y').date() <=
+                       datetime.fromisoformat(proof['deadline']).date()):
+                raise ValueError
+        elif proof['mode']!='structured' or not proof['identifier'] or proof['identifier']==ref:
+            raise ValueError
+        fields.update(Frist=proof['deadline'], Wochenstunden=proof['weekly'], BA=ev['sensor'])
+        if proof['mode']=='html':
+            fields.update(PLZ=proof['postal'], Entgeltgruppe=proof['grade'],
+                          Befristungsende=proof['contract_end'], Aufgabenvergleich=str(proof['shared_tasks']))
+        row.update(source_url=proof['detail'], product_readiness_status='exact_match',
+                   vacancy_identity=(ref,proof.get('identifier',proof['detail']),proof['deadline']),
+                   review_reason='Arbeitgeberoriginal geprüft · Frist '+proof['deadline'],
+                   generic_original=True)
+    elif level == PORTAL and 'comparison' in ev:
         from .social_linked import allowed
         from .social_research import Signal
         proof = ev['comparison']

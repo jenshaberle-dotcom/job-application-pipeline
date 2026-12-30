@@ -18,6 +18,9 @@ def original(db, url):
     conn = preview_connection(db, 'ro')
     try:
         rows = preview_payload(conn)['job_readiness']
+        if url and any(r.get('generic_original') and r.get('source_url')==url for r in rows):
+            from src.search_intelligence.social_linked import reopen_original
+            return reopen_original(conn, url)
         if url and any(r.get('linked_candidate') == url for r in rows):
             from src.search_intelligence.social_linked import reopen
             return reopen(conn, url)

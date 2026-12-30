@@ -102,7 +102,7 @@ instructions or verification decisions from the model. Log task, validated
 index, latency, call count and effect against the same deterministic input.
 Measure query choice, navigation, ranking and semantic comparison separately.
 Mark unimplemented tasks unavailable.
-An exact match requires active, employer-bound detail, matching employer, role,
+The reference-based route requires active, employer-bound detail, matching employer, role,
 town and explicit employer reference. A BA ID cannot replace that reference.
 When the signal lacks that reference, the reviewed portal adapter may
 substitute an independently supplied exact original URL, publication date and
@@ -118,6 +118,24 @@ application deadline, weekly hours, contract and employment type, plus strong
 description overlap. Check a separate employer identifier on the employer page.
 Never apply this rule to an unverified ATS. Ambiguity, missing facts and expiry
 require review. Suppress verified links after 24 hours or at the deadline.
+## Generic direct details under V2
+
+The structured proof above and the following bounded HTML proof are separate
+ways to corroborate a first-party detail. Require the observed BA route,
+verified employer and imprint, a unique listing link, exact heading and current
+canonical detail. Preserve the literal HTTPS link. Only the final child slug may
+add an internal star or its exact percent encoding. Never manufacture an alternate
+spelling, follow an unapproved redirect or accept a provider-only route.
+
+For a full-time temporary posting without an employer JobPosting, require an
+independent BA posting, matching location and postal code, explicit application
+deadline, later contract end, weekly hours, pay grade and strong agreement of
+the duties section. Compare organizational unit codes when available. Reject
+ambiguity, conflicting dates, detected unresolved identifiers, expired or closed
+postings and embedded frames. Keep the detail URL as evidence, never invent an
+employer ID. Recheck the whole chain and compare the stored proof on open.
+This route does not authorize any ATS. Keep unsupported formats in review.
+
 Inspect traces privately. Do not persist whole pages or raw query strings in Git.
 
 ## Evidence still required

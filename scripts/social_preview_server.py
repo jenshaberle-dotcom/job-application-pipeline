@@ -112,6 +112,11 @@ def refresh_one(db, selection):
         save_review(conn, 'BA', ref, signal, checked, reason)
         if linked:
             social_linked.save(conn, ref, checked, linked)
+            if linked.get('disposition')==social_discovery.ORIGINAL:
+                rows = preview_payload(conn)['job_readiness']
+                if any(j.get('generic_original') and j.get('source_url')==linked['original']['detail']
+                       for j in rows):
+                    return 'verified'
         return 'review'
     finally:
         conn.close()
