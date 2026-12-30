@@ -46,7 +46,7 @@ class SearchTests(unittest.TestCase):
         save_review(self.db, 'BA', '0', self.signal, search.now(), 'excluded', excluded=True)
         self.ba_signals.return_value = [(str(i), self.signal) for i in range(90)]
         result = self.lookup()
-        self.assertEqual((result['ba'], result['issues']), (50, ['Census']))
+        self.assertEqual((result['ba'], result['issues']), (90, ['Census']))
         self.Portal.assert_not_called()
         self.assertEqual(self.db.execute("SELECT status FROM social_reviews WHERE ref='0'").fetchone()[0],
                          'excluded')
@@ -69,3 +69,19 @@ class SearchTests(unittest.TestCase):
                 patch.object(social_agency, 'check', side_effect=ValueError()) as check:
             self.lookup()
             self.assertEqual([c.args[1] for c in check.call_args_list], [str(i) for i in range(8)])
+
+    def test_blocked_sensor_keeps_first_batch_without_more_ba_lookups(self):
+        from src.search_intelligence import social_market
+        from src.search_intelligence.social_transport import Blocked
+        def partially_read(key,**options):
+            return social_market.collect(key,**options)
+        self.ba_signals.side_effect=partially_read
+        sample=dict(referenznummer='ref',stellenangebotsTitel='Sozialarbeit',firma='Verein',
+                    stellenangebotsart='ARBEIT',stellenlokationen=[dict(adresse=dict(
+                        ort='Hannover',plz='30159',region='NIEDERSACHSEN',land='DEUTSCHLAND'))])
+        with patch.object(social_market,'read_page',side_effect=[([sample],1),Blocked('restriction')]):
+            result=self.lookup()
+        self.assertEqual((result['status'],result['ba'],result['market']['open']),('partial',1,1))
+        self.assertEqual(result['market']['attempted'],0)
+        self.discovery.assert_not_called()
+        self.assertEqual(result['census'],3)

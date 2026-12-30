@@ -478,3 +478,22 @@ button, input { font: inherit; }
   .social-mode .social-preview .ow-job-list > button { grid-template-columns: 1fr 1fr !important; }
   .social-mode .ow-job-name { grid-column: 1 / -1; }
 }
+
+.social-mode .ow-ba-market {
+  background: #10283b;
+  color: #e4f3ff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.social-mode .ow-ba-market summary { cursor: pointer; font-weight: 650; color: #92e3ff; }
+.social-mode .ow-ba-market p { margin: 8px 0; color: #d0e6f4; }
+.social-mode .ow-ba-market > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  border-top: 1px solid #365162;
+  padding: 5px 0;
+}

@@ -4,7 +4,7 @@ import ipaddress
 import re
 import socket
 import time
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote_plus, urljoin, urlsplit
 
 
 class Blocked(OSError):
@@ -87,7 +87,7 @@ class Reader:
                 raise Blocked('invalid search')
         if asset == "state-index" and (url != STATE_INDEX or self.allowed != {STATE_INDEX} or api_key):
             raise Blocked("invalid index route")
-        if api_key and url not in (BA, BA_SAMPLE):
+        if api_key and (self.allowed != {url} or not ba_endpoint(url)):
             raise Blocked("invalid credential destination")
         if self.deadline is None:
             self.deadline = time.monotonic() + 40
@@ -165,3 +165,29 @@ BA = ('https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs'
       '?was=Sozialarbeit&wo=Hannover&umkreis=10&page=1&size=5&angebotsart=1')
 BA_SAMPLE = BA.replace('size=5&', 'size=100&')
 STATE_INDEX = "https://karriere.niedersachsen.de/api/job-links"
+
+
+# Closed public BA search vocabulary. No host, path, free text or profile
+# fields supplied by a user, a model, a response or a stored cursor.
+BA_AREAS = (('Hannover',50), ('Neustadt am Rübenberge',25), ('Stadthagen',25))
+BA_TERMS = ('Sozialarbeit','Sozialpädagogik','Schulsozialarbeit','Jugendhilfe',
+            'Familienberatung','Elternberatung','Erziehungsberatung','Pflegekinderdienst',
+            'Psychosoziale Beratung','Jugendberatung','Sozialdienst','Kinder- und Jugendhilfe')
+BA_SIZE = 100
+BA_BASE = BA.partition('?')[0]
+BA_ROUTES = {(term,town):BA_BASE+'?was='+quote_plus(term)+'&wo='+quote_plus(town)+'&umkreis='+str(radius)
+             for term in BA_TERMS for town,radius in BA_AREAS}
+BA_PREFIXES = frozenset(BA_ROUTES.values())
+
+
+def ba_url(term,town,page):
+    if type(page)!=int or not 1<=page<=999:
+        raise Blocked('BA page')
+    return BA_ROUTES[term,town]+f'&page={page}&size={BA_SIZE}&angebotsart=1'
+
+
+def ba_endpoint(url):
+    if url in (BA,BA_SAMPLE):
+        return True
+    prefix, sep, tail = url.partition('&page=')
+    return bool(sep and prefix in BA_PREFIXES and re.fullmatch('[1-9][0-9]{0,2}&size=100&angebotsart=1',tail))

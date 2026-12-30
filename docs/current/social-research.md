@@ -5,7 +5,10 @@ Freeze-II and employer-specific restrictions still apply.
 
 ```mermaid
 flowchart TD
-    BA[Public BA fields and observed links] --> Query[Bounded query variants]
+    Market[Bounded public BA pages] --> Store[Local deduplicated hints]
+    Store --> UIHints[Classic list and acquisition counts]
+    Store --> BA[Public BA fields and observed links]
+    BA --> Query[Bounded query variants]
     Census[Independent census employer] --> Query
     Query --> Search[Permitted web search and top five results]
     BA --> Verify[Verify official site and legal entity]
@@ -20,6 +23,29 @@ flowchart TD
     Esc -->|Observed candidates| Verify
     Esc -->|Unavailable or unresolved| Manual[User initiated public search]
 ```
+
+## BA market intake (A7)
+
+Collect public employment hints independently of personal preferences. Use
+fixed SOCIAL terms and overlapping search circles around Hannover (50 km),
+Neustadt am Rübenberge and Stadthagen (25 km each). A radius only selects
+candidates. Check country, state, known municipality and available postal
+code, then the job title or occupation. The Schaumburg list is partial.
+
+On each explicit search, request at most twelve pages of up to 100 results
+with a shared time and byte budget. Rotate secondary terms and persist the
+next page per query in local SQLite. Stop on access restrictions. Show each
+page and its reported total separately, as queries overlap. Reconcile raw
+rows against invalid, other offer, expired, outside, uncertain location,
+unrelated, duplicate, conflicting and unique counts. Separate new, refreshed,
+retained and changed observations from the displayed inventory and filters.
+
+Persist eligible references before employer research. Keep multi-site signals
+for review and protect existing evidence and personal observations. Spend
+at most ten follow-up attempts on individual hints in this search phase.
+Census and the regional portal keep separate budgets. Show pending checks,
+partial failures and the last local result. A BA hint alone never establishes
+an original or a complete market count.
 
 ## Selection and outcome contract
 

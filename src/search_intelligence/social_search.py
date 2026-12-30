@@ -1,14 +1,15 @@
-"""Explicit, bounded Hannover SOCIAL acquisition. Validate public employer links before use."""
+"""Explicit, bounded regional SOCIAL acquisition. Validate public employer links before use."""
 from datetime import datetime, timezone
-from itertools import islice
+from copy import deepcopy
 import os
 import re
 
 from .social_census import import_preview
 from .social_direct import find_direct
-from .social_portal import Portal, Signal, ba_signals
+from .social_portal import Portal, Signal
 from .social_preview import save_direct, save_review, save_ba_fields
-from .social_transport import BA_SAMPLE
+from . import social_market
+from .social_market import collect as ba_signals
 
 # Independently reviewed public listings. The regional association and the
 # local company are different employers; no inherited trust across domains.
@@ -28,7 +29,7 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
     state = dict(ba=0, census=0, verified=0, issues=[])
 
     def report(phase, status='running'):
-        snapshot = dict(state, issues=list(state['issues']), phase=phase, status=status)
+        snapshot = dict(deepcopy(state), phase=phase, status=status)
         publish(snapshot)
         return snapshot
 
@@ -40,6 +41,37 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
     linked_budget = 5
     ats_attempted = False
     started = now()
+    cursor = social_market.resume(conn)
+    market = state['market'] = {}
+    report('BA')
+    try:
+        # Same public client identifier as src.config, without dotenv in desktop.
+        signals = ba_signals(os.getenv('BA_API_KEY', 'jobboerse-jobsuche'),
+                             cursor=cursor,stats=market,progress=report)
+        if market.get('errors'):
+            state['issues'].append('BA')
+    except SOURCE_ERRORS:
+        signals = []
+        market.update(stopped=True,errors=1)
+        state['issues'].append('BA')
+    captured = []
+    seen = set()
+    attempts = 0
+    portal = None
+    for ref, signal in signals:
+        if not isinstance(ref, str) or not re.fullmatch('[A-Za-z0-9_-]+', ref) or ref in seen:
+            continue
+        if not all(isinstance(s, str) and s.strip() for s in (signal.employer, signal.title, signal.town)):
+            continue
+        seen.add(ref)
+        captured.append((ref,signal))
+    state['ba'] = len(captured)
+    work = social_market.store(conn,captured,now(),market)
+    market['unique'] = len(captured)
+    market['attempted'] = 0
+    social_market.checkpoint(conn,cursor,market,now())
+    if market.get('pages'):
+        report('BA · Hinweise gespeichert')
     try:
         rows = import_preview(archive, conn)
     except SOURCE_ERRORS:
@@ -65,24 +97,10 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
             schools, problems = social_regional.scan(report, rotation)
         except SOURCE_ERRORS:
             schools, problems = [], ['Abruf fehlgeschlagen']
-    report('BA')
-    try:
-        # Same public client identifier as src.config, without dotenv in desktop.
-        signals = list(islice(ba_signals(os.getenv('BA_API_KEY', 'jobboerse-jobsuche'), BA_SAMPLE), 100))
-    except SOURCE_ERRORS:
-        signals = []
-        state['issues'].append('BA')
-    captured = []
-    seen = set()
-    attempts = 0
-    portal = None
-    for ref, signal in signals:
-        if not isinstance(ref, str) or not re.fullmatch('[A-Za-z0-9_-]+', ref) or ref in seen:
-            continue
-        if not all(isinstance(s, str) and s.strip() for s in (signal.employer, signal.title, signal.town)):
-            continue
-        seen.add(ref)
-        captured.append((ref,signal))
+    remaining = 0 if market.get('stopped') else 10
+    for ref, signal in work:
+        if not remaining:
+            break
         listing = DIRECT.get(signal.employer)
         evidence = None
         reason = 'BA-Hinweis ohne freigegebene Arbeitgeberroute'
@@ -146,17 +164,18 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
                 state['issues'].append('ATS')
         elif listing:
             reason = 'Originalpr\u00fcfung ausstehend'
-            if attempts < 3:
-                attempts += 1
-                report('Original')
-                try:
-                    portal = portal or Portal(signal.employer, listing)
-                    evidence, _ = find_direct(portal, signal, ref)
-                    reason = 'Identit\u00e4t oder Aktualit\u00e4t offen'
-                except SOURCE_ERRORS:
-                    state['issues'].append('Original')
-                    attempts = 3  # stop this route on access failures
-                    reason = 'Originalabruf unterbrochen'
+            if attempts >= 3:
+                continue
+            attempts += 1
+            report('Original')
+            try:
+                portal = portal or Portal(signal.employer, listing)
+                evidence, _ = find_direct(portal, signal, ref)
+                reason = 'Identit\u00e4t oder Aktualit\u00e4t offen'
+            except SOURCE_ERRORS:
+                state['issues'].append('Original')
+                attempts = 3  # stop this route on access failures
+                reason = 'Originalabruf unterbrochen'
         elif linked_budget and not session.reader.stopped and session.reader.requests < 14:
             report('BA · Websuche und Arbeitgeberprüfung')
             linked_budget -= 1
@@ -172,7 +191,9 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
             except SOURCE_ERRORS:
                 reason = 'BA- oder Arbeitgeberdaten nicht eindeutig'
         else:
-            reason = 'Abrufgrenze oder Zugriffsstopp · diese Stelle einzeln nachprüfen'
+            continue
+        remaining -= 1
+        market['attempted'] += 1
         if evidence:
             save_direct(conn, ref, signal, listing, evidence)
             state['verified'] += 1
@@ -190,16 +211,14 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
                 save_ba_fields(conn, ref, stamp, signal)
             if agency:
                 social_agency.save(conn, agency)
-        state['ba'] += 1
-        if len(seen) == 50:
-            break
 
     if regional:
         report('Land · BA-Abgleich')
-        problems.extend(social_regional.correlate(schools,captured))
+        comparable = [] if market.get('stopped') else work
+        problems.extend(social_regional.correlate(schools,comparable))
         if 'BA' in state['issues']:
             problems.append('BA nicht verfügbar')
-        social_regional.persist(conn, schools, problems, now(), len(captured), rotation['cursor'])
+        social_regional.persist(conn, schools, problems, now(), len(comparable), rotation['cursor'])
         state['regional'] = len(schools)
         if problems:
             state['issues'].append('Landesstellen')
@@ -222,7 +241,12 @@ def acquire(conn, archive, publish, *, regional=True, session=None):
                                    'Stellenliste nicht vollständig geprüft', BOARD)
         state['issues'].append('Census')
     from .social_preview import preview_payload
-    state['verified'] = sum(bool(row['source_url']) and row['last_checked'] >= started for row in preview_payload(conn)['job_readiness'])
+    jobs = preview_payload(conn)['job_readiness']
+    state['verified'] = sum(bool(row['source_url']) and row['last_checked'] >= started for row in jobs)
+    market['stored'] = len(jobs)
+    market['open'] = sum(row['origin']=='BA' and row['product_readiness_status']=='review' for row in jobs)
+    market['originals'] = sum(bool(row.get('source_url')) for row in jobs)
+    social_market.checkpoint(conn,cursor,market,now())
     return report('Ende', 'partial' if state['issues'] else 'done')
 
 

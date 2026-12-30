@@ -1,5 +1,6 @@
 import unittest
-from tempfile import NamedTemporaryFile
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from src.search_intelligence.social_census import read_population, select
 
@@ -20,7 +21,7 @@ class CensusTests(unittest.TestCase):
         self.assertRaises(ValueError, select, [a, dict(a, company_name='Other')])
 
     def test_reject_unknown_bytes_before_opening_zip(self):
-        with NamedTemporaryFile() as source:
-            source.write(b'x' * 32319)
-            source.flush()
-            self.assertRaises(ValueError, read_population, source.name)
+        with TemporaryDirectory() as folder:
+            source = Path(folder) / 'sample.zip'
+            source.write_bytes(b'x' * 32319)
+            self.assertRaises(ValueError, read_population, source)

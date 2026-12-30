@@ -178,6 +178,13 @@ type ProductPayload = {
     top_job_count: number;
     application_ready_count: number;
   };
+  ba_market?: {
+    checked:string; last_success?:string; unique:number; raw:number; duplicate:number; invalid:number; offer:number;
+    outside:number; unrelated:number; location:number; expired:number; conflict:number; multi:number;
+    inserted:number; retained:number; refreshed:number; changed:number; errors:number; pending:number;
+    areas:Record<string,number>; employers:number; neustadt:number; attempted:number; open?:number; originals?:number;
+    pages:Array<{term:string; town:string; radius:number; page:number; total?:number; raw:number; added:number; error?:string}>;
+  };
   regional_health?: {count:number; compared:number; overlap:number; checked:string; errors:string[]};
   census_health?: Array<{employer:string; status:string; message:string; url:string; checked:string; inspected:number}>;
   local_profile?: Record<string,string>;
@@ -834,7 +841,7 @@ function Jobs({
         if (
           q &&
           !normalize(
-            `${job.title} ${employerName(job)} ${job.city} ${job.country}`
+            `${job.title} ${employerName(job)} ${job.city} ${job.country} ${job.source_details?.["BA-Suche"]?.Region ?? ""} ${job.source_details?.["BA-Suche"]?.["Mehrere Arbeitsorte"] ?? ""}`
           ).includes(q)
         ) return false;
         return true;
@@ -893,7 +900,7 @@ function Jobs({
   return <div className="ow-stack">
     <header className="ow-page-header">
       <div>
-        {socialPreview ? <><span>JAP Classic Preview · Region Hannover</span><h1>SOCIAL · Stellenprüfung</h1>
+        {socialPreview ? <><span>JAP Classic Preview · Hannover und Schaumburg</span><h1>SOCIAL · Stellenprüfung</h1>
         <p>Gespeicherter Stand. Wenn das Original fehlt, lässt sich eine verfügbare BA-Anzeige öffnen. Offene und ausgeschlossene Hinweise bleiben zur Prüfung sichtbar.</p></> : <><span>Review surface</span>
         <h1>All Jobs</h1>
         <p>
@@ -903,6 +910,29 @@ function Jobs({
       </div>
     </header>
 
+    {socialPreview && payload.ba_market?.pages && <details className="ow-ba-market">
+      <summary>BA-Markt · {payload.ba_market.unique} eindeutige Hinweise · {payload.ba_market.inserted} neu · {payload.ba_market.pages.length} Seitenanfragen · {payload.ba_market.errors} Fehler</summary>
+      {(() => {
+        const m = payload.ba_market;
+        return <>
+          <p>{new Date(m.checked).toLocaleString("de-DE")} · Teilabdeckung nach erstem Ort · {m.areas["Region Hannover"] ?? 0} Region Hannover
+            {" "}· {m.areas.Schaumburg ?? 0} Schaumburg · {m.employers} Arbeitgebernamen · {m.multi} Mehrort-Hinweise · {m.neustadt} mit Arbeitsort Neustadt</p>
+          {m.errors > 0 && <p>Letzter BA-Lauf ohne Abruffehler · {m.last_success ? new Date(m.last_success).toLocaleString("de-DE") : "noch keiner"}</p>}
+          <p>{m.raw} Einträge abgerufen · {m.duplicate} Dubletten · {m.conflict} widersprüchliche Einträge · {m.invalid} unvollständig
+            {" "}· {m.offer} andere Angebotsart · {m.expired} abgelaufen · {m.outside} außerhalb der Ortsliste
+            {" "}· {m.location} Ort unklar · {m.unrelated} ohne SOCIAL-Merkmal</p>
+          <p>{m.inserted} neu gespeichert · {m.refreshed} aktualisiert · {m.retained} bestehende Einträge beibehalten
+            {" "}· {m.changed} abweichende Zuordnungen zurückgestellt · {m.attempted} Einzelprüfungen</p>
+          {m.open != null && <p>Gesamtbestand bei Suchende · {m.open} offene BA-Hinweise · {m.originals} bestätigte Originale aus allen Quellen</p>}
+          <p>Die BA-Gesamtzahlen je Abfrage überschneiden sich. Weitere Suchbegriffe rotieren bei der nächsten Suche.
+            {" "}{m.pending} Abfragen mit Folgeseiten. Profilfilter betreffen nur die Anzeige.</p>
+          {m.pages.map((item,index)=><div key={index}>
+            <b>{item.term} · {item.town} ({item.radius} km)</b>
+            <span>Seite {item.page} · {item.raw} von {item.total ?? "?"} abgerufen · {item.added} erstmals im Lauf{item.error ? " · "+item.error : ""}</span>
+          </div>)}
+        </>;
+      })()}
+    </details>}
     {socialPreview && payload.regional_health && <section style={{padding:"10px 16px",background:"#10283b",borderRadius:10}}>
       <b>Land Niedersachsen · Schulsozialarbeit</b> · {payload.regional_health.count} Originale · {payload.regional_health.overlap} Überschneidungen mit {payload.regional_health.compared} BA-Hinweisen
       <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Region Hannover · begrenzter Abgleich"}</small>
@@ -921,7 +951,7 @@ function Jobs({
       <div className="ow-filter-row">
         {socialPreview && payload.local_profile && <>
           <Preferences id="profile" values={payload.local_profile} refresh={refresh}/>
-          <span>{decisions[payload.local_profile.view] || "Alle"} ({filtered.length})</span>
+          <span>{decisions[payload.local_profile.view] || "Alle"} ({filtered.length} von {payload.job_readiness.length})</span>
         </>}
         {([
           ["all", "All Jobs"],
@@ -1571,12 +1601,17 @@ export default function OperatorWorkspace() {
     const start = Date.now();
     let active = true;
     setChecking(true);
-    setNotice("Suche in Hannover startet ...");
+    let loadedMarket = false;
+    setNotice("BA-Markt wird geladen …");
     const timer = window.setInterval(async () => {
       try {
         const result = await (await fetch(url, { cache: "no-store" })).json();
         if (active && result.status === "running") {
-          setNotice(result.phase + " | BA " + result.ba + " | Census " + result.census + " | Land " + (result.regional ?? "…") +
+          if (!loadedMarket && result.market?.inserted != null) {
+            loadedMarket = true;
+            void refresh();
+          }
+          setNotice(result.phase + " | BA " + (result.market?.unique ?? result.ba) + " | Census " + result.census + " | Land " + (result.regional ?? "…") +
             " | " + Math.floor((Date.now() - start) / 1000) + " s");
         }
       } catch { /* The outstanding POST supplies the final state. */ }
