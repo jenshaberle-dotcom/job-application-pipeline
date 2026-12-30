@@ -9,13 +9,13 @@ from urllib.parse import quote_plus, unquote
 from urllib.robotparser import RobotFileParser
 
 from . import social_research
-from .social_transport import Reader, Blocked, endpoint
+from .social_transport import Reader, Blocked, PermanentRedirect, endpoint
 from .social_portal import Document
 from .social_routes import SENSOR, visible
 from .social_research import Link, Page, research
 
 WIBY = 'https://wiby.me/'
-CAREER = re.compile(r'/(?:[^/]+/)*(?:jobs|karriere|stellenangebote|stellenmarkt|arbeiten-bei-uns)/?$',re.I)
+CAREER = re.compile(r'/(?:[^/]+/)*(?:jobs|jobs-karriere|karriere|stellenangebote|stellenmarkt|arbeiten-bei-uns)/?$',re.I)
 LEGAL = re.compile(r'/(?:[^/]+/)*(?:impressum|imprint)/?$',re.I)
 PORTAL = 'EMPLOYER_PORTAL_VERIFIED'
 SITE = 'EMPLOYER_WEBSITE_VERIFIED'
@@ -55,11 +55,12 @@ class Session:
         self.queries = set()
         self.parent_only = parent_only
         self.reopening = False
-        self.reader = Reader([])
+        self.reader = Reader([],report_redirects=True)
         self.reader.byte_limit = 4000000
         self.rules = {}
         self.pages = {}
         self.profiles = {}
+        self.slashes = {}
         self.failed = False
         self.stopped = set()
         self.denied = set()
@@ -79,6 +80,10 @@ class Session:
             if final != url:
                 raise Blocked('redirect')
             return body
+        except PermanentRedirect:
+            # Never give Reader more than one URL. Only navigation() can
+            # authorize a fresh request for a reported Location.
+            raise
         except OSError:
             self.failed = True
             if self.reader.stopped:
@@ -121,6 +126,36 @@ class Session:
                 raise Blocked('canonical mismatch')
             self.pages[url] = doc
         return self.pages[url]
+
+    def navigation(self, url):
+        """Only an observed imprint or career link may gain a trailing slash."""
+        host = public(url)
+        path = endpoint(url).path
+        if not (LEGAL.fullmatch(path) or CAREER.fullmatch(path)):
+            raise Blocked('not a navigation link')
+        if url in self.slashes:
+            return self.pages[self.slashes[url]]
+        try:
+            return self.page(url)
+        except PermanentRedirect as redirect:
+            if (url != 'https://'+host+path or path.count('/') != 1
+                    or redirect.location not in (path+'/',url+'/')):
+                self.failed = True
+                self.stopped.add(host)
+                raise
+        target = url+'/'
+        if public(target) != host:
+            raise Blocked('redirect outside scope')
+        # page rechecks the policy for the new path and requires its own
+        # canonical. No recursion, second redirect or alias in the page cache.
+        try:
+            doc = self.page(target)
+        except OSError:
+            self.failed = True
+            self.stopped.add(host)
+            raise
+        self.slashes[url] = target
+        return doc
 
     def search(self, query):
         url = WIBY+'json/?q='+quote_plus(query)
@@ -487,6 +522,80 @@ def navigate(session, signal, sensor, ev):
     follow(session, signal, sensor, ev, additions, safe, bound=False, chooser=chooser)
 
 
+PROFILE_GAPS = {
+    'entity': 'Rechtsträger im Anbieterblock nicht eindeutig belegt',
+    'location': 'Arbeitsort im Impressum offen · keine eindeutige regionale Zuordnung',
+    'listing': 'Keine eindeutige verlinkte Anzeige für die Region',
+}
+
+
+def listed_role(home, url, title):
+    # Compare an observed root slug with the complete title. Never synthesize
+    # a URL or accept an unrelated page just because its anchor looks right.
+    if not candidate(url) or public(home)!=public(url):
+        return False
+    tokens = re.findall('[a-z0-9]+',title.casefold())
+    path = endpoint(url).path
+    return (len(tokens)>=2 and not re.search(r'anmeld|registrier|sign-in|password|kennwort',path)
+            and bool(re.fullmatch(r'/[a-z0-9]+(?:-[a-z0-9]+)+/?',path))
+            and path.strip('/').split('-')==tokens)
+
+
+def named_provider(legal, employer):
+    """Require the whole operator line, not a prefix or a later mention."""
+    lines = visible(re.sub(r'<(?:br\b|/p\b|/div\b|/h[1-6]\b|/li\b)[^>]*>', ' | ', legal.source, flags=re.I))
+    parts = re.split(r'\bangaben (?:gemäss|nach) §\s*5 (?:tmg|ddg)\b',lines)
+    if len(parts)==1:
+        return None
+    return len(parts)==2 and parts[1].lstrip(' |').partition('|')[0].strip()==employer.casefold()
+
+
+def role(label):
+    return re.sub(r'\s*\([mwd](?:/[mwd]){2}\)\s*$', '', label.strip().casefold())
+
+
+def regional_parent(session, signal, job, ev, home, legal, name):
+    """A multi-site listing can corroborate the portal, never a vacancy."""
+    from .social_routes import phrases
+    host = public(home.url)
+    boards = [u for u in home.links if candidate(u)==host and CAREER.fullmatch(endpoint(u).path)]
+    if len(boards)!=1 or home.frames:
+        return
+    ev['profile_gap'] = 'listing'
+    board = session.navigation(boards[0])
+
+    def consistent(doc):
+        imprints = [u for u in doc.links if candidate(u)==host and LEGAL.fullmatch(endpoint(u).path)]
+        return (not doc.frames and not doc.challenge and len(imprints)==1
+                and session.slashes.get(imprints[0],imprints[0])==legal.url
+                and re.search(name,visible(doc.source)))
+
+    if not consistent(board):
+        return
+    matches = [u for u,label in board.links.items() if role(label)==role(signal.title)]
+    if (len(matches)!=1 or board.links[matches[0]]!=signal.title
+            or not listed_role(home.url,matches[0],signal.title)):
+        return
+    detail = session.page(matches[0])
+    if (not consistent(detail) or detail.title.strip()!=signal.title
+            or len(re.findall(r'<h1\b',detail.source,re.I))!=1):
+        return
+    text, description = visible(detail.source), visible(job.get('description',''))
+    towns = {v['address']['addressLocality'].casefold() for v in job['jobLocation']}
+    shared = {t for t in towns if len(t)>=3 and all(re.search(r'\b'+re.escape(t)+r'\b',v)
+                                                   for v in (text,description))}
+    if (signal.town.casefold() not in shared or len(shared)<2 or not re.search(name,description)
+            or re.search(r'abgelaufen|bereits besetzt|nicht mehr verfügbar',text)):
+        return
+    terms = phrases(description)
+    overlap = len(terms & phrases(text))
+    if overlap < 60 or overlap < .8*len(terms):
+        return
+    ev.pop('profile_gap',None)
+    ev.update(entry=board.url, legal=legal.url, kind='portal', verification=PORTAL,
+              regional_proof=dict(detail=detail.url, towns=len(shared), shared=overlap))
+
+
 def follow(session, signal, sensor, ev, initial, target, *, bound, chooser=None):
     employer, town = signal.employer, signal.town
     host = candidate(initial[0].url)
@@ -498,32 +607,56 @@ def follow(session, signal, sensor, ev, initial, target, *, bound, chooser=None)
     def observe(u):
         if not same(u):
             raise Blocked('off route')
-        doc = session.page(u)
+        if CAREER.fullmatch(endpoint(u).path):
+            doc = session.navigation(u)
+            if u in observed:
+                observed.add(doc.url)
+            u = doc.url
+        else:
+            doc = session.page(u)
         legal = [x for x in doc.links if same(x) and LEGAL.fullmatch(endpoint(x).path)]
         name = r'(?<!\w)'+re.escape(employer.casefold())+r'(?!\w)'
-        if len(legal)!=1 or not re.search(name,visible(doc.source)):
+        profile_home = bound and ev.get('profile_proof',{}).get('home')==u
+        page_name = re.search(name,visible(doc.source))
+        if len(legal)!=1:
             return Page(u)
-        imprint = visible(session.page(legal[0]).source)
-        if not re.search(name,imprint) or not re.search(r'\b'+re.escape(town.casefold())+r'\b',imprint):
+        if not page_name:
+            # Typography may warrant inspecting the legal notice, never a
+            # positive binding. Retain all words and the complete legal form.
+            if not profile_home or employer.replace(' - ',' ').casefold()!=doc.title.strip().casefold():
+                return Page(u)
+        legal_doc = session.navigation(legal[0])
+        imprint = visible(legal_doc.source)
+        if profile_home:
+            provider = named_provider(legal_doc,employer)
+            if not page_name or provider is False:
+                ev['profile_gap'] = 'entity'
+                return Page(u)
+        if not re.search(name,imprint):
+            return Page(u)
+        if not re.search(r'\b'+re.escape(town.casefold())+r'\b',imprint):
+            if profile_home:
+                ev['profile_gap'] = 'location'
+                if (ev.get('location_list') and provider is True and not legal_doc.frames
+                        and legal_doc.title.strip().casefold()=='impressum'):
+                    regional_parent(session,signal,sensor.jobs[0],ev,doc,legal_doc,name)
             return Page(u)
         if not bound:
             ev['unbound_site'] = u
             return Page(u)
         is_portal = bool(CAREER.fullmatch(endpoint(u).path))
         if ev['verification'] != PORTAL:
-            ev.update(entry=u,legal=legal[0],kind='portal' if is_portal else 'website',
+            ev.update(entry=u,legal=legal_doc.url,kind='portal' if is_portal else 'website',
                       verification=PORTAL if is_portal else SITE)
         if is_portal and session.parent_only:
             return Page(u,employer_bound=True)
         if is_portal:
             # Count competitors before filtering URLs, including unsafe alternatives.
-            def role(label):
-                return re.sub(r'\s*\([mwd](?:/[mwd]){2}\)\s*$', '', label.strip().casefold())
             details = [x for x,label in doc.links.items() if role(label)==role(signal.title)]
             if (not ev.get('location_list') and len(details)==1 and doc.links[details[0]].strip()==signal.title
                     and u in observed and detail_path(u,details[0]) and not doc.frames):
                 detail = session.page(details[0])
-                proof = prove_detail(signal,sensor,detail,u,legal[0])
+                proof = prove_detail(signal,sensor,detail,u,legal_doc.url)
                 if proof:
                     if ev.get('original',proof)!=proof:
                         raise ValueError('competing details')
@@ -601,6 +734,8 @@ def project(row, ref, checked, ev):
                 or (level and public(profile['home'])!=public(ev['entry']))):
             raise ValueError
         profile_fields['Homepage-Hinweis'] = endpoint(profile['home']).hostname
+    if profile and 'profile_gap' in ev:
+        profile_fields['Zuordnung'] = PROFILE_GAPS[ev['profile_gap']]
     if ev.get('location_list'):
         profile_fields['BA-Arbeitsorte'] = 'Ortsliste · keine eindeutige Stellenbestätigung'
     if level:
@@ -610,6 +745,16 @@ def project(row, ref, checked, ev):
             raise ValueError
         fields.update(Arbeitgeber=ev['entry'],Impressum=ev['legal'])
         row['parent_evidence'] = dict(entry=ev['entry'],legal=ev['legal'],profile_proof=profile)
+    if 'regional_proof' in ev:
+        evidence = ev['regional_proof']
+        if (not profile or not ev.get('location_list') or level!=PORTAL
+                or ev['disposition']!=REVIEW or 'comparison' in ev or 'original' in ev
+                or evidence['towns']<2 or evidence['shared']<60
+                or not listed_role(profile['home'],evidence['detail'],row['title'])):
+            raise ValueError
+        row['parent_evidence']['regional_proof'] = evidence
+        profile_fields['Zuordnung'] = 'Impressum und verlinkte Mehrort-Anzeige · nur Karriereportal bestätigt'
+        profile_fields['Gemeinsame Orte'] = str(evidence['towns'])
     row['research_state'] = {k:ev[k] for k in ('kind','verification','obstacle','disposition')}
     if ev.get('blocked_hop')=='frame':
         row['research_state']['blocked_hop'] = 'frame'

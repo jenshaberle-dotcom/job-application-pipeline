@@ -177,3 +177,149 @@ class ProfileTests(TestCase):
         self.assertEqual(api.handoff(case.db,path,original)[1],case.link)
         bind('B'*43+'=')
         self.assertRaises(ValueError,api.handoff,case.db,path,original)
+
+
+    def regional_fixture(self):
+        self.signal = Signal(self.signal.employer,'Beratung Nord (m/w/d)','Hannover')
+        self.job.update(title=self.signal.title,
+                        jobLocation=[self.place,{'address':{'addressLocality':'Celle'}}],
+                        description='Beispielzentrum Nord Hannover und Celle '+
+                                    ' '.join('Aufgabe'+str(i) for i in range(100)))
+        self.pages[self.legal] = ('<h1>Impressum</h1>Angaben gemäß §5 DDG<br>'
+                                  'Beispielzentrum Nord<br>Hamburg')
+        self.pages[self.site] = self.pages[self.site].replace('/karriere/','/jobs-karriere/')
+        self.board = self.site+'jobs-karriere/'
+        self.detail = self.site+'beratung-nord-m-w-d/'
+        link = '<a href="/impressum/">Impressum</a>'
+        self.pages[self.board] = ('Beispielzentrum Nord '+link+'<a href="'+self.detail+'">'
+                                  +self.signal.title+'</a>')
+        self.pages[self.detail] = '<h1>'+self.signal.title+'</h1>'+self.job['description']+link
+
+    def test_multi_town_profile_supports_only_signed_portal_and_requires_replay(self):
+        self.regional_fixture()
+        ev = self.run_case()
+        self.assertEqual(ev['verification'],d.PORTAL)
+        self.assertEqual(ev['disposition'],d.REVIEW)
+        self.assertEqual(ev['regional_proof']['towns'],2)
+        row = {'title':self.signal.title}
+        stamp = datetime.now(timezone.utc).isoformat()
+        d.project(row,'12345-12345678-S',stamp,ev)
+        self.assertNotIn('source_url',row)
+        self.assertNotIn('linked_candidate',row)
+        context=(self.signal,'12345-12345678-S',row['parent_evidence'],d.PORTAL)
+        h.validate_parent(context)
+        self.pages[self.detail]+=' bereits besetzt'
+        self.assertRaises(ValueError,h.validate_parent,context)
+        for bad in (dict(ev,disposition=d.ORIGINAL),dict(ev,location_list=False),
+                    dict(ev,regional_proof=dict(ev['regional_proof'],detail='https://fremd.de/beratung-nord-m-w-d/'))):
+            self.assertRaises(ValueError,d.project,dict(title=self.signal.title),'12345-12345678-S',stamp,bad)
+
+    def test_imprint_operator_must_not_be_a_prefix_or_later_mention(self):
+        self.regional_fixture()
+        for other in ('Andere GmbH','Beispielzentrum Nord GmbH','Beispielzentrum Nord &amp; Co. KG'):
+            self.pages[self.legal] = ('<h1>Impressum</h1>Angaben nach § 5 TMG<br>'+other+
+                                      '<br>Beispielzentrum Nord Hannover')
+            ev = self.run_case()
+            self.assertEqual(ev['profile_gap'],'entity')
+            self.assertIsNone(ev['verification'])
+            self.assertNotIn(self.board,self.urls)
+
+    def test_one_town_copy_competitor_frame_and_changed_title_are_insufficient(self):
+        self.regional_fixture()
+        for fragment,replacement in (('Celle','Lüneburg'),('Hannover','Lüneburg'),
+                                     ('Beratung Nord','Beratung West'),('Aufgabe','Andere'),
+                                     ('/impressum/','/anderes/impressum/'),
+                                     ('</h1>','</h1><iframe src="https://other.de/"></iframe>')):
+            with self.subTest(fragment=fragment),patch.dict(self.pages):
+                self.pages[self.detail]=self.pages[self.detail].replace(fragment,replacement)
+                self.assertIsNone(self.run_case()['verification'])
+                self.assertNotIn('https://other.de/robots.txt',self.urls)
+        self.pages[self.board]+='<a href="https://other.de/">Beratung Nord</a>'
+        self.assertIsNone(self.run_case()['verification'])
+        self.assertNotIn(self.detail,self.urls)
+
+    def test_never_construct_or_follow_unknown_detail(self):
+        self.regional_fixture()
+        for replacement in ('https://other.de/beratung-nord-m-w-d/',self.site+'bewerben/',
+                            self.detail+'?x=1',self.site+'beratung-nord-m-w-d/../login/',''):
+            with patch.dict(self.pages):
+                self.pages[self.board]=self.pages[self.board].replace(self.detail,replacement)
+                self.assertIsNone(self.run_case()['verification'])
+                self.assertEqual(self.urls[-1],self.board)
+
+
+class NavigationTests(TestCase):
+    host = 'https://portal.example.de'
+    entry = host+'/impressum'
+    final = entry+'/'
+
+    def response(self, status, body='', locations=(), mime='text/html'):
+        from email.message import Message
+        from unittest.mock import Mock
+        headers = Message()
+        headers['Content-Type'] = mime
+        for value in locations:
+            headers['Location'] = value
+        response = Mock(status=status, headers=headers)
+        response.getheader.side_effect = headers.get
+        response.read1.side_effect = [body.encode(),b'']
+        return response
+
+    def start(self, *responses, rule=''):
+        from src.search_intelligence import social_transport as transport
+        self.enterContext(patch.object(transport.time,'sleep'))
+        self.tls = self.enterContext(patch.object(transport,'PinnedHTTPS'))
+        self.tls.return_value.getresponse.side_effect = [
+            self.response(200,'User-agent: *\nDisallow: '+rule,mime='text/plain'),*responses]
+        return d.Session()
+
+    def test_permanent_slash_gets_fresh_connection_and_canonical(self):
+        for status,path in ((301,'impressum'),(308,'jobs-karriere')):
+            with self.subTest(path=path):
+                url = self.host+'/'+path
+                target = url+'/'
+                s = self.start(self.response(status,locations=[target if status==301 else '/'+path+'/']),
+                               self.response(200,'<link rel="canonical" href="'+target+'">'))
+                self.assertEqual(s.navigation(url).url,target)
+                self.assertEqual(s.navigation(url).url,target)
+                self.assertEqual([c.args[1] for c in self.tls.return_value.request.call_args_list],
+                                 ['/robots.txt','/'+path,'/'+path+'/'])
+                self.assertEqual(self.tls.call_count,3)
+                self.assertEqual(s.reader.requests,3)
+                self.assertEqual(s.reader.allowed,{target})
+                self.assertNotIn(url,s.pages)
+
+    def test_denied_slash_and_budget_do_not_issue_get(self):
+        for rule in ('/impressum/',''):
+            s = self.start(self.response(301,locations=[self.final]),rule=rule)
+            if not rule:
+                s.reader.requests = 12
+            self.assertRaises(d.Blocked,s.navigation,self.entry)
+            self.assertEqual(self.tls.call_count,2)
+            self.assertEqual(s.blocked,bool(rule))
+
+    def test_no_foreign_private_login_encoding_or_ambiguous_redirect(self):
+        for target in ('http://portal.example.de/impressum/','//portal.example.de/impressum/',
+                       'https://other.de/impressum/','https://127.0.0.1/impressum/',
+                       'https://portal.example.de@other.de/impressum/',self.final+'?next=/',
+                       '/login/','/bewerben/','/karriere/','/%69mpressum/','/a/../impressum/',
+                       '/impressum/#','/impressum//',self.entry,None):
+            with self.subTest(target=target):
+                locations = [target] if target else [self.final,self.final]
+                s = self.start(self.response(301,locations=locations))
+                self.assertRaises(d.Blocked,s.navigation,self.entry)
+                self.assertEqual(self.tls.call_count,2)
+
+    def test_no_second_hop_challenge_or_canonical_mismatch(self):
+        for end in (self.response(301,locations=[self.entry]),self.response(200,'captcha'),
+                    self.response(200,'<link rel="canonical" href="'+self.entry+'">')):
+            s = self.start(self.response(301,locations=[self.final]),end)
+            self.assertRaises(d.Blocked,s.navigation,self.entry)
+            self.assertEqual(self.tls.call_count,3)
+            self.assertFalse(s.slashes)
+
+    def test_default_page_and_temporary_redirect_remain_closed(self):
+        for status in (301,302,307):
+            s = self.start(self.response(status,locations=[self.final]))
+            self.assertRaises(d.Blocked,s.page if status==301 else s.navigation,self.entry)
+            self.assertEqual(self.tls.call_count,2)

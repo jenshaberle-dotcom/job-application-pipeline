@@ -11,6 +11,13 @@ class Blocked(OSError):
     pass
 
 
+class PermanentRedirect(Blocked):
+    """Report one Location without granting permission for a second GET."""
+    def __init__(self, location):
+        super().__init__('permanent redirect')
+        self.location = location
+
+
 def endpoint(url):
     if not url.isascii() or re.search(r'[\\\s\x00-\x1f\x7f#]|%(?![a-fA-F0-9]{2})', url):
         raise Blocked("invalid URL")
@@ -47,7 +54,8 @@ class PinnedHTTPS(http.client.HTTPSConnection):
 
 
 class Reader:
-    def __init__(self, allowed):
+    def __init__(self, allowed, *, report_redirects=False):
+        self.report_redirects = report_redirects
         self.allowed = frozenset(allowed)
         self.stopped = False
         self.requests = 0
@@ -94,6 +102,13 @@ class Reader:
                 if r.status in (301, 302, 303, 307, 308):
                     if api_key or not r.getheader('Location'):
                         raise Blocked("redirect denied")
+                    if self.report_redirects and self.allowed == {url}:
+                        if asset is not None or r.status not in (301, 308):
+                            raise Blocked('redirect denied')
+                        locations = r.headers.get_all('Location')
+                        if not locations or len(locations) != 1:
+                            raise Blocked('ambiguous redirect')
+                        raise PermanentRedirect(locations[0])
                     url = urljoin(url, r.getheader('Location'))
                     continue
                 types = {"robots": ("text/plain",), "wiby": ("application/json",),
