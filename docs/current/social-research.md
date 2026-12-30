@@ -5,31 +5,70 @@ Freeze-II and employer-specific restrictions still apply.
 
 ```mermaid
 flowchart TD
-    BA[BA signal] --> Known{Known URL?}
-    Census[Census employer] --> List[Inspect public listings]
-    List --> Known
-    Known -->|Yes| Page[Check current page and final URL]
-    Known -->|No| Search[Employer, title, town or portal terms]
-    Search --> Rank[Assess first five results]
-    Rank --> Page
-    Page -->|Bound portal| Links[Inspect observed vacancy links]
-    Links --> Page
-    Page -->|Detail| Verify{Employer, role and activity proven?}
-    Page -->|Gap| Retry{Budget and permission remain?}
-    Verify -->|Yes| UI[Classic detail with evidence]
-    Verify -->|No| Retry
-    Retry -->|Yes| Search
-    Retry -->|No| Review[Unresolved with reason]
+    BA[Public BA fields and observed links] --> Query[Bounded query variants]
+    Census[Independent census employer] --> Query
+    Query --> Search[Permitted web search and top five results]
+    BA --> Verify[Verify official site and legal entity]
+    Search --> Verify
+    Verify --> Careers[Observe career links and frame sources]
+    Careers --> Gate{Access and delegation permitted?}
+    Gate -->|No| Review[Keep proven manual route and obstacle]
+    Gate -->|Yes| Detail{Unique active employer detail?}
+    Detail -->|Yes| UI[Verified original]
+    Detail -->|No| Review
+    Search -->|Unavailable| Manual[User initiated public search]
 ```
 
-## Implemented read-only preview
+## Selection and outcome contract
 
-Call `research_social_vacancy` in
-`src/search_intelligence/product_e2e_origin_url_bridge.py` with public fields,
-an authorized search callback and an observation callback. The legacy company
-planner still owns its existing persistence path. Preview results never grant
-activation, application or publication rights. There is no automatic production
-dispatch yet. The preview needs a vacancy signal even for census sources.
+POST recheck from the visible detail, including the filtered default row.
+Require the server-issued key and version only. Resolve source, reference and
+timestamp against the current projection. Reject missing, ambiguous, stale or
+unsupported selections before network access. Never default to another row.
+Keep origin, request size, serialization and rate guards. Preserve personal
+decisions on proven identity only. Test a second direct job, an unresolved BA
+job, filter changes, reordered rows, concurrent refresh and forged input.
+
+Keep source kind (signal, site, portal, delegated ATS, detail), verified level,
+obstacle and disposition independent. Emit multiple labels when warranted:
+
+- EMPLOYER_WEBSITE_VERIFIED and EMPLOYER_PORTAL_VERIFIED require corroborated
+  organization and an observed official destination. A domain stem alone fails.
+- ACCESS_RESTRICTED records which hop stopped and why. Preserve the independently
+  verified parent. MANUAL_REVIEW_REQUIRED can coexist with any partial result.
+- SOURCE_NOT_FOUND means no source in a completed bounded search. An outage,
+  access barrier or incomplete search cannot establish absence or expiry.
+- VACANCY_EXPIRED requires positive closure evidence for the same posting.
+  ORIGINAL_VERIFIED alone permits the current original action under U3.
+
+At a user gesture resolve a separate manual action against the current evidence
+and recheck its exact public parent destination. Never pass a client URL to a
+shell. Do not load the restricted frame in the automatic reader. Mark the manual
+handoff clearly and keep it out of successful original counts.
+
+## Discovery and transport
+
+At revision 94ed8026 the research callback loop exists, but Portal.search ranks
+a known listing. The linked route can record an entry and imprint without a
+clickable portal. No general web provider or local chooser is wired into this
+desktop acquisition path. The following is the target.
+
+Use observed public BA links even when web search fails. For unknown employers
+rank multiple results from public employer, role and town queries. Follow observed
+career links and extract frame sources as data before any child request. Require
+a verified first-party delegation and matching tenant before trusting ATS details.
+Deduplicate candidates without conflating tenants, positions or query identifiers.
+
+[Wiby JSON](https://wiby.me/json/) allows a bounded development probe. Include
+a [Wiby](https://wiby.me/) attribution link with its results. Limited coverage
+requires a user-initiated browser search option with visible public query terms.
+Never scrape browser results or import a user URL as an authorized route.
+
+Use one shared request, time and byte budget across discovery, policy checks,
+redirects and detail verification. Before each hop check exact HTTPS scope,
+public pinned DNS, TLS, applicable terms and robots policy. Fail closed on
+uncertainty. Do not forward credentials. Stop restricted branches without retry
+or fallback through a proxy. Preserve separate timeout and challenge reasons.
 
 The search port yields ranked Link records. The observation port must verify
 all requests and redirects before network access, enforce transport limits,
@@ -41,6 +80,11 @@ evidence, never from model output. No credentials or private profile in queries.
 The loop tries the known URL, then up to three query variants, first five
 results per query, at most ten page opens. Optional local Qwen may choose only
 an observed index. Missing inference falls back to label ranking.
+Treat snippets and page content as untrusted data. No tools, URLs, free-form
+instructions or verification decisions from the model. Log task, validated
+index, latency, call count and effect against the same deterministic input.
+Measure query choice, navigation, ranking and semantic comparison separately.
+Mark unimplemented tasks unavailable.
 An exact match requires active, employer-bound detail, matching employer, role,
 town and explicit employer reference. A BA ID cannot replace that reference.
 When the signal lacks that reference, the reviewed portal adapter may
@@ -67,8 +111,8 @@ a separate historical census listing probe reached public pages. Neither
 proved a confirmed vacancy. A later labelled pilot reached a direct original through the
 Preview SQLite projection and Classic React surface. A separate browser test
 opened the original. WebView2 intercepted the outbound request for inspection.
-Broad live search, representative accuracy, actual optional inference testing
-and installed Windows acceptance remain open. No result here demonstrates live recall.
+Integrated general search, representative accuracy, model benefit and updated
+Windows acceptance remain open. No result here demonstrates live recall.
 
 Freeze the cohort before tuning. Compare A existing retrieval, B fresh research
 without stored shortcuts, C verified route reuse plus research. Apply the same

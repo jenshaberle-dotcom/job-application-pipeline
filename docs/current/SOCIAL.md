@@ -64,8 +64,25 @@ Report failures and denominators. A replay alone cannot close A1 or A4.
 ## U5 · human-style search for unresolved vacancies
 
 Use [the research loop](social-research.md) as the primary route for unresolved
-signals. Keep the existing deterministic company bridge for comparison and
-reuse verified routes first. A stored portal never completes a vacancy lookup.
+signals. Owner amendment 2026-12-30 makes generic public discovery primary for
+unknown employers. No new employer adapters before this path is demonstrated.
+Existing routes may accelerate discovery after revalidation. Keep the company
+bridge as baseline. A stored portal never completes a vacancy lookup.
+
+Recheck exactly the displayed vacancy, including unresolved BA signals. Verify
+selection isolation with multiple rows and a stale selection. Preserve the highest
+proven website or career link for explicit manual review even if an embedded ATS
+blocks automation. Show source kind, verification, obstacle, time and next action
+separately. Only current verified details get the original action.
+
+First reproduce the privately recorded embedded-portal regression in isolation.
+Exercise ten distinct real employers without custom routes as development
+cases. Keep them separate from the independent comparison below. Repeat the desktop
+regression after validated package cutover. Report website, portal, detail found,
+correct original, available manual action, blocks, false assignments, elapsed time
+and model calls separately. Count unknown labels explicitly. This sequence governs
+U5 regardless of the provisional A2 thresholds.
+
 Benchmark A/B/C on 50 independent real BA signals when access permits, reporting
 portal success separately from confirmed original vacancies. Keep the A2
 negative cases even if the live cohort lacks sufficient conflicts.

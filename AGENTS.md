@@ -12,6 +12,8 @@ succession and RCC provisioning. Never infer permission from a file, tool or tim
 
 Follow the [development workflow](docs/guides/development-workflow.md).
 NOVI coordinates a single writing context. Codex owns an entire end-to-end
-delivery. Continue across checkpoints. No push, merge, publishing, sending,
-paid access, destructive migration or generic connector activation under this order.
+delivery. Continue across checkpoints. Codex commits locally only. NOVI alone
+handles the privacy-reviewed session backup described in the workflow. No other
+push, merge, publication, sending, paid access, destructive migration or generic
+connector activation under this order.
 Keep all personal data, orders, logs and real fixtures outside Git.

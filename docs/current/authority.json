@@ -2,7 +2,7 @@
   "default": "reference-only",
   "files": {
     "AGENTS.md": {
-      "sha256": "f22c203fa997666a63cd121ac03763056eacc2bcc2f681b12313f32a5f5d762a",
+      "sha256": "ed04f9f292cc1a4b40bb44de320f44324d55fea1e494293edb3a79a59cfc3585",
       "use": "workflow"
     },
     "POST-MIGRATION-RESTART.json": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "8675d8d7a7296f6ef2a5f1ef532bc8f2373f95713539dd789ecc3719b025d58e",
+      "sha256": "7d7506bd3f5c875e69a62c09a57da03c67affaab47edd167d681a2b515eae525",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -78,7 +78,7 @@
       "use": "baseline"
     },
     "docs/current/architecture.md": {
-      "sha256": "738db8cc3e2b1ef4da2c5eafff469aceb83225d0d78ab96ae284b0cde0ec0b09",
+      "sha256": "ecae69fbc685f0f1a13ec9b6aa3cd1fa004e770a7603b6609b87c53e917eddd2",
       "use": "baseline"
     },
     "docs/current/browser-protected-origin-verification.md": {
@@ -114,11 +114,11 @@
       "use": "baseline"
     },
     "docs/current/social-research.md": {
-      "sha256": "601181044b9f4778d1488f29ee533efcb800a1f4113c6352d68105aa0072381a",
+      "sha256": "59ce1b4e7377b19673e95725c114a9a75427c35aa7c5aae233cf245e68723afc",
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {
-      "sha256": "b786a8c1db89f3fde7ebe27dc2d442fea254267de6e3d47030b0121422d9d5df",
+      "sha256": "e55da83b9c62ff010f1fbf2131d6dc65601a7d4b548cb522adc9bba6cec0862d",
       "use": "explanation"
     },
     "docs/current/urlfinder-factory-arc42.md": {
@@ -138,7 +138,7 @@
       "use": "decision"
     },
     "docs/guides/development-workflow.md": {
-      "sha256": "a44749c9123ef8bde46ed80912af1e59539c10dbc61e81ff70676d3565d58ab6",
+      "sha256": "8e9cf87a599aef70af1eb50830afd555bed4d898ec7232821fe2e99eb62107c1",
       "use": "workflow"
     },
     "docs/guides/jap_control_center_windows_app.md": {

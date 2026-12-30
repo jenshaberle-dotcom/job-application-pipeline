@@ -22,7 +22,18 @@ identity, branch, status, open changes and any applicable lease. Keep main clean
    the actual checkout and task before resuming. Never start a second writer.
 5. On completion deliver a runnable build, evidence and known gaps. Stop any
    order-specific follow-up. If fully blocked, state the smallest missing decision.
-   No automatic pushes, PRs, merges, branch deletion or external releases.
+   No PRs, merges, branch deletion or external releases.
+
+## Session backup · owner amendment 2026-12-30
+
+The sole exception to local-only commits is NOVI's end-of-session backup of
+`feature/classic-social` to the same branch on the verified public origin.
+Check the exact outgoing range including history, authors, messages and blobs
+for personal data, secrets, private orders, fixtures and evidence before any push.
+Stop on ambiguity, divergence or privacy risk. Only fast-forward or create that
+branch. Verify the remote hash or record the blocker privately. No force, main,
+tags, production or additional rights. Codex does not push. This never changes
+Freeze-II, and a backup is neither a release nor acceptance.
 
 ## Evidence and document maintenance
 

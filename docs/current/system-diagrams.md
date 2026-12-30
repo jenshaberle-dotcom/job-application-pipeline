@@ -13,7 +13,8 @@ flowchart TD
     E --> F
     F --> V{Employer, role and freshness verified?}
     V -->|Yes| D[Deduplicate and retain both origins]
-    V -->|Unclear| R[Review with signal link]
+    V -->|Unclear or blocked| R[Review with obstacle and timestamp]
+    R -->|Verified public site or portal| M[Manual check only]
     V -->|Expired| X[Exclude and record reason]
     D --> U[Classic UI with direct vacancy link]
 ```
@@ -24,7 +25,10 @@ flowchart TD
 flowchart TD
     UI[Windows Classic UI] <--> API[Local Python service]
     API <--> DB[(Local store)]
-    API --> Search[Source discovery and verification]
+    API -->|Selected key and version| Check{Current observation?}
+    Check -->|No| Reload[Reject and refresh selection]
+    Check -->|Yes| Search[Source discovery and verification]
+    API -->|New search| Search
     Search --> Web[Public job sites]
     Search -. Optional candidate hints .-> LLM[Local Ollama]
     Search --> DB
@@ -40,6 +44,9 @@ flowchart TD
     N --> C[Single Codex context]
     C --> T[Implement, test and checkpoint]
     T --> Q{Independent checks pass?}
+    T -->|Session end| Privacy{NOVI outgoing privacy check}
+    Privacy -->|Clear| Backup[Feature branch backup only]
+    Privacy -->|Unclear| Hold[Keep local and record blocker]
     Q -->|Gap| C
     Q -->|Blocked| B[Record blocker and remaining work]
     B -->|Authorized retry| N

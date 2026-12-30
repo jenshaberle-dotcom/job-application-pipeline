@@ -11,6 +11,16 @@ and isolated Preview database. Resolve paths from the application channel,
 never the checkout. Exclude the inherited remote updater and external database.
 The host owns startup and shutdown. Shared optional inference stays independent.
 
+## Selected research · target boundary
+
+The displayed React detail sends an opaque selection key and observation version
+to the loopback host. The host resolves the current source and reference in SQLite,
+runs the same [U5 search](social-research.md) as acquisition and checks the version
+again before committing. Keep the result tied to that source even if the list changes.
+Reject arbitrary destinations and stale selections. Resolve clicks from evidence
+by action kind in the native bridge. Separate manual public navigation from
+the locked original viewer. Neither browser input nor inference grants trust.
+
 ## Inherited components
 
 | Component | Responsibility | Source |
@@ -59,7 +69,7 @@ persistence with one local store. Compare read models, provenance, saved status
 and deduplication before cutover. Remove old runtime paths only after an isolated
 migration, rollback and absence check. See [ADR-039](../decisions/adr/039_social_local.md).
 
-## URL-Finder source reconciliation
+## Historical URL-Finder factory reconciliation
 
 The reviewed candidate shares URL/ATS evidence rules under `src/connectors/portal_discovery/`
 and reuses the repository compiler. JAP owns evidence and extraction; RCC owns
