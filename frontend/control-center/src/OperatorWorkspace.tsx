@@ -1,4 +1,5 @@
 import { Preferences, decisions } from "./SocialPreferences";
+import { overview, socialStatus, topFive } from "./socialOverview";
 import { socialPreview } from "./preview";
 import { useEffect, useMemo, useState } from "react";
 import ApplicationSourceUpload from "./ApplicationSourceUpload";
@@ -866,7 +867,12 @@ function Jobs({
   const [activeKey, setActiveKey] = useState<string>();
   const [filter, setFilter] = useState<JobFilter>("all");
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<JobSort>("fit_desc");
+  const [sort, setSort] = useState<JobSort>(socialPreview ? "job_asc" : "fit_desc");
+  const [scope, setScope] = useState("all");
+  const [origin, setOrigin] = useState("");
+  const [personal, setPersonal] = useState("");
+  const totals = useMemo(() => overview(payload.job_readiness), [payload.job_readiness]);
+  const origins = [...new Set(payload.job_readiness.map(j => j.origin).filter((origin): origin is string => !!origin))].sort();
 
   useEffect(() => {
     if (!requestedFilter) return;
@@ -890,8 +896,15 @@ function Jobs({
   const filtered = useMemo(() => {
     const q = normalize(search);
 
-    return payload.job_readiness
+    const visible = payload.job_readiness
       .filter((job) => {
+        if (socialPreview) {
+          if (scope !== "all" && scope !== "top" && socialStatus(job) !== scope) return false;
+          if (origin && job.origin !== origin) return false;
+          if (personal === "met" && job.local_qualification !== "met") return false;
+          if (personal === "unrated" && job.local_facts?.review) return false;
+          if (personal && !["met","unrated"].includes(personal) && job.local_facts?.review !== personal) return false;
+        }
         if (socialPreview && payload.local_profile?.view && job.profile_fit_decision !== payload.local_profile.view) return false;
         if (filter === "unreviewed" && job.review_label) return false;
         if (filter === "interesting" && job.review_label?.label !== "interesting") return false;
@@ -909,9 +922,10 @@ function Jobs({
           ).includes(q)
         ) return false;
         return true;
-      })
-      .sort((a, b) => compareJobs(a, b, sort));
-  }, [applicationByJobId, filter, payload.local_profile, payload.job_readiness, search, sort]);
+      });
+    if (socialPreview && scope === "top") return topFive(visible, payload.job_readiness);
+    return visible.sort((a, b) => compareJobs(a, b, sort));
+  }, [applicationByJobId, filter, scope, origin, personal, payload.local_profile, payload.job_readiness, search, sort]);
 
   const selected =
     (activeKey && filtered.find((job) => job.recheck?.key === activeKey)) ||
@@ -952,12 +966,13 @@ function Jobs({
 
   const sortHeader = (column: SortColumn, text: string) => {
     const [first, second] = sortFor(column);
+    if (socialPreview && scope === "top") return <span>{text}</span>;
     const active = sort === first || sort === second;
     return <button
       type="button"
       className={active ? "active" : ""}
       onClick={() => setSort(sort === first ? second : first)}
-      title={`Sort by ${text}`}
+      title={socialPreview ? "Sortieren nach " + text : `Sort by ${text}`}
     >{text}</button>;
   };
 
@@ -974,59 +989,88 @@ function Jobs({
       </div>
     </header>
 
-    {socialPreview && payload.ba_market?.pages && <details className="ow-ba-market">
-      <summary>BA-Markt · {payload.ba_market.unique} eindeutige Hinweise · {payload.ba_market.inserted} neu · {payload.ba_market.pages.length} Seitenanfragen · {payload.ba_market.errors} Fehler</summary>
-      {(() => {
-        const m = payload.ba_market;
-        return <>
-          <p>{new Date(m.checked).toLocaleString("de-DE")} · Teilabdeckung nach erstem Ort · {m.areas["Region Hannover"] ?? 0} Region Hannover
-            {" "}· {m.areas.Schaumburg ?? 0} Schaumburg · {m.employers} Arbeitgebernamen · {m.multi} Mehrort-Hinweise · {m.neustadt} mit Arbeitsort Neustadt</p>
-          {m.inserted_areas && <p>Neu im Bestand · {m.inserted_areas["Region Hannover"] ?? 0} Region Hannover · {m.inserted_areas.Schaumburg ?? 0} Schaumburg</p>}
-          {m.errors > 0 && <p>Letzter BA-Lauf ohne Abruffehler · {m.last_success ? new Date(m.last_success).toLocaleString("de-DE") : "noch keiner"}</p>}
-          <p>{m.raw} Einträge abgerufen · {m.duplicate} Dubletten · {m.conflict} widersprüchliche Einträge · {m.invalid} unvollständig
-            {" "}· {m.offer} andere Angebotsart · {m.expired} abgelaufen · {m.outside} außerhalb der Ortsliste
-            {" "}· {m.location} Ort unklar · {m.unrelated} ohne SOCIAL-Merkmal</p>
-          <p>{m.inserted} neu gespeichert · {m.refreshed} aktualisiert · {m.retained} bestehende Einträge beibehalten
-            {" "}· {m.changed} abweichende Zuordnungen zurückgestellt · {m.attempted} Einzelprüfungen</p>
-          {m.open != null && <p>Gesamtbestand bei Suchende · {m.stored} Einträge · {m.open} offene BA-Hinweise · {m.originals} bestätigte Originale aus allen Quellen</p>}
-          <p>Die BA-Gesamtzahlen je Abfrage überschneiden sich. Die Suche deckt nur einen Teil des Markts ab.
-            {" "}{m.pending} Abfragen mit Folgeseiten. Profilfilter betreffen nur die Anzeige.</p>
-          {m.pages.map((item,index)=><div key={index}>
-            <b>{item.term} · {item.town} ({item.radius} km)</b>
-            <span>Seite {item.page} · {item.raw} von {item.total ?? "?"} abgerufen · {item.added} erstmals im Lauf{item.inserted != null && " · "+item.inserted+" neu gespeichert"}{item.error ? " · "+item.error : ""}</span>
-          </div>)}
-        </>;
-      })()}
-    </details>}
+    {socialPreview && <>
+      <section className="ow-metrics" aria-label="Gesamtübersicht vor Filtern">
+        <Metric labelText="Aktiver Bestand" value={totals.original + totals.open} helper="Bestätigt und ungeklärt"/>
+        <Metric labelText="Original bestätigt" value={totals.original} helper="Bei der letzten Datenladung"/>
+        <Metric labelText="Ungeklärt" value={totals.open} helper="Original noch zu prüfen"/>
+        <Metric labelText="Ausgeschlossen" value={totals.excluded} helper="Ausgeschlossen oder abgelaufen"/>
+      </section>
+      <details className="social-sources">
+        <summary>Quellenstatus · BA {payload.ba_market ? payload.ba_market.errors + " Fehler" : "offen"} · Land {payload.regional_health ? payload.regional_health.errors.length === 1 ? "1 Hinweis" : payload.regional_health.errors.length + " Hinweise" : "offen"} · Census {payload.census_health?.length || 0} Arbeitgeber</summary>
+        <p>Letzte Läufe je Quelle, unabhängig von den Listenfiltern. Die Zahlen können sich überschneiden.</p>
+        {payload.ba_market?.pages && <details className="ow-ba-market">
+          <summary>BA-Markt · {payload.ba_market.unique} eindeutige Hinweise · {payload.ba_market.inserted} neu · {payload.ba_market.pages.length} Seitenanfragen · {payload.ba_market.errors} Fehler</summary>
+          {(() => {
+            const m = payload.ba_market;
+            return <>
+              <p>{new Date(m.checked).toLocaleString("de-DE")} · Teilabdeckung nach erstem Ort · {m.areas["Region Hannover"] ?? 0} Region Hannover
+                {" "}· {m.areas.Schaumburg ?? 0} Schaumburg · {m.employers} Arbeitgebernamen · {m.multi} Mehrort-Hinweise · {m.neustadt} mit Arbeitsort Neustadt</p>
+              {m.inserted_areas && <p>Neu im Bestand · {m.inserted_areas["Region Hannover"] ?? 0} Region Hannover · {m.inserted_areas.Schaumburg ?? 0} Schaumburg</p>}
+              {m.errors > 0 && <p>Letzter BA-Lauf ohne Abruffehler · {m.last_success ? new Date(m.last_success).toLocaleString("de-DE") : "noch keiner"}</p>}
+              <p>{m.raw} Einträge abgerufen · {m.duplicate} Dubletten · {m.conflict} widersprüchliche Einträge · {m.invalid} unvollständig
+                {" "}· {m.offer} andere Angebotsart · {m.expired} abgelaufen · {m.outside} außerhalb der Ortsliste
+                {" "}· {m.location} Ort unklar · {m.unrelated} ohne SOCIAL-Merkmal</p>
+              <p>{m.inserted} neu gespeichert · {m.refreshed} aktualisiert · {m.retained} bestehende Einträge beibehalten
+                {" "}· {m.changed} abweichende Zuordnungen zurückgestellt · {m.attempted} Einzelprüfungen</p>
+              {m.open != null && <p>Gesamtbestand bei Suchende · {m.stored} Einträge · {m.open} offene BA-Hinweise · {m.originals} bestätigte Originale aus allen Quellen</p>}
+              <p>Die BA-Gesamtzahlen je Abfrage überschneiden sich. Die Suche deckt nur einen Teil des Markts ab.
+                {" "}{m.pending} Abfragen mit Folgeseiten. Profilfilter betreffen nur die Anzeige.</p>
+              {m.pages.map((item,index)=><div key={index}>
+                <b>{item.term} · {item.town} ({item.radius} km)</b>
+                <span>Seite {item.page} · {item.raw} von {item.total ?? "?"} abgerufen · {item.added} erstmals im Lauf{item.inserted != null && " · "+item.inserted+" neu gespeichert"}{item.error ? " · "+item.error : ""}</span>
+              </div>)}
+            </>;
+          })()}
+        </details>}
+        {payload.regional_health && <section style={{padding:"10px 16px",background:"#10283b",borderRadius:10}}>
+          <b>Land Niedersachsen · Schulsozialarbeit in der Region Hannover und Teilen Schaumburgs</b> · {payload.regional_health.count} Originale · {payload.regional_health.overlap} Überschneidungen mit {payload.regional_health.compared} BA-Hinweisen
+          <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Begrenzter Abgleich"}</small>
+        </section>}
+        {!!payload.census_health?.length &&
+          <details style={{padding:"10px 16px", background:"#10283b", borderRadius:10}}>
+            <summary style={{cursor:"pointer"}}>Census · {payload.census_health.length} Arbeitgeber mit Prüfstatus
+              {payload.census_summary && <> · {payload.census_summary.unresolved} ungeklärt oder eingeschränkt · {payload.census_summary.entries} Stelleneinträge</>}</summary>
+            {payload.census_summary && <p>Letzte Quellenprüfungen · {payload.census_summary.details} geprüfte Details.
+              Im Bestand vor Filtern · {payload.census_summary.originals} bestätigte Originale · {payload.census_summary.excluded} ausgeschlossen.
+              BA-Überschneidungen sind möglich.</p>}
+            <p>Historische Arbeitgeberauswahl Region Hannover. Eine geprüfte Liste kann nur einen Ausschnitt zeigen.</p>
+            {payload.census_health.map(item => <div key={item.employer}
+              style={{display:"grid",gridTemplateColumns:"2fr 1fr 3fr",gap:12,padding:"8px 0",borderTop:"1px solid #365162"}}>
+              <b>{item.employer}</b><span>{item.status}<br/>{item.inspected} Details</span>
+              <div>{item.message}<br/><small>{new Date(item.checked).toLocaleString("de-DE")} · {item.url && new URL(item.url).hostname}</small></div>
+            </div>)}
+          </details>}
+      </details>
+    </>}
     {socialPreview && payload.ba_market && (payload.ba_market.remaining ?? payload.ba_market.pending) > 0 &&
       <section style={{padding:"10px 16px",background:"#10283b",color:"#fff",borderRadius:10}}>
         <button type="button" disabled={checking} onClick={onContinue}>BA-Suche fortsetzen</button>{" "}
         {payload.ba_market.remaining != null && <span>{payload.ba_market.remaining} offene Kombinationen aus Suchbegriff und Ort · </span>}
         {payload.ba_market.pending} mit Folgeseiten. Ergänzt nur BA-Hinweise. Originalprüfung bleibt offen.
       </section>}
-    {socialPreview && payload.regional_health && <section style={{padding:"10px 16px",background:"#10283b",borderRadius:10}}>
-      <b>Land Niedersachsen · Schulsozialarbeit in der Region Hannover und Teilen Schaumburgs</b> · {payload.regional_health.count} Originale · {payload.regional_health.overlap} Überschneidungen mit {payload.regional_health.compared} BA-Hinweisen
-      <br/><small>{new Date(payload.regional_health.checked).toLocaleString("de-DE")} · {payload.regional_health.errors.join(" / ") || "Begrenzter Abgleich"}</small>
-    </section>}
-    {socialPreview && !!payload.census_health?.length &&
-      <details style={{padding:"10px 16px", background:"#10283b", borderRadius:10}}>
-        <summary style={{cursor:"pointer"}}>Census · {payload.census_health.length} Arbeitgeber mit Prüfstatus
-          {payload.census_summary && <> · {payload.census_summary.unresolved} ungeklärt oder eingeschränkt · {payload.census_summary.entries} Stelleneinträge</>}</summary>
-        {payload.census_summary && <p>Letzte Quellenprüfungen · {payload.census_summary.details} geprüfte Details.
-          Im Bestand vor Filtern · {payload.census_summary.originals} bestätigte Originale · {payload.census_summary.excluded} ausgeschlossen.
-          BA-Überschneidungen sind möglich.</p>}
-        <p>Historische Arbeitgeberauswahl Region Hannover. Eine geprüfte Liste kann nur einen Ausschnitt zeigen.</p>
-        {payload.census_health.map(item => <div key={item.employer}
-          style={{display:"grid",gridTemplateColumns:"2fr 1fr 3fr",gap:12,padding:"8px 0",borderTop:"1px solid #365162"}}>
-          <b>{item.employer}</b><span>{item.status}<br/>{item.inspected} Details</span>
-          <div>{item.message}<br/><small>{new Date(item.checked).toLocaleString("de-DE")} · {item.url && new URL(item.url).hostname}</small></div>
-        </div>)}
-      </details>}
     <section className="ow-job-toolbar">
       <div className="ow-filter-row">
         {socialPreview && payload.local_profile && <>
+          <select aria-label="Stellenstatus" value={scope} onChange={e => setScope(e.target.value)}>
+            <option value="all">Alle Stellen</option><option value="original">Bestätigte Originale</option>
+            <option value="open">Ungeklärt</option><option value="excluded">Ausgeschlossen</option>
+            <option value="top">Meine Top 5</option>
+          </select>
+          <select aria-label="Herkunft" value={origin} onChange={e => setOrigin(e.target.value)}>
+            <option value="">Alle Quellen</option>
+            {origins.map(value => <option key={value} value={value}>{value}</option>)}
+          </select>
+          <select aria-label="Persönliche Auswahl" value={personal} onChange={e => setPersonal(e.target.value)}>
+            <option value="">Alle Bewertungen</option><option value="met">Fit erfüllt</option>
+            <option value="interesting">Interessant</option><option value="unsure">Unsicher</option>
+            <option value="not_relevant">Nicht relevant</option><option value="unrated">Unbewertet</option>
+          </select>
+          {(scope !== "all" || personal || origin || search) && <button type="button" onClick={() => {
+            setScope("all"); setOrigin(""); setPersonal(""); setSearch("");
+          }}>Schnellfilter löschen</button>}
           <Preferences id="profile" values={payload.local_profile} refresh={refresh}/>
-          <span>{decisions[payload.local_profile.view] || "Alle"} ({filtered.length} von {payload.job_readiness.length})</span>
+          <span role="status">Affinity: {decisions[payload.local_profile.view] || "Alle"} ({filtered.length} von {payload.job_readiness.length})</span>
         </>}
         {([
           ["all", "All Jobs"],
@@ -1058,7 +1102,14 @@ function Jobs({
           />
         </label>
 
-        <label className="ow-sort">
+        {socialPreview && scope !== "top" && <label className="ow-sort social-order">Sortierung
+          <select aria-label="Sortierung" value={sort} onChange={e => setSort(e.target.value as JobSort)}>
+            <option value="job_asc">Stelle A–Z</option><option value="job_desc">Stelle Z–A</option>
+            <option value="location_asc">Ort A–Z</option><option value="location_desc">Ort Z–A</option>
+            <option value="fit_desc">Affinity absteigend</option><option value="fit_asc">Affinity aufsteigend</option>
+          </select>
+        </label>}
+        {!socialPreview && <label className="ow-sort">
           <span>Sort</span>
           <select
             value={sort}
@@ -1075,10 +1126,11 @@ function Jobs({
             <option value="location_asc">Location A → Z</option>
             <option value="gate_asc">Candidate Fit A → Z</option>
           </select>
-        </label>
+        </label>}
       </div>
     </section>
 
+    {socialPreview && scope === "top" && <p className="social-top">Meine Top 5 im Filter · Nur eindeutige bestätigte Originale mit selbst bestätigtem Fit und positiven Affinity-Punkten, absteigend sortiert. Unsichere und nicht relevante Bewertungen bleiben außen vor.</p>}
     <section className={socialPreview ? "ow-job-workspace social-preview" : "ow-job-workspace"}>
       <div className="ow-job-list">
         <div className="ow-job-list-head">
@@ -1113,13 +1165,13 @@ function Jobs({
             ].filter(Boolean).join(" ")}
             onClick={() => { setActiveKey(job.recheck?.key); onSelectJob(job.silver_job_id); }}
           >
-            {socialPreview ? <><strong>{job.origin}</strong><span>{job.actions?.original ? "Bestätigt" : job.product_readiness_status === "excluded" ? "Ausgeschlossen" : "Offen"}</span></> : <>
+            {socialPreview ? <><strong>{job.origin}</strong><span>{socialStatus(job) === "original" ? "Bestätigt" : socialStatus(job) === "excluded" ? "Ausgeschlossen" : "Offen"}</span></> : <>
             <strong title={affinityDisplayTitle(job)}>{scoreText(affinityDisplayScore(job))}{affinityScore(job) == null && affinityDisplayScore(job) != null ? "*" : ""}</strong>
             <Status value={job.review_label?.label || "unreviewed"} /></>}
 
             <span className="ow-job-name">
               <b>{job.title || "Untitled job"}</b>
-              <small>{socialPreview && job.profile_fit_decision && "Affinity: " + decisions[job.profile_fit_decision] + " | "}{employerName(job)}</small>
+              <small>{socialPreview && job.profile_fit_decision && "Affinity: " + (job.affinity_preview_score ?? decisions[job.profile_fit_decision]) + " | "}{employerName(job)}</small>
             </span>
 
             <span className="ow-location">
@@ -1196,14 +1248,15 @@ function Jobs({
             })}
           </details>}
           {selected.local_key && selected.local_facts && <>
-            <SocialAssessment job={selected}/>\n            {selected.local_facts.review && <p>Meine Bewertung: {({interesting:"Interessant", not_relevant:"Nicht relevant", unsure:"Unsicher"} as Record<string,string>)[selected.local_facts.review]}</p>}
+            <SocialAssessment job={selected}/>
+            {selected.local_facts.review && <p>Meine Bewertung: {({interesting:"Interessant", not_relevant:"Nicht relevant", unsure:"Unsicher"} as Record<string,string>)[selected.local_facts.review]}</p>}
             <Preferences key={selected.local_key} id={selected.local_key} values={selected.local_facts} refresh={refresh}/>
             <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
               <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>
           </>}
         </aside> : <JobDetail job={selected} payload={payload} refresh={refresh} applicationStage={applicationByJobId.get(selected.silver_job_id)?.effective_stage || null} onOpenApplications={() => onOpenApplication(applicationByJobId.get(selected.silver_job_id)?.application_id ?? null)} />
         : <aside className="ow-job-detail">
-            <p className="ow-empty">Select a job.</p>
+            <p className="ow-empty">{socialPreview ? scope === "top" ? "Noch keine passende Top-Auswahl. Prüfe die Filter und die Fit-Angaben." : "Keine Auswahl. Bitte Filter oder Suche anpassen." : "Select a job."}</p>
           </aside>}
     </section>
   </div>;
