@@ -154,7 +154,8 @@ def refresh_one(db, selection, *, session=None):
             save_direct(conn, ref, signal, listing, evidence)
             return 'verified'
         checked = datetime.now(timezone.utc).isoformat()
-        save_review(conn, 'BA', ref, signal, checked, reason)
+        if not save_review(conn, 'BA', ref, signal, checked, reason):
+            raise SelectionConflict(True)
         if linked:
             social_linked.save(conn, ref, checked, linked)
             if linked.get('disposition')==social_discovery.ORIGINAL:

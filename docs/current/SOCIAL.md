@@ -293,3 +293,24 @@ Do not persist a redirect as authorization. Keep every approved transport,
 privacy, policy and budget check. Test two active jobs, a complete recheck,
 incomplete and failed observations, then a separately proven one-job list.
 Restrictions retain the prior snapshot and stop automatic retries.
+
+### Local BA research plan
+
+In Connectors, show pending first checks from the latest successful BA batch
+on the local day. Require one consistent current observation per reference.
+Withhold stale, failed, conflicting, expired and multi-location observations.
+Compare observation times across UTC and local offsets before saving a recheck.
+A refused write cannot report a successful review.
+
+Group by conservative employer spelling including legal form, town, available
+workplace postal code and evidence stage. Count each reference once. Put groups
+with several hints first and blocked groups last. An absent postal code allows
+local sorting only. A name group is a research aid and cannot establish an
+employer count or confer discovery priority, access rights or a registration.
+
+Read only existing reference-specific directory evidence. Report registration,
+first complete list, successful full recheck and unmatched employer listings
+separately. Even a matching title requires independent verification of the exact
+job. Selecting a group filters local rows by identity and observation. Only the
+existing explicit single-row action can request a review from this view. Keep
+notes, fit, rankings, scheduled work and request limits independent of the plan.

@@ -289,3 +289,22 @@ flowchart LR
     Again -->|Verified complete replay| Compare[Compare stable job identities]
     Again -->|Unconfirmed| Stop
 ```
+
+## Local BA first checks in Connectors
+
+```mermaid
+flowchart TD
+    Batch[Latest local BA batch] --> Eligible{Successful today and current?}
+    Eligible -->|No| Hold[No active priority list]
+    Eligible -->|Yes| Rows[Unique pending references with one workplace]
+    Rows --> Group[Group by legal spelling and workplace]
+    Directory[Existing exact directory evidence per reference] --> Group
+    Group --> Show[Show open groups and existing source states]
+    Show --> Filter[Select local rows by ID and observation]
+    Filter -->|Explicit single selection| Check[Existing versioned recheck]
+    Check -->|Newer observation| Store[Save result for that reference alone]
+    Check -->|Stale or conflicting| Stop[Keep existing observation]
+```
+
+The local plan schedules no requests. An employer inventory is separate from
+the evidence needed to confirm one of its vacancies against a BA reference.

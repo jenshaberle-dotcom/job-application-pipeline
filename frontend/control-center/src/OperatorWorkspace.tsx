@@ -11,6 +11,16 @@ import { useProductTruth } from "./ProductTruthContext";
 import "./operator-workspace-v2.css";
 import "./operator-demo-hardening.css";
 
+type BAGroup = {
+  employer:string; town:string; postal:string; ids:number[]; unassigned:number;
+  stage:"open"|"directory"|"blocked"|"pending"|"baseline"|"repeat";
+};
+type BAPlan = {state:"stale"|"incomplete"} | {
+  state:"current"; checked:string; groups:BAGroup[]; hints:number; distinct_names:number;
+  repeated:number; open_hints:number; without_postal:number; blocked:number; registered:number;
+  repeated_inventory:number; portals:number;
+};
+
 type Job = {
   actions?: Record<string,string>;
   public_query?: string;
@@ -184,6 +194,7 @@ type ProductPayload = {
     application_ready_count: number;
   };
   daily?: {
+    ba_plan?:BAPlan;
     start?:string; end?:string; phase?:string; due:string; errors?:string[];
     ba_baseline?:boolean; member_baseline?:boolean; ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number; deferred?:number;
     member_runs?:Array<{requests:number;reused:boolean}>;
@@ -813,13 +824,39 @@ function desktopMessages() {
   return (window as Window & { chrome?: { webview?: DesktopMessages } }).chrome?.webview;
 }
 
-function DailySources({daily}:{daily:ProductPayload["daily"]}) {
+type BAFocus = {checked:string; group:BAGroup};
+
+function BAPriorities({plan,select}:{plan:BAPlan;select:(focus:BAFocus)=>void}) {
+  if (plan.state!=="current") return <p role="status">{plan.state==="stale"
+    ? "Keine aktuelle BA-Erhebung für die Priorisierung." : "BA-Abruf unvollständig. Priorisierung ausgesetzt."}</p>;
+  const labels = {open:"Recherche offen", directory:"Verzeichnishinweis", blocked:"Gesperrt",
+    pending:"Connector · Bestandsprüfung offen", baseline:"Erstbestand", repeat:"Wiederlauf bestätigt"};
+  return <details className="social-sources">
+    <summary>BA-Recherche · {plan.hints} {plan.hints===1?"Hinweis":"Hinweise"} zur Erstprüfung · {plan.repeated} {plan.repeated===1?"Gruppe":"Gruppen"} mit mehreren Hinweisen</summary>
+    <p>Letzte BA-Erhebung · {plan.distinct_names} {plan.distinct_names===1?"Name":"Namen"} · {plan.groups.length} {plan.groups.length===1?"Gruppe":"Gruppen"} nach Ort und vorhandener PLZ.
+      {" "}Ohne Arbeitsplatz-PLZ {plan.without_postal} · Ohne Verzeichnisbindung {plan.open_hints}.</p>
+    <p>Gruppen mit bestätigtem Portal und vollständiger Liste {plan.portals} · Mit Connector {plan.registered}
+      {" "}· Erfolgreicher Wiederlauf {plan.repeated_inventory} · Gesperrt {plan.blocked}.</p>
+    <p>Mehrere Hinweise haben Vorrang. Eine Namensgruppe belegt weder die Identität noch die Zuordnung einer Stelle.
+      Die Auswahl filtert nur die lokale Liste.</p>
+    {plan.groups.map(g=><div className="ow-filter-row" key={g.ids[0]}>
+      <button type="button" onClick={()=>select({checked:plan.checked,group:g})}
+        style={{whiteSpace:"normal",overflowWrap:"anywhere",textAlign:"left",maxWidth:"100%"}}>
+        {g.employer} · {g.postal} {g.town} · Hinweise anzeigen ({g.ids.length})
+      </button>
+      <span>{labels[g.stage]}{g.unassigned>0 && " · Arbeitgeberstellen ohne Einzelabgleich "+g.unassigned}</span>
+    </div>)}
+  </details>;
+}
+
+function DailySources({daily,select}:{daily:ProductPayload["daily"];select:(focus:BAFocus)=>void}) {
   const fmt = (v?: string|null) => v ? new Date(v).toLocaleString("de-DE") : "offen";
   if (!daily) return <p>Noch kein Tageslauf gespeichert.</p>;
   const labels:Record<string,string> = {unseen:"Ungesehen",open:"Offen",checked:"Geprüft",registered:"Registriert",blocked:"Gesperrt",excluded:"Außerhalb der Auswahl"};
   const coverage = daily.coverage;
   return <section aria-label="Connectoren und Tageslauf" className="ow-stack">
     <h2>Connectoren · Arbeitgeber und Landesportal</h2>
+    {daily.ba_plan && <BAPriorities plan={daily.ba_plan} select={select}/>}
     <p>Start {fmt(daily.start)} · {daily.end ? "Ende " + fmt(daily.end) : "Lauf ohne Abschluss · " + (daily.phase || "offen")}
       {" · "}Nächster Tageslauf {daily.due} bei geöffneter App, sonst beim nächsten Start.</p>
     <p>BA-Hinweise {daily.ba ?? "offen"} · {daily.ba_baseline ? "Erstbestand" : "neu " + (daily.new_ba ?? "offen")} · Verzeichniseinträge {daily.members ?? "offen"}
@@ -930,6 +967,7 @@ function Jobs({
   requestedFilter?: JobFilter | null;
 }) {
   const [activeKey, setActiveKey] = useState<string>();
+  const [baFocus,setBAFocus] = useState<BAFocus>();
   const [filter, setFilter] = useState<JobFilter>("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<JobSort>(socialPreview ? "job_asc" : "fit_desc");
@@ -965,6 +1003,8 @@ function Jobs({
     const visible = payload.job_readiness
       .filter((job) => {
         if (socialPreview) {
+          if (baFocus && (job.origin!=="BA" || job.last_checked!==baFocus.checked ||
+              !baFocus.group.ids.includes(job.silver_job_id))) return false;
           if ((section === "originals") !== (socialStatus(job) === "original")) return false;
           if (scope !== "all" && scope !== "top" && socialStatus(job) !== scope) return false;
           if (origin && job.origin !== origin) return false;
@@ -992,7 +1032,7 @@ function Jobs({
       });
     if (socialPreview && scope === "top") return topFive(visible, payload.job_readiness);
     return visible.sort((a, b) => compareJobs(a, b, sort));
-  }, [applicationByJobId, filter, section, scope, origin, personal, payload.local_profile, payload.job_readiness, search, sort]);
+  }, [applicationByJobId, filter, section, baFocus, scope, origin, personal, payload.local_profile, payload.job_readiness, search, sort]);
 
   const selected =
     (activeKey && filtered.find((job) => job.recheck?.key === activeKey)) ||
@@ -1066,11 +1106,19 @@ function Jobs({
       <nav className="ow-filter-row" aria-label="Ansichten">
         {[["originals","Originalstellen"],["signals","Sensorhinweise"],["daily","Connectoren"]].map(([id,text]) =>
           <button type="button" key={id} aria-pressed={section===id} onClick={()=>{
-            setSection(id);setScope("all");setOrigin("");setSearch("");setPersonal("");setActiveKey(undefined);
+            setBAFocus(undefined);setSection(id);setScope("all");setOrigin("");setSearch("");setPersonal("");setActiveKey(undefined);
           }}>{section===id ? "● " : ""}{text}</button>)}
       </nav>
       {payload.daily?.start && !payload.daily.end && <p role="status">Tagesprüfung · {payload.daily.phase} · Abschluss noch offen</p>}
-      {section==="daily" && <DailySources daily={payload.daily}/>}
+      {section==="daily" && <DailySources daily={payload.daily} select={focus=>{
+        setBAFocus(focus);setSection("signals");setScope("all");setFilter("all");
+        setSearch("");setOrigin("");setPersonal("");setActiveKey(undefined);
+        onSelectJob(focus.group.ids[0]);
+      }}/>}
+      {section==="signals" && baFocus && <div className="ow-filter-row">
+        <b>{baFocus.group.employer} · {baFocus.group.town} · {filtered.length} sichtbar</b>
+        <button type="button" onClick={()=>setBAFocus(undefined)}>Gruppenfilter aufheben</button>
+      </div>}
       <details className="social-sources">
         <summary>Quellenstatus · BA {payload.ba_market ? payload.ba_market.errors + " Fehler" : "offen"} · Land {payload.regional_health ? payload.regional_health.errors.length === 1 ? "1 Hinweis" : payload.regional_health.errors.length + " Hinweise" : "offen"} · Census {payload.census_health?.length || 0} Arbeitgeber</summary>
         <p>Letzte Läufe je Quelle, unabhängig von den Listenfiltern. Die Zahlen können sich überschneiden.</p>
@@ -1079,8 +1127,8 @@ function Jobs({
           {(() => {
             const m = payload.ba_market;
             return <>
-              <p>{new Date(m.checked).toLocaleString("de-DE")} · Teilabdeckung nach erstem Ort · {m.areas["Region Hannover"] ?? 0} Region Hannover
-                {" "}· {m.areas.Schaumburg ?? 0} Schaumburg · {m.employers} Arbeitgebernamen · {m.multi} Mehrort-Hinweise · {m.neustadt} mit Arbeitsort Neustadt</p>
+              <p>{new Date(m.checked).toLocaleString("de-DE")} · Teilabdeckung nach erstem Ort · {m.areas?.["Region Hannover"] ?? (m.areas ? 0 : "offen")} Region Hannover
+                {" "}· {m.areas?.Schaumburg ?? (m.areas ? 0 : "offen")} Schaumburg · {m.employers} Arbeitgebernamen · {m.multi} Mehrort-Hinweise · {m.neustadt} mit Arbeitsort Neustadt</p>
               {m.inserted_areas && <p>Neu im Bestand · {m.inserted_areas["Region Hannover"] ?? 0} Region Hannover · {m.inserted_areas.Schaumburg ?? 0} Schaumburg</p>}
               {m.errors > 0 && <p>Letzter BA-Lauf ohne Abruffehler · {m.last_success ? new Date(m.last_success).toLocaleString("de-DE") : "noch keiner"}</p>}
               <p>{m.raw} Einträge abgerufen · {m.duplicate} Dubletten · {m.conflict} widersprüchliche Einträge · {m.invalid} unvollständig

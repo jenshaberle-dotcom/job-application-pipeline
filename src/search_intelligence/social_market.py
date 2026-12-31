@@ -255,7 +255,10 @@ def checkpoint(conn, cursor, stats, stamp):
 
 def store(conn, signals, stamp, stats):
     """Save the market before slow follow-ups. Do not demote older proofs."""
-    from .social_preview import save_review,save_ba_fields
+    from .social_preview import observation_order,save_review,save_ba_fields
+    # Manual searches publish a second checkpoint after slow detail research.
+    # Retain the sensor observation time, not the progress update time.
+    stats['observation'] = stamp
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     protected = set()
     if 'social_direct' in tables:
@@ -282,11 +285,13 @@ def store(conn, signals, stamp, stats):
         if old and old[:3]!=(signal.employer,signal.title,signal.town):
             stats['changed'] += 1
             continue
-        if ref in protected or old and (stats.get('continuation') or old[3]!=PENDING or old[4]!='review' or old[5]>=stamp):
+        if ref in protected or old and (stats.get('continuation') or old[3]!=PENDING or old[4]!='review' or observation_order(stamp,old[5])!=1):
             stats['retained'] += 1
             continue
         multiple = 'Mehrere Arbeitsorte' in dict(signal.sensor_fields)
-        save_review(conn,'BA',ref,signal,stamp,MULTIPLE if multiple else PENDING)
+        if not save_review(conn,'BA',ref,signal,stamp,MULTIPLE if multiple else PENDING):
+            stats['retained'] += 1
+            continue
         if signal.sensor_fields:
             save_ba_fields(conn,ref,stamp,signal)
         stats['refreshed' if old else 'inserted'] += 1
@@ -301,3 +306,120 @@ def store(conn, signals, stamp, stats):
         if not multiple:
             work.append((ref,signal))
     return work
+
+
+def _same_day(value, now):
+    try:
+        observed = datetime.fromisoformat(value)
+        return (observed.tzinfo is not None and observed <= now
+                and observed.astimezone(now.tzinfo).date() == now.date())
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def _placement(fields, town, today):
+    """A missing postcode is usable for local grouping only."""
+    if (not isinstance(fields, dict) or fields.get('Angebot') != 'Arbeit'
+            or 'Sensorabgleich' in fields or 'Mehrere Arbeitsorte' in fields):
+        return None
+    codes = postal_codes(town)
+    postal = fields.get('Arbeitsort-PLZ', '')
+    if not codes or ('Arbeitsort-PLZ' in fields and postal not in codes.split()):
+        return None
+    try:
+        if ('Anzeigenende' in fields and date.fromisoformat(fields['Anzeigenende']) < today
+                or 'Erstveröffentlichung' in fields and date.fromisoformat(fields['Erstveröffentlichung']) > today):
+            return None
+    except (ValueError, TypeError):
+        return None
+    return postal
+
+
+def _member_stage(hint, sources, now):
+    """Consume only the already projected member result. Never export a route."""
+    from .social_members import key_for
+    key = key_for((hint['employer'],hint['place'],hint['homepage']))
+    source = sources.get(key)
+    if hint['stage']=='blocked' or source and source['status']=='rot':
+        return 'blocked',0,bool(source and source.get('registered'))
+    if not source or not source.get('registered') or hint['stage']!='registered':
+        return 'directory',0,False
+    if (not _same_day(source['attempt'], now) or source['status']!='grün'
+            or source.get('complete_at')!=source['attempt'] or not source.get('delta')
+            or type(source['delta'].get('baseline')) is not bool):
+        return 'pending',0,True
+    stage = 'repeat' if source['delta'].get('baseline') is False else 'baseline'
+    return stage,source.get('count') or 0,True
+
+
+def employer_plan(conn, jobs, daily, market, now):
+    """Read-only priorities for the last successful BA collection, no dispatch.
+
+    A name and workplace form a planning bucket, not an employer identifier.
+    Use only previously validated, reference-specific directory links. Never
+    distribute a job match, permissions or personal status to sibling hints.
+    """
+    from .social_members import legal_key
+    checked = market.get('checked')
+    stamp = market.get('observation',checked)
+    if not _same_day(stamp,now) or not _same_day(checked,now):
+        return dict(state='stale', groups=[])
+    success = market.get('last_success')
+    if (market.get('errors')!=0 or market.get('stopped') or not _same_day(success,now)
+            or not datetime.fromisoformat(stamp)<=datetime.fromisoformat(success)<=datetime.fromisoformat(checked)):
+        return dict(state='incomplete', groups=[])
+    current = {j['silver_job_id']:j for j in jobs if j.get('origin')=='BA' and j.get('last_checked')==stamp}
+    sources = {s['id']:s for s in daily['sources'] if s.get('kind')=='Verzeichnis'}
+    bindings = {}
+    for h in daily['hints']:
+        if h['stage']=='excluded' or not _same_day(h['checked'],now):
+            continue
+        for ref in h.get('ba_refs',()):
+            bindings.setdefault(ref,[]).append(h)
+    rows = set(conn.execute("""SELECT r.id,r.ref,r.employer,r.title,r.city,b.data
+        FROM social_reviews r JOIN ba_fields b ON b.ref=r.ref AND b.checked=r.checked
+        WHERE r.origin='BA' AND r.status='review' AND r.reason=? AND r.checked=?""",(PENDING,stamp)))
+    counts = Counter(r[1] for r in rows)
+    buckets = {}
+    for pk,ref,name,title,town,raw in sorted(rows,key=lambda row:row[0]):
+        job_id = 1-2*pk
+        job = current.get(job_id)
+        if (not job or counts[ref]!=1 or not isinstance(ref,str) or not re.fullmatch('[a-zA-Z0-9_-]{1,100}',ref)
+                or job['product_readiness_status']!='review' or job.get('source_url')
+                or (job['company_name'],job['title'],job['city'])!=(name,title,town)
+                or not all(isinstance(v,str) and v.strip() and len(v)<=500 for v in (name,title,town))):
+            continue
+        try:
+            postal = _placement(json.loads(raw),town,now.date())
+        except (TypeError,ValueError,RecursionError):
+            continue
+        if postal is None:
+            continue
+        label = legal_key(name)
+        stage,other,registered = 'open',0,False
+        hints = bindings.get(ref,[])
+        if len(hints)>1:
+            continue
+        if hints:
+            hint, = hints
+            if (not postal or label!=legal_key(hint['employer']) or hint['place']!=postal+' '+town):
+                continue
+            stage,other,registered = _member_stage(hint,sources,now)
+        # Do not inherit a binding from another reference in the same town.
+        key = label,town,postal,stage
+        group = buckets.setdefault(key,dict(employer=name, town=town, postal=postal,
+                                            stage=stage, ids=[], registered=registered, unassigned=other))
+        group['ids'].append(job_id)
+    groups = sorted(buckets.values(), key=lambda g:(
+        g['stage']=='blocked', -len(g['ids']), g['stage']=='open',
+        legal_key(g['employer']),g['town'],g['postal'],g['stage']))
+    return dict(state='current', checked=stamp, groups=groups,
+                without_postal=sum(len(g['ids']) for g in groups if not g['postal']),
+                portals=sum(g['stage'] in ('baseline','repeat') for g in groups),
+                hints=sum(len(g['ids']) for g in groups),
+                distinct_names=len({k[0] for k in buckets}),
+                repeated=sum(len(g['ids'])>1 for g in groups),
+                open_hints=sum(len(g['ids']) for g in groups if g['stage']=='open'),
+                blocked=sum(g['stage']=='blocked' for g in groups),
+                registered=sum(g['registered'] for g in groups),
+                repeated_inventory=sum(g['stage']=='repeat' for g in groups))

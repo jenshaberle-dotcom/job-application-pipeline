@@ -30,6 +30,15 @@ def classic_rows(connection):
     return [dict(zip((col[0] for col in cursor.description), row)) for row in cursor]
 
 
+def observation_order(candidate, previous):
+    """Compare instants across local daily and UTC manual observations."""
+    try:
+        a,b = datetime.fromisoformat(candidate),datetime.fromisoformat(previous)
+        return (a>b)-(a<b)
+    except (TypeError,ValueError,OverflowError):
+        return None
+
+
 def save_review(connection, origin, reference, signal, checked, reason, *, excluded=False):
     """Keep separate lineage for unconfirmed and excluded observations."""
     if origin not in ('BA', 'Census', 'Land') or not reference or not checked or not reason:
@@ -38,13 +47,21 @@ def save_review(connection, origin, reference, signal, checked, reason, *, exclu
         connection.execute('''CREATE TABLE IF NOT EXISTS social_reviews (
             id INTEGER PRIMARY KEY, origin TEXT, ref TEXT, title TEXT, employer TEXT,
             city TEXT, checked TEXT, reason TEXT, status TEXT, UNIQUE(origin, ref))''')
-        connection.execute('''INSERT INTO social_reviews
+        old = connection.execute('SELECT checked FROM social_reviews WHERE origin=? AND ref=?',
+                                 (origin,reference)).fetchone()
+        if old and observation_order(checked,old[0]) not in (0,1):
+            return False
+        # Tie the write to the version compared above. A concurrent change
+        # must not inherit the decision for the previous observation.
+        saved = connection.execute('''INSERT INTO social_reviews
             (origin,ref,title,employer,city,checked,reason,status) VALUES (?,?,?,?,?,?,?,?)
             ON CONFLICT(origin,ref) DO UPDATE SET title=excluded.title, employer=excluded.employer,
             city=excluded.city, checked=excluded.checked, reason=excluded.reason, status=excluded.status
-            WHERE excluded.checked >= social_reviews.checked AND social_reviews.status != 'excluded' ''',
+            WHERE social_reviews.checked = ? AND social_reviews.status != 'excluded' ''',
                            (origin, reference, signal.title, signal.employer, signal.town,
-                            checked, reason, 'excluded' if excluded else 'review'))
+                            checked, reason, 'excluded' if excluded else 'review',
+                            old[0] if old else None))
+        return saved.rowcount==1
 
 
 def save_ba_fields(conn, ref, checked, signal):
@@ -153,14 +170,19 @@ def preview_payload(connection):
                 continue
             if timedelta(0) <= age < timedelta(hours=24):
                 row = reviews[1-2*key]
-                row.setdefault('source_details', {})['BA-Suche'] = json.loads(raw)
+                try:
+                    fields = json.loads(raw)
+                except (TypeError, ValueError, RecursionError):
+                    continue
+                if isinstance(fields, dict):
+                    row.setdefault('source_details', {})['BA-Suche'] = fields
     if 'social_direct' in tables:
         now = datetime.now(timezone.utc)
         for row in connection.execute('SELECT * FROM social_direct'):
             key, ref, title, employer, city, listing, url, identifier, checked, deadline, hours, contract = row
             if ('BA', ref) in replaced:
                 review = connection.execute("SELECT id,checked,status FROM social_reviews WHERE origin='BA' AND ref=?", (ref,)).fetchone()
-                if review[1] >= checked or review[2] == 'excluded':
+                if observation_order(checked,review[1])!=1 or review[2] == 'excluded':
                     continue
                 jobs = [j for j in jobs if j['silver_job_id'] != 1-2*review[0]]
             replaced.add(('BA', ref))
@@ -281,6 +303,9 @@ def preview_payload(connection):
         row = connection.execute('SELECT summary FROM ba_market WHERE id=1').fetchone()
         if row:
             market = json.loads(row[0])
+            if daily is not None and {'social_reviews','ba_fields'} <= tables:
+                from .social_market import employer_plan
+                daily['ba_plan'] = employer_plan(connection,jobs,daily,market,social_daily.now())
     return dict(job_readiness=jobs, daily=daily, ba_market=market, regional_health=regional, census_health=coverage,
                 census_summary=census_summary, top_jobs=[], summary={'top_job_count': 0},
                 source_connector_overview={'summary': {'attention_count': 0}})
