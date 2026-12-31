@@ -338,3 +338,18 @@ windows of five out of six jobs, the union must never produce a green state,
 a disappearance, or a new complete snapshot. A live trial requires independent
 technical review, current applicable access evidence and available capacity on
 a new local day. No fallback permission exists for HTTP 404 or 410.
+
+### Single self-base review · offline only
+
+The root HTML comparison must agree with the parent on a separately authored
+control without a base. Compare canonical and Open Graph identity, label and
+target order, and the exact request sequence. Check an independent browser DOM
+without navigation. Reject markup that relies on HTML error recovery, hidden
+or nested templates, extra elements, ambiguous paths or encoded separators.
+A matching base string alone cannot establish equivalent parsing.
+
+Require one named landing and independently check the legal entity and place
+again before using any board link. A second tenant or a changed imprint stops
+the comparison and preserves the complete inventory. These checks use synthetic
+pages in the offline experiment. The standard reader continues to stop on base
+elements. This comparison grants no live access or additional visit.

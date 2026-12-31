@@ -149,6 +149,105 @@ def evaluate(raw,path):
     return Decision(winner,uncertain or any(k=='disallow' for k,_ in hits))
 
 
+def _check_inert_root(page):
+    """Accept only an explicit, passive subset with a second literal link view.
+
+    No HTML error recovery, rewriting, URL repair or network calls. This is
+    deliberately narrower than the parent HTMLParser's accepted language.
+    """
+    root=page.url
+    raw=page.source.strip(' \t\r\n')
+    if (not members.ROOT.fullmatch(root) or not root.endswith('/')
+            or page.og not in ([],[root]) or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]',raw)
+            or not raw.startswith('<html><head>') or not raw.endswith('</body></html>')):
+        raise Blocked('ambiguous root document')
+    head,sep,body=raw[len('<html><head>'):-len('</body></html>')].partition('</head><body>')
+    if (not sep or any(c.isspace() and c not in ' \t\n\r' for c in raw)):
+        raise Blocked('incomplete root structure')
+    allowed={page.literal_base,f'<link rel="canonical" href="{root}">',
+             f'<meta property="og:url" content="{root}">'}
+    seen=set()
+    while head.strip():
+        head=head.lstrip()
+        token=next((v for v in allowed if head.startswith(v)),None)
+        if not token:
+            title=re.match(r'<title>[^<>&]{1,200}</title>',head)
+            if not title or 'title' in seen:
+                raise Blocked('ambiguous root head')
+            seen.add('title')
+            head=head[title.end():]
+        else:
+            if token in seen:
+                raise Blocked('duplicate head field')
+            seen.add(token)
+            head=head[len(token):]
+    if page.literal_base not in seen or len(seen-{'title'})!=2+len(page.og):
+        raise Blocked('missing root identity')
+
+    # Permit simple text links only. Compare their observed names, order and
+    # destinations against the parent's URL resolution without rewriting HTML.
+    links={}
+    stack=[]
+    heading=None
+    for token in re.finditer(r'<a href="([^"<>]{1,250})">([^<>&]{1,160})</a>|'
+                             r'<h1>([^<>&]{1,160})</h1>|'
+                             r'<(/?)(nav|main|header|footer|div|section)>|\s+|.',body,re.S):
+        href,label,title,close,tag=token.groups()
+        if tag:
+            if close:
+                if not stack or stack.pop()!=tag:
+                    raise Blocked('unbalanced container')
+            elif len(stack)>=12 or tag in stack and tag!='div':
+                raise Blocked('ambiguous container')
+            else:
+                stack.append(tag)
+        elif title and heading is None:
+            heading=title
+        elif href:
+            path=href.removeprefix(root)
+            if (not re.fullmatch(r'/?[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?',path)
+                    or not label.strip() or href.startswith(root+'/')):
+                raise Blocked('ambiguous root link')
+            dest=root+path.lstrip('/')
+            if dest in links or urljoin(root,href)!=dest or urljoin(page.base,href)!=dest:
+                raise Blocked('ambiguous root destination')
+            links[dest]=' '.join(label.split())
+        elif not token[0].isspace():
+            raise Blocked('unsupported root markup')
+    if (stack or list(links.items())!=list(page.links.items())
+            or (heading or '')!=page.title or not links):
+        raise Blocked('different root interpretation')
+
+
+class RootTrial:
+    """One isolated fixture comparison. Never a reader or a source of URLs."""
+    def __init__(self,seed):
+        self.name,self.place,self.home=seed
+        self.pending=None
+
+    def __call__(self,url,body):
+        if self.pending is not None:
+            if url!=self.pending:
+                raise Blocked('legal observation required')
+            legal=BoardPage(url,body)
+            expected=(f'<html><head><link rel="canonical" href="{url}"></head><body>'
+                      f'<h1>Impressum</h1><address>{self.name} · {self.place}</address></body></html>')
+            if body!=expected or legal.title!='Impressum' or legal.canonical_refs!=[url]:
+                raise Blocked('ambiguous legal identity')
+            self.pending=None
+            return legal
+        if url!=self.home:
+            return BoardPage(url,body)
+        page=PilotPage(url,body)
+        if page.base:
+            legal=[u for u,t in page.links.items() if t.casefold() in ('impressum','imprint')]
+            if (page.title!=self.name or len(legal)!=1 or public(legal[0])!=public(url)
+                    or not members.LEGAL.fullmatch(endpoint(legal[0]).path)):
+                raise Blocked('unbound landing')
+            self.pending=legal[0]
+        return page
+
+
 class PilotPage(BoardPage):
     """An inert single root base is the sole variation from BoardPage."""
     def __init__(self,url,body):
@@ -162,6 +261,7 @@ class PilotPage(BoardPage):
         if len(re.findall(r'<\s*base\b',body,re.I))!=int(self.base is not None):
             raise Blocked('ambiguous base')
         if self.base:
+            _check_inert_root(self)
             if self.head or not self.body_seen:
                 raise Blocked('incomplete document')
             if any(urljoin(url,v)!=urljoin(self.base,v) for v in self.references):
@@ -185,6 +285,7 @@ class PilotPage(BoardPage):
                     or endpoint(self.url).path!='/' or attrs!=[('href',self.url)]
                     or not literal or literal[2]!=self.url):
                 raise Blocked('non-inert base')
+            self.literal_base=self.get_starttag_text()
             self.base=self.url
             return
         if (tag in ('iframe','frame','frameset','object','embed','form')

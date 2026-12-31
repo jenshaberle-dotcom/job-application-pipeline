@@ -61,8 +61,8 @@ def inventory():
              'hiringOrganization':{'@type':'Organization','name':NAME,'sameAs':HOME},
              'jobLocation':{'@type':'Place','address':address}}
     markup='<script type="application/ld+json">'+json.dumps(posting)+'</script>'
-    return {**sample(),HOME:response(document(header=BASE)),
-            imprint:response(document(imprint,body=f'<h1>Impressum</h1>{NAME} · {PLACE}')),
+    return {**sample(),HOME:response(document(header=BASE,body=f"<h1>{NAME}</h1>"+LINKS)),
+            imprint:response(document(imprint,body=f'<h1>Impressum</h1><address>{NAME} · {PLACE}</address>')),
             board:response(document(board,body='<h1>1 Stellenangebote</h1>'+links+
                                     f'<a href="{JOB}">{title}</a><p>In Hannover</p>')),
             JOB:response(document(JOB,body=f'<h1>{title}</h1>'+links+markup+
@@ -597,7 +597,7 @@ class MemberWireBoundary(TestCase):
             db=self.enterContext(closing(sqlite3.connect(Path(root)/'fixture.sqlite3')))
         # The only proposed parser substitution exists inside this test. The
         # transport, policy checks, URL selection and inventory remain intact.
-        adapter=patch.object(members,'BoardPage',lab.PilotPage) if trial else nullcontext()
+        adapter=patch.object(members,'BoardPage',lab.RootTrial(SEED)) if trial else nullcontext()
         with adapter:
             status=members.daily.cycle(db,self.stop)
             jobs=[]
@@ -679,7 +679,7 @@ class MemberWireBoundary(TestCase):
                       '<span>CAPTCHA</span>','<base target="_blank">'):
             with self.subTest(extra=extra):
                 data=self.fixture(base=True)
-                data[HOME]=response(document(header=BASE+extra))
+                data[HOME]=response(document(header=BASE+extra,body=f'<h1>{NAME}</h1>'+LINKS))
                 _,source,jobs=self.run_day(data,trial=True)
                 self.assertEqual(self.urls[2:],[POLICY,HOME])
                 self.assertEqual((source['status'],jobs),('rot',[]))
@@ -733,3 +733,69 @@ class MemberWireBoundary(TestCase):
         self.framing[POLICY]=([transfer],chunk)
         _,source,jobs=self.run_day(data)
         self.assertEqual((source['status'],len(jobs)),('grün',1))
+
+    def test_self_base_never_trusts_browser_error_recovery_or_hidden_routes(self):
+        original=self.fixture(base=True)[HOME].body.decode()
+        for replacement in (
+            original.replace(BASE,'<div>'+BASE+'</div>'),
+            original.replace(BASE,'\u00a0'+BASE),
+            original.replace('<head>','<head><head>'),
+            original.replace('<body>','<body><body>'),
+            original.replace('<body>','<body hidden>'),
+            original.replace('</body>','</head></body>'),
+            original.removesuffix('</body></html>'),
+            original.replace('</html>','</html><div>more</div>'),
+            original.replace(LINKS,'<template><template></template>'+LINKS+'</template>'),
+            original.replace(LINKS,'<textarea>'+LINKS+'</textarea>'),
+            original.replace(LINKS,'<a href="/test">'+LINKS+'</a>'),
+            original.replace('href="impressum/','href="///impressum/'),
+            original.replace('href="impressum/','href=" &#x2F;impressum/'),
+            original.replace('href="impressum/','href="/%2e%2e/impressum/'),
+            original.replace(BASE,BASE+f'<meta property="og:url" content="{HOME[:-1]}">'),
+            original.replace(BASE,BASE+f'<meta property="og:url" content="{HOME}">'*2),
+        ):
+            with self.subTest(document=replacement):
+                self.assertNotEqual(replacement,original)
+                data=self.fixture(base=True)
+                data[HOME]=response(replacement.encode())
+                _,source,jobs=self.run_day(data,trial=True)
+                self.assertEqual(self.urls[2:],[POLICY,HOME])
+                self.assertEqual((source['status'],source['registered'],jobs),('rot',False,[]))
+
+    def test_same_legal_entity_required_before_using_self_base_links(self):
+        for url,old,new in ((HOME,NAME,'Anderer Verein e. V.'),(LEGAL,PLACE,'30159 Hannover'),
+                            (LEGAL,'</body>','<address>Weitere GmbH</address></body>'),
+                            (LEGAL,'<address>','<address hidden>')):
+            with self.subTest(target=url,change=new):
+                data=self.fixture(base=True)
+                src=data[url].body
+                self.assertIn(old.encode(),src)
+                data[url]=response(src.replace(old.encode(),new.encode()))
+                _,source,jobs=self.run_day(data,trial=True)
+                self.assertEqual(self.urls[2:],[POLICY,HOME] if url==HOME else [POLICY,HOME,LEGAL])
+                self.assertFalse(source['registered'] or jobs)
+
+    def test_explicit_parent_equivalence_and_changed_imprint_keep_last_complete(self):
+        data=self.fixture(base=True)
+        plain=self.fixture()
+        head=f'<title>Arbeit</title><meta property="og:url" content="{HOME}">'
+        body=f'<h1>{NAME}</h1><nav>'+LINKS+'</nav>'
+        plain[HOME]=response(document(header=head,body=body))
+        data[HOME]=response(document(header=head+BASE,body=body))
+        parent=members.BoardPage(HOME,plain[HOME].body.decode())
+        candidate=lab.PilotPage(HOME,data[HOME].body.decode())
+        for field in ('links','canonical_refs','canonicals','og','title','frames','jobs'):
+            self.assertEqual(getattr(parent,field),getattr(candidate,field))
+        _,baseline,initial=self.run_day(plain)
+        calls=self.urls.copy()
+        db,first,jobs=self.run_day(data,trial=True)
+        self.assertEqual(calls,self.urls)
+        self.assertEqual((baseline['delta'],initial),(first['delta'],jobs))
+        _,again,_=self.run_day(data,trial=True,db=db,offset=1)
+        self.assertEqual(calls,self.urls)
+        self.assertFalse(again['delta']['baseline'])
+        data[LEGAL]=response(data[LEGAL].body.replace(b'</body>',b'<address>Other</address></body>'))
+        _,stopped,visible=self.run_day(data,trial=True,db=db,offset=2)
+        self.assertEqual(self.urls[2:],[POLICY,HOME,LEGAL])
+        self.assertEqual((stopped['status'],stopped['previous'],stopped['delta'],visible),('rot',1,None,[]))
+        self.assertEqual(stopped['complete_at'],again['complete_at'])

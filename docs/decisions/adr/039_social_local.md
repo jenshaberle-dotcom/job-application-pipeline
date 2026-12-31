@@ -61,3 +61,14 @@ with simulated DNS, TLS and HTTP only. Neither passing that comparison nor
 permission to run tests constitutes a live security review or site consent.
 The pilot remains outside the package. Independent authorization, remaining
 capacity and a separate observed end-to-end run are required before release.
+
+### Inert base · limits of parser equivalence
+
+Comparing resolution twice with identical base strings cannot detect different
+link sets. A nested template can expose two anchors to the parser while an
+independent browser exposes none. Keep the candidate restricted to explicitly
+framed passive fixture HTML with a strict second view of literal links. Use an
+exact, single-entity imprint control and preserve the original bytes. Unsupported
+markup stays unconfirmed. The fixed test envelope is intentionally narrow and
+does not establish compatibility with real sites. Keep the experiment outside
+the release pending separate review of the exact integration and its provenance.

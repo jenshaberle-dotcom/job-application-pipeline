@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "8b7a4f552c3461bf572cf675122a8725f283a933cabeb0d4aabb0fe7d4e3b383",
+      "sha256": "3c4bfe7a3b0d4096ce04e4e4f7ecd7111dbe2abaa4bad9c9dc20437ac8a0b06e",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -130,7 +130,7 @@
       "use": "historical"
     },
     "docs/decisions/adr/039_social_local.md": {
-      "sha256": "c4269573fec319562a25eacdf3b1f073a7cf0bf4a8e6617b7b2a2e689b5e86e7",
+      "sha256": "2edd8bc76c6204d498e0734c8ef06a98a3870247b7b5508dc43605c59c33a3f6",
       "use": "decision"
     },
     "docs/decisions/adr_status_table.md": {
