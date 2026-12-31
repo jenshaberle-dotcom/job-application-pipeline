@@ -37,6 +37,37 @@ class HandoffTests(TestCase):
     def row(self):
         return h.issue(selectable(self.conn)[0],token)['job_readiness'][0]
 
+    def test_native_original_requires_signed_current_evidence_and_public_target(self):
+        from scripts import social_desktop as desktop
+        now = datetime.now(timezone.utc)
+        url = self.f.board+'42'
+        save_direct(self.conn,'other',self.signal,self.f.board,
+                    Evidence(url,'42',now.date(),now.date()+timedelta(days=3),'18','test',now))
+        path = self.row()['actions']['original']
+        with patch.object(desktop,'original',return_value='<h1>verified</h1>') as checked:
+            for forged in (url, 'file:///local', 'javascript:void(0)', path+'x',
+                           path.replace('/original/', '/ba/')):
+                self.assertRaises(ValueError, desktop.native_handoff, self.db, forged)
+            checked.assert_not_called()
+            self.assertEqual(desktop.native_handoff(self.db,path),
+                             dict(action='original', url=url, html=None))
+            checked.assert_called_once_with(self.db,url)
+            checked.return_value = None
+            self.assertRaises(ValueError, desktop.native_handoff, self.db, path)
+            checked.return_value = '<h1>verified</h1>'
+            self.dns.side_effect = OSError('not public')
+            self.assertRaises(OSError, desktop.native_handoff, self.db, path)
+
+    def test_native_fallback_stays_ba(self):
+        from scripts import social_desktop as desktop
+        ref = '12345-12345678-S'
+        save_review(self.conn,'BA',ref,self.signal,datetime.now(timezone.utc).isoformat(),'review')
+        with patch.object(desktop,'original') as checked:
+            result = desktop.native_handoff(self.db,self.row()['actions']['ba'])
+            checked.assert_not_called()
+            self.assertEqual(result['action'],'ba')
+            self.assertTrue(result['url'].endswith('/'+ref))
+
     def test_ba_fallback_bound_to_current_selection(self):
         refs = ('12345-12345678-S', '12345-abc12345-S', '12345-abcde_1ab-2-S',
                 '12345-12345678-1234-S', '12345-abcdef01_JB1234567-S')

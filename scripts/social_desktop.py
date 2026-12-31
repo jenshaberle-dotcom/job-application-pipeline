@@ -91,6 +91,18 @@ def original(db, url):
     return portal.document(url).source
 
 
+def native_handoff(db, path):
+    """Only return a revalidated original URL to the shell. Comparisons stay local."""
+    from src.search_intelligence import social_handoff
+    def checked(database, url):
+        body = original(database, url)
+        if body and path.startswith('/open/original/'):
+            social_handoff.public_address(social_handoff.endpoint(url).hostname)
+        return body
+    action, url, body = handoff(db, path, checked)
+    return dict(action=action, url=url, html=None if action=='original' else body)
+
+
 def main():
     db = Path('C:/Development/Runtime/JAP/Preview/social.sqlite3')
     if not db.is_file() or db.resolve() != db:
@@ -124,8 +136,7 @@ def run(db,dist):
                     if line.startswith('/observe/'):
                         print(http.observe(line.rstrip('\r\n')), flush=True)
                         continue
-                    action,url,body = handoff(db,line.rstrip('\r\n'),original)
-                    body = json.dumps(dict(action=action,url=url,html=body))
+                    body = json.dumps(native_handoff(db,line.rstrip('\r\n')))
                     print(base64.b64encode(body.encode()).decode() if body else '-', flush=True)
                 except (OSError, ValueError, sqlite3.Error, KeyError, TypeError, IndexError, AttributeError):
                     print('-', flush=True)

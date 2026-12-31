@@ -54,8 +54,9 @@ internal static class SocialDesktop
                         var path = e.Uri[(home.Length-1)..];
                         bool observation = Regex.IsMatch(path, @"\A/observe/[a-f0-9]{64}/[a-f0-9]{64}\z");
                         if (!observation && !Regex.IsMatch(path, @"\A/open/[a-z_]+/[a-f0-9]{64}/[a-f0-9]{64}\z")) return;
-                        bool smokeOriginal = testing && path.StartsWith("/open/original/");
-                        if (!e.IsUserInitiated && !smokeOriginal) return;
+                        bool userClick = e.IsUserInitiated;
+                        bool smokeOriginal = testing && path.StartsWith("/open/original/", StringComparison.Ordinal);
+                        if (!userClick && !smokeOriginal) return;
                         busy = true;
                         form.Text = Title + " · Stelle wird geprüft";
                         try
@@ -99,23 +100,38 @@ internal static class SocialDesktop
                                 || uri.Scheme != "https" || uri.Port != 443 || uri.UserInfo != "" || uri.Fragment != ""
                                 || url.Length > 4096 || Regex.IsMatch(url, @"[\s\\\x00-\x1f]"))
                                 throw new IOException("Ungültiges Ziel.");
-                            if (action is "ba" or "search" or "wiby" or "portal" or "website")
+                            if (form.IsDisposed || core.Source != home) return;
+                            if (action is "original" or "ba" or "search" or "wiby" or "portal" or "website")
                             {
-                                if (testing || !e.IsUserInitiated) return;
                                 bool safe = action switch
                                 {
+                                    "original" => IsOriginalTarget(url, uri),
                                     "search" => Regex.IsMatch(url, @"\Ahttps://duckduckgo\.com/\?q=[a-zA-Z0-9%+_.~-]+\z"),
                                     "ba" => Regex.IsMatch(url, @"\Ahttps://www\.arbeitsagentur\.de/jobsuche/jobdetail/[0-9]{4,6}-[A-Za-z0-9]{5,40}(?:_[A-Za-z0-9]{1,20})?(?:-[0-9]{1,8})?-S\z"),
                                     "wiby" => url == "https://wiby.me/",
                                     _ => Regex.IsMatch(url, @"\Ahttps://[a-z0-9.-]+\.de/[a-zA-Z0-9_/-]*\z")
                                 };
                                 if (!safe) throw new IOException("Ziel nicht freigegeben.");
-                                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                                // Smoke exercises the signed path but never launches another application.
+                                if (testing)
+                                {
+                                    if (smokeOriginal && action == "original") status = 0;
+                                    return;
+                                }
+                                if (!userClick) return;
+                                try
+                                {
+                                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+                                }
+                                catch (System.ComponentModel.Win32Exception)
+                                {
+                                    throw new IOException("Windows konnte den Standardbrowser nicht öffnen.");
+                                }
                                 return;
                             }
-                            await ShowOriginal(env, form, url, Encoding.UTF8.GetBytes(data.GetProperty("html").GetString()!), testing,
-                                               action == "original");
-                            if (testing) status = 0;
+                            if (testing || action is not ("linked_candidate" or "employer_url" or "comparison_url" or "board_url"))
+                                throw new IOException("Aktion nicht freigegeben.");
+                            await ShowComparison(env, form, url, Encoding.UTF8.GetBytes(data.GetProperty("html").GetString()!));
                         }
                         catch (Exception ex)
                         {
@@ -137,7 +153,7 @@ internal static class SocialDesktop
                         await core.ExecuteScriptAsync("Array.from(document.querySelectorAll('.ow-job-list > button')).find(x=>x.innerText.includes('Bestätigt'))?.click()");
                         await Task.Delay(400);
                         await Capture(core, "Classic");
-                        await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail a')?.click()");
+                        await core.ExecuteScriptAsync("document.querySelector('.ow-job-detail a[href^=\"/open/original/\"]')?.click()");
                         await Task.Delay(500);
                         if (!busy && !form.IsDisposed) form.Close();
                         return;
@@ -195,9 +211,20 @@ internal static class SocialDesktop
         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
     }
 
-    static async Task ShowOriginal(CoreWebView2Environment env, Form parent, string url, byte[] body, bool testing, bool original)
+    // The local server has rechecked this exact signed source. Reject URL
+    // normalization or command-like input before dispatching to Windows.
+    static bool IsOriginalTarget(string url, Uri uri)
     {
-        using var window = new Form { Text = (original ? "Original · " : "Vergleich · ") + new Uri(url).Host, Width = 1120, Height = 820 };
+        if (uri.HostNameType != UriHostNameType.Dns || uri.IsLoopback || uri.AbsoluteUri != url
+            || !Regex.IsMatch(url, @"\Ahttps://[a-z0-9.-]+\.[a-z]{2,}/[A-Za-z0-9_.*()+~%/-]+(?:\?[A-Za-z0-9_.~%=&+-]+)?\z")
+            || uri.AbsolutePath.Contains("//") || Regex.IsMatch(url, @"%(?![89A-Fa-f][A-Fa-f0-9]|20)"))
+            return false;
+        return true;
+    }
+
+    static async Task ShowComparison(CoreWebView2Environment env, Form parent, string url, byte[] body)
+    {
+        using var window = new Form { Text = "Vergleich · " + new Uri(url).Host, Width = 1120, Height = 820 };
         using var reader = new WebView2 { Dock = DockStyle.Fill };
         window.Controls.Add(reader);
         var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -221,7 +248,7 @@ internal static class SocialDesktop
         core.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess);
         core.Navigate(url);
         if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(10)) || core.Source != url)
-            throw new IOException("Original konnte nicht geladen werden.");
+            throw new IOException("Vergleich konnte nicht geladen werden.");
         var visible = await core.ExecuteScriptAsync("""
             (() => {
                 const heading = document.querySelector('h1');
@@ -234,13 +261,6 @@ internal static class SocialDesktop
             })()
             """);
         if (visible != "true") throw new IOException("Die Stellenüberschrift fehlt.");
-        if (testing)
-        {
-            await Task.Delay(500);
-            if (await core.ExecuteScriptAsync("!!document.querySelector('h1')") != "true") throw new IOException();
-            await Capture(core, "Original");
-            window.Close();
-        }
         await closed.Task;
     }
 }

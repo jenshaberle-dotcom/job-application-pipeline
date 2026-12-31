@@ -94,7 +94,13 @@ reachable portals, jobs, duplicates, exclusions, open cases, originals and block
 
 **A8.** “Stellenanzeige öffnen” prefers a current verified employer detail,
 then a verified delegated ATS detail, then a clearly labelled BA posting.
-BA fallback never counts as original. Separate portal, recheck, manual web
+BA fallback never counts as original.
+In the Windows desktop app an explicit click opens the revalidated signed
+original or labelled BA fallback in the Windows default HTTPS browser.
+Keep Classic in WebView2. Never accept a client URL or execute a command
+string. Reject stale, unsafe or unconfirmed targets and retain local
+comparison views. Test intercepted handoff separately from OS dispatch.
+ Separate portal, recheck, manual web
 search and comparison actions. Verify full titles, employers and dates,
 German errors, responsive sizing, no overlap and readable controls including
 hover, focus and disabled states. Measure normal text contrast at least 4.5:1.
