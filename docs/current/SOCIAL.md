@@ -278,6 +278,29 @@ Prove the negative matrix, bounded requests and retention on failure offline.
 Live integration requires separate technical review and an authorized day
 with remaining capacity. Validate end to end before packaging a changed reader.
 
+#### Local TLS acceptance evidence
+
+Run `python3 -B -m unittest discover -s tests -p test_social_local_tls.py -v`
+with OpenSSL 3 available. A skipped certificate test leaves this gate open.
+The test creates a temporary CA, serves synthetic pages on loopback and
+checks TLS trust and hostname, HTTP stops, the Preview daily entry point,
+SQLite and the local JSON projection. Only the test maps logical hosts to
+a fixed local socket and private .test certificate names. It substitutes
+BA seed data, calendar, pacing, model responses and the unrelated regional
+run. Public DNS pinning, real terms, external search quality, live capacity
+and model benefit need separate evidence. Keep production loopback rejection.
+
+Exercise name, title and town without a supplied employer link first. A
+search result, model rank or matching imprint alone does not bind a domain.
+Record competing hosts and unresolved candidates. Test registration and
+replay separately from an independently observed directory homepage.
+An evidenced vacancy in any role can establish a source. A non-SOCIAL
+vacancy stays outside the shortlist. A healthy empty list without prior
+job evidence remains a candidate. Neither case proves a BA match or fit.
+Compare only complete snapshots. Even when successive partial windows
+collectively visit all details, keep the last complete snapshot and report
+no delta. Keep synthetic results outside market and live acceptance counts.
+
 ### K2–K5 · employer coverage and recurring checks
 
 Prioritize frequent relevant employers and evidenced, reusable portal families

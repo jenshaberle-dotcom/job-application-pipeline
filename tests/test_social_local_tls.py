@@ -1,0 +1,355 @@
+"""Real loopback TLS for synthetic member discovery. No installed Preview or live hosts."""
+from contextlib import closing
+from datetime import datetime, timedelta
+from http.client import HTTPConnection, HTTPSConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+from pathlib import Path
+import shutil
+import socket
+import sqlite3
+import ssl
+import subprocess
+import tempfile
+from threading import Event, Thread
+import time
+from types import SimpleNamespace
+import unittest
+from urllib.parse import quote_plus
+from unittest.mock import patch
+
+from scripts.social_preview_server import research_selected, server
+from src.search_intelligence import social_discovery as discovery
+from src.search_intelligence import social_daily as daily, social_members as members
+from src.search_intelligence import social_market as market, social_transport as wire
+from src.search_intelligence.social_preview import save_ba_fields, save_review
+
+
+# The product parses .de directory entries. Only .test names appear on the
+# isolated TLS connection, including for the fixed directory resource.
+INDEX = wire.endpoint(wire.DIRECTORY).hostname
+ONE, TWO = 'qa-wiesenhaus.de', 'qa-torwerk.de'
+NAMES = {ONE: 'Wiesenhaus Testverein e. V.', TWO: 'Torwerk Testzentrum gGmbH'}
+BA = wire.endpoint(discovery.SENSOR+'QA-1').hostname
+SEARCH = wire.endpoint(discovery.WIBY).hostname
+WIRE = {BA: 'sensor.test', SEARCH: 'search.test', INDEX: 'directory.test', ONE: 'meadow.test', TWO: 'gate.test'}
+PLACE = '30165 Hannover'
+ROLE = 'Sozialarbeiter (m/w/d)'
+OTHER = 'Haustechniker (m/w/d)'
+ROBOTS = 'User-agent: *\nDisallow: /privat/'
+START = datetime(2026, 12, 31, 11).astimezone()
+
+
+def certificates(root):
+    exe = shutil.which('openssl')
+    git = Path('C:/Program Files/Git/usr/bin/openssl.exe')
+    if not exe and git.is_file():
+        exe = str(git)
+    if not exe:
+        raise unittest.SkipTest('OpenSSL CLI required for ephemeral test CA')
+
+    def run(*args):
+        subprocess.run([exe, *args], cwd=root, check=True, timeout=10,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+    # Neither CA nor server key leaves this temporary directory.
+    (root/'req.cfg').write_text('[req]\ndistinguished_name=dn\n[dn]\n')
+    run('req', '-config', 'req.cfg', '-x509', '-newkey', 'ec', '-pkeyopt',
+        'ec_paramgen_curve:P-256', '-nodes', '-days', '1', '-subj', '/CN=Local fixture CA',
+        '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign',
+        '-addext', 'subjectKeyIdentifier=hash', '-keyout', 'issuer.key', '-out', 'issuer.pem')
+    run('req', '-config', 'req.cfg', '-new', '-newkey', 'ec', '-pkeyopt',
+        'ec_paramgen_curve:P-256', '-nodes', '-subj', '/CN=Fixture',
+        '-keyout', 'leaf.key', '-out', 'leaf.csr')
+    (root/'ext.cfg').write_text('basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n'
+                                'authorityKeyIdentifier=keyid\nsubjectAltName=' +
+                                ','.join('DNS:'+name for name in WIRE.values()))
+    run('x509', '-req', '-in', 'leaf.csr', '-CA', 'issuer.pem', '-CAkey', 'issuer.key',
+        '-set_serial', '2', '-days', '1', '-extfile', 'ext.cfg', '-out', 'leaf.pem')
+    host = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    host.load_cert_chain(root/'leaf.pem', root/'leaf.key')
+    client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client.load_verify_locations(cafile=str(root/'issuer.pem'))
+    return host, client
+
+
+class LocalServer(HTTPServer):
+    def server_bind(self):
+        # Avoid HTTPServer's reverse DNS lookup even on the local interface.
+        self.socket.bind(self.server_address)
+        self.server_address = self.socket.getsockname()
+
+
+class Portal(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        host = self.headers.get('Host')
+        if (host != self.connection.fixture_sni or self.headers.get('Cookie')
+                or self.headers.get('Authorization') or self.headers.get('X-API-Key')):
+            self.send_error(403)
+            return
+        site = self.server.fixture
+        site.requests.append((host, self.path))
+        status, body, *location = site.pages.get((host, self.path), (404, ''))
+        self.send_response(status)
+        mime = 'application/json' if self.path.startswith('/json/?') else 'text/html'
+        self.send_header('Content-Type', 'text/plain' if self.path == '/robots.txt' else mime)
+        if location:
+            self.send_header('Location', location[0])
+        data = body.encode()
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def html(url, body):
+    return f'<html><head><link rel="canonical" href="{url}"></head><body>{body}</body></html>'
+
+
+def market_hints(conn, summary):
+    for i, name in enumerate(NAMES.values()):
+        signal = market.Signal(name, 'Beratung', 'Hannover',
+                               sensor_fields=(('Angebot', 'Arbeit'), ('Arbeitsort-PLZ', '30165')))
+        stamp = daily.now().isoformat()
+        ref = f'QA-{i}'
+        save_review(conn, 'BA', ref, signal, stamp, market.PENDING)
+        save_ba_fields(conn, ref, stamp, signal)
+    summary['ba'] = len(NAMES)
+
+
+class CareerWire(unittest.TestCase):
+    dist = None  # Optional local SOCIAL build for a browser check.
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='JAP-Social-QA-')))
+        self.db = self.root/'fixture.sqlite3'
+        self.db.touch()
+        host, self.client = certificates(self.root)
+        host.set_servername_callback(lambda sock, name, _: setattr(sock, 'fixture_sni', name))
+        tls = self.enterContext(LocalServer(('127.0.0.1', 0), Portal))
+        tls.socket = host.wrap_socket(tls.socket, server_side=True)
+        tls.fixture = self
+        self.address = tls.server_address
+        self.pages = {}
+        self.requests = []
+        self.serve(tls)
+        self.clock = self.enterContext(patch.object(daily, 'now', return_value=START))
+        self.enterContext(patch.object(daily, 'market', market_hints))
+        self.enterContext(patch.object(daily, 'refresh', return_value=None))
+        self.advisor = self.enterContext(patch.object(daily.research, 'choose_local', return_value=None))
+        self.enterContext(patch.object(wire, 'time', SimpleNamespace(monotonic=time.monotonic, sleep=lambda _: None)))
+        self.production_connection = wire.PinnedHTTPS
+        self.enterContext(patch.object(wire, 'PinnedHTTPS', self.connection))
+        for name in WIRE.values():
+            self.pages[name, '/robots.txt'] = (200, ROBOTS)
+        rows = ''.join(f'<div class="memberOrg-art-info-name"><li>{name}</li><li>{PLACE}</li></div>'
+                       f'<div class="memberOrg-art-info-web"><a href="https://{domain}/">Web</a></div>'
+                       for domain, name in NAMES.items())
+        self.pages[WIRE[INDEX], wire.endpoint(wire.DIRECTORY).path] = (200, html(wire.DIRECTORY, rows))
+        self.listing(ONE, {'a': ROLE})
+        self.listing(TWO, {'b': OTHER})
+        (self.root/'assets').mkdir()
+        self.api = self.enterContext(server(self.dist or self.root, self.db, native=True))
+        self.serve(self.api)
+
+    def serve(self, http):
+        worker = Thread(target=http.serve_forever, args=(.02,), daemon=True)
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(http.shutdown)
+
+    def connection(self, logical, *, timeout):
+        address = self.address
+
+        class Loopback(HTTPSConnection):
+            def connect(inner):
+                with socket.create_connection(address, timeout=inner.timeout) as raw:
+                    inner.sock = self.client.wrap_socket(raw, server_hostname=inner.host)
+
+        return Loopback(WIRE[logical], timeout=timeout, context=self.client)
+
+    def listing(self, domain, jobs, *, deadline='2027-01-31'):
+        name, host = NAMES[domain], WIRE[domain]
+        base = 'https://'+domain
+        board = '/stellenangebote/' if domain == ONE else '/jobs/stellenmarkt/'
+        legal = '<a href="/impressum/">Impressum</a>'
+        back = f'<a href="{board}">Stellenangebote</a>'
+        entry = back if domain == ONE else '<a href="/karriere/">Karriere</a>'
+
+        def page(path, text):
+            self.pages[host, path] = (200, html(base+path, text))
+
+        page('/', name+legal+entry)
+        page('/impressum/', f'<h1>Impressum</h1><address>{name} · {PLACE}</address>')
+        if domain == TWO:
+            page('/karriere/', '<h1>Karriere</h1>'+name+legal+back)
+        cards = []
+        for key, title in jobs.items():
+            path = '/stellen/angebot-'+key+'/'
+            cards.append(f'<a href="{path}">{title}</a><p>In Hannover</p>')
+            posting = dict(url=base+path, title=title, datePosted='2026-12-29', validThrough=deadline,
+                           hiringOrganization=dict(name=name, sameAs=base+'/', **{'@type':'Organization'}),
+                           jobLocation={'@type':'Place', 'address':{'@type':'PostalAddress', 'postalCode':'30165',
+                                        'addressLocality':'Hannover', 'addressCountry':'DE'}},
+                           **{'@context':'https://schema.org', '@type':'JobPosting'})
+            page(path, f'<h1>{title}</h1>'+legal+back+
+                 '<script type="application/ld+json">'+json.dumps(posting)+'</script>'+
+                 'Wir suchen in Hannover. Bewerbungsfrist: '+datetime.fromisoformat(deadline).strftime('%d.%m.%Y')+'.')
+        title = f'{len(jobs)} Stellenangebote' if jobs else 'Stellenangebote'
+        page(board, f'<h1>{title}</h1>'+legal+(''.join(cards) or '<p>Aktuell keine Stellenangebote.</p>'))
+
+    def day(self, offset):
+        self.requests.clear()
+        self.clock.return_value = START+timedelta(days=offset)
+        self.api.daily(Event())
+        with closing(HTTPConnection(*self.api.server_address, timeout=4)) as conn:
+            conn.request('GET', '/api/v1/product-v1')
+            with conn.getresponse() as reply:
+                self.assertEqual(reply.status, 200)
+                self.payload = json.load(reply)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.states = members.records(db)
+        self.summary = self.payload['daily']
+        return {s['employer']:s for s in self.summary['sources']}
+
+    def test_registration_replay_and_complete_diff(self):
+        sources = self.day(0)
+        self.assertEqual(self.summary['member_overlap'], 2)
+        self.assertEqual(len(sources), 2)
+        for item in sources.values():
+            self.assertTrue(item['registered'], item)
+            self.assertTrue(item['delta']['baseline'])
+            self.assertEqual(item['count'], 1)
+        self.assertEqual(sources[NAMES[TWO]]['social'], 0)
+        self.assertIn((WIRE[TWO], '/karriere/'), self.requests)
+        jobs = self.payload['job_readiness']
+        self.assertEqual([j['title'] for j in jobs if j.get('member_id')], [ROLE])
+        member, = [j for j in jobs if j.get('member_id')]
+        self.assertEqual((member['local_qualification'], member['profile_fit_decision']), ('open', 'open'))
+        hints = [j for j in jobs if j['origin']=='BA']
+        self.assertEqual(len(hints), 2)
+        self.assertTrue(all(j['product_readiness_status']!='exact_match' for j in hints))
+        self.requests.clear()
+        self.api.daily(Event())
+        self.assertEqual(self.requests, [])  # Reopening on the same day cannot repeat visits.
+        recipes = {k:v['recipe'] for k,v in self.states.items()}
+        same = self.day(1)
+        self.assertEqual(len(self.summary['member_runs']), 2)
+        self.assertTrue(all(r['reused'] for r in self.summary['member_runs']))
+        self.assertEqual({k:v['recipe'] for k,v in self.states.items()}, recipes)
+        self.assertEqual(same[NAMES[ONE]]['delta'], dict(baseline=False, added=0, changed=0, missing=0))
+        self.listing(ONE, {'a':ROLE, 'c':ROLE}, deadline='2027-02-08')
+        self.assertEqual(self.day(2)[NAMES[ONE]]['delta'], dict(baseline=False,added=1,changed=1,missing=0))
+        self.listing(ONE, {'c':ROLE}, deadline='2027-02-08')
+        last = self.day(3)[NAMES[ONE]]
+        self.assertEqual(last['delta'], dict(baseline=False,added=0,changed=0,missing=1))
+        snapshot = self.states[last['id']]['snapshot']
+        self.listing(ONE, {k:ROLE for k in 'cdefgh'}, deadline='2027-02-08')
+        seen = set()
+        for offset in (4,5,6):
+            partial = self.day(offset)[NAMES[ONE]]
+            self.assertEqual((partial['status'], partial['seen'], partial['inspected']), ('gelb',6,5))
+            self.assertIsNone(partial['delta'])
+            self.assertEqual(self.states[last['id']]['snapshot'], snapshot)
+            seen.update(path for host,path in self.requests if host==WIRE[ONE] and path.startswith('/stellen/'))
+        self.assertEqual(len(seen), 6)
+        self.pages[WIRE[ONE], '/robots.txt'] = (200, 'User-agent: *\nDisallow: /')
+        blocked = self.day(7)[NAMES[ONE]]
+        self.assertEqual(blocked['complete_at'], last['complete_at'])
+        self.assertEqual((blocked['status'],blocked['delta']), ('rot',None))
+        self.assertEqual(self.states[last['id']]['snapshot'], snapshot)
+        self.assertEqual([p for h,p in self.requests if h==WIRE[ONE]], ['/robots.txt'])
+
+    def test_failed_board_preserves_last_job(self):
+        first = self.day(0)[NAMES[TWO]]
+        self.pages[WIRE[TWO], '/jobs/stellenmarkt/'] = (500, '')
+        failed = self.day(1)[NAMES[TWO]]
+        self.assertIsNone(failed['delta'])
+        self.assertEqual((failed['previous'], failed['complete_at']), (1, first['complete_at']))
+        self.assertNotEqual(failed['status'], 'grün')
+
+    def test_empty_board_and_conflicting_identity(self):
+        self.listing(TWO, {})
+        self.pages[WIRE[ONE], '/impressum/'] = (200, html('https://'+ONE+'/impressum/',
+            f'<h1>Impressum</h1><address>{NAMES[TWO]} · {PLACE}</address>'))
+        sources = self.day(0)
+        empty = sources[NAMES[TWO]]
+        self.assertEqual((empty['registered'],empty['status'],empty['count']), (False,'grün',0))
+        self.assertFalse(sources[NAMES[ONE]]['registered'])
+        self.assertEqual(self.summary['coverage']['checked'], 1)
+        self.assertFalse(any(j.get('member_id') for j in self.payload['job_readiness']))
+
+    def search_fixture(self, competing=False):
+        # No homepage, portal or detail in the input signal or BA document.
+        ref = 'QA-1'
+        name = NAMES[TWO]
+        signal = market.Signal(name, 'Beratung', 'Hannover')
+        sensor = discovery.SENSOR+ref
+        job = dict(url=sensor, title=signal.title, identifier=dict(value=ref, name=name),
+                   hiringOrganization=dict(name=name), jobLocation=dict(address=dict(addressLocality=signal.town)),
+                   **{'@type':'JobPosting'})
+        self.pages[WIRE[BA],wire.endpoint(sensor).path] = (200, html(sensor,
+            '<script type="application/ld+json">'+json.dumps(job)+'</script>'))
+        label = name+' Hannover'
+        noise = [dict(URL='https://qa-sammelmarkt.de/anzeigen/123/', Title=label+' Jobs'),
+                 dict(URL='https://'+ONE+'/', Title=NAMES[ONE]+' Hannover'),
+                 dict(URL='https://127.0.0.1/', Title=label)]
+        hits = [dict(URL='https://'+TWO+'/', Title=label),
+                dict(URL='https://'+TWO+'/karriere/', Title=label+' Karriere Stellenangebote')]
+        if competing:
+            noise[0] = dict(URL='https://qa-sammelmarkt.de/jobs/', Title=label+' Jobs')
+        for terms, results in [(name+' Beratung Hannover', noise if not competing else []),
+                               (label+' Stellenangebote', noise+hits)]:
+            self.pages[WIRE[SEARCH],'/json/?q='+quote_plus(terms)] = (200, json.dumps(results))
+        return ref,signal
+
+    def test_query_escalation_is_not_domain_authority(self):
+        ref,signal = self.search_fixture()
+        proof = research_selected(ref,signal,[])[2]
+        self.assertEqual((proof['variants'],proof['results'],proof['ranked']), ([0,1],8,2))
+        self.assertEqual(proof['disposition'], discovery.REVIEW)
+        self.assertIsNone(proof['verification'])
+        self.assertIn('unbound_site', proof)
+        self.assertEqual({h for h,_ in self.requests}, {WIRE[BA],WIRE[SEARCH],WIRE[TWO]})
+        self.assertIn((WIRE[TWO],'/impressum/'),self.requests)
+        self.assertIn((WIRE[TWO],'/karriere/'),self.requests)
+        self.assertFalse(self.db.stat().st_size)
+        self.requests.clear()
+        ref,signal = self.search_fixture(competing=True)
+        proof = research_selected(ref,signal,[])[2]
+        self.assertEqual(proof['obstacle'],'AMBIGUOUS')
+        self.assertIsNone(proof['verification'])
+        self.assertEqual({h for h,_ in self.requests}, {WIRE[BA],WIRE[SEARCH]})
+
+    def test_tls_rejection_before_http(self):
+        for context, name in [(self.client,'wrong.test'), (ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT),WIRE[ONE])]:
+            with self.assertRaises(ssl.SSLCertVerificationError) as error:
+                with socket.create_connection(self.address, timeout=3) as raw:
+                    context.wrap_socket(raw, server_hostname=name)
+            self.assertEqual(error.exception.verify_code == 62, name == 'wrong.test')
+        self.assertEqual(self.requests, [])
+        with closing(self.production_connection('127.0.0.1', timeout=1)) as conn:
+            with self.assertRaisesRegex(wire.Blocked, 'non-public address'):
+                conn.connect()
+
+    def test_unchanged_member_reader_holds_base_and_redirects(self):
+        for response in [(301, '', '/de/'), (301, '', 'https://'+TWO+'/'),
+                         (200, html('https://'+ONE+'/', '<base href="https://'+ONE+'/">'))]:
+            with self.subTest(response=response):
+                self.requests.clear()
+                self.pages[WIRE[ONE], '/'] = response
+                with self.assertRaises(wire.Blocked):
+                    members.observe(members.Session(member_guard=True), 'https://'+ONE+'/')
+                self.assertEqual(self.requests, [(WIRE[ONE], '/robots.txt'), (WIRE[ONE], '/')])
+
+    def test_access_stops(self):
+        from src.search_intelligence.social_discovery import Session
+        for status, body in [(401,''),(403,''),(429,''),(404,''),(200,'ambiguous')]:
+            with self.subTest(status=status):
+                self.requests.clear()
+                self.pages[WIRE[ONE],'/robots.txt'] = (status,body)
+                with self.assertRaises(wire.Blocked):
+                    Session(member_guard=True).page('https://'+ONE+'/')
+                self.assertEqual(self.requests, [(WIRE[ONE],'/robots.txt')])
