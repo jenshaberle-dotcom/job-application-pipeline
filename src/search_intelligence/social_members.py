@@ -424,19 +424,21 @@ def legal_key(name):
     return re.sub(r'\be\. v\.$','e.v.',' '.join(name.lower().split()).replace(' – ',' - '))
 
 
-def sensor_links(conn,rows,stamp):
-    """Evidence for scheduling an employer only. Never join two vacancies."""
+def _sensor_matches(conn,rows,stamp,*,pending):
+    """Match a fresh legal name, town and postal code. Never join two vacancies."""
     from .social_market import PENDING
     if not permitted(conn) or conn.execute("""SELECT count(*) FROM sqlite_master WHERE
             type='table' AND name IN ('social_reviews','ba_fields')""").fetchone()[0]!=2:
-        return {}
+        return
     unique = Counter(legal_key(n) for n,p in rows)
     keys = {(legal_key(n),p):key_for((n,p,h)) for n,p,h in prospective(rows) if unique[legal_key(n)]==1}
-    result = {}
-    for name,town,ref,checked,raw in conn.execute("""SELECT r.employer,r.city,r.ref,r.checked,b.data
+    for name,town,ref,checked,raw,title,reason in conn.execute("""
+            SELECT r.employer,r.city,r.ref,r.checked,b.data,r.title,r.reason
             FROM social_reviews r JOIN ba_fields b ON r.ref=b.ref AND b.checked=r.checked
-            WHERE r.origin='BA' AND r.status='review' AND r.reason=? AND substr(r.checked,1,10)=?
-            ORDER BY r.ref""",(PENDING,str(stamp.date()))):
+            WHERE r.origin='BA' AND r.status='review' AND substr(r.checked,1,10)=?
+            ORDER BY r.ref""",(str(stamp.date()),)):
+        if not reason or (reason==PENDING)!=pending:
+            continue
         try:
             fields = json.loads(raw)
             if (not isinstance(fields,dict) or fields.get('Angebot')!='Arbeit'
@@ -453,10 +455,55 @@ def sensor_links(conn,rows,stamp):
                 continue
             key = keys.get((legal_key(name),postal+' '+town))
             if key:
-                result.setdefault(key,[]).append(ref)
+                yield key,ref,checked,name,title,town
         except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
             continue
+
+
+def sensor_links(conn,rows,stamp):
+    """Only pending observations can affect the existing discovery queue."""
+    result = {}
+    for key,ref,*_ in _sensor_matches(conn,rows,stamp,pending=True):
+        result.setdefault(key,[]).append(ref)
     return result
+
+
+def search_agreement(conn,rows,key,state,stamp):
+    """After independent verification only. No stored hit enters a request,
+    scheduler decision, vacancy proof, or connector recipe.
+    """
+    from . import social_discovery as discovery
+    if (state['status']!='grün' or not state['current']
+            or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='linked_routes'").fetchone()):
+        return []
+    recipe = state['recipe']
+    routes = {sha256(recipe[k].encode()).hexdigest() for k in ('entry','board')}
+    matches = []
+    for member,ref,checked,name,title,town in _sensor_matches(conn,rows,stamp,pending=False):
+        if member!=key:
+            continue
+        row = conn.execute('SELECT data FROM linked_routes WHERE ref=? AND checked=? AND length(data)<=65536',
+                           (ref,checked)).fetchone()
+        if not row:
+            continue
+        try:
+            proof = json.loads(row[0])
+            if (proof['kind']!='BA' or proof['sensor']!=discovery.SENSOR+ref
+                    or proof['ba_check']!='exact' or proof.get('location_list')
+                    or proof['provider']!=discovery.WIBY or proof['verification'] is not None
+                    or proof['disposition']!=discovery.REVIEW or 'original' in proof
+                    or proof['obstacle'] not in ('NO_BOUND_ROUTE','AMBIGUOUS')
+                    or proof['search_identity']!=discovery.search_identity(name,title,town)):
+                continue
+            order = proof['search_order']
+            if not isinstance(order,list) or not 1<=len(order)<=5:
+                continue
+            rank = next((i for i,hit in enumerate(order,1) if hit['route'] in routes),None)
+            if rank:
+                matches.append(dict(ref=ref,rank=rank))
+        except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
+            continue
+    return matches
 
 
 DISCOVERY_LIMIT = 8
@@ -681,6 +728,9 @@ def refresh(conn,rows,status,*,follow=False):
             status['errors'].append(seed[0]+' · '+state['error'])
         state.update(visit=visit,ba_refs=refs)
         runs.append(dict(requests=requests,reused=visit=='recheck',id=k,ba_refs=refs))
+        agreement = search_agreement(conn,rows,k,state,daily.now())
+        if agreement:
+            runs[-1]['portal_comparison'] = agreement
         with conn:
             conn.execute('INSERT OR REPLACE INTO preview_member VALUES (?,?)',(k,json.dumps(state)))
     status['member_queue'] = [k for k in fresh if k not in targets]

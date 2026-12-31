@@ -226,6 +226,62 @@ class DiscoveryTests(TestCase):
         self.assertNotIn('entry',ev)
         self.assertEqual(ev['disposition'],d.REVIEW)
 
+    def test_titleless_plan_excludes_private_and_unusable_fields(self):
+        org = 'Testfreunde GmbH'
+        signal = Signal(org,'','Hannover',employer_ref='PRIVATE',portal='https://forged.de/',
+                        sensor_fields=(('note','SECRET'),))
+        safe,queries = d.social_research.public_plan(signal)
+        self.assertEqual(safe,Signal(org,'','Hannover'))
+        self.assertEqual(queries,[org+' Jobs Hannover',org+' Karriere Hannover'])
+        for bad in (Signal(org,'  ','Hannover'),Signal(org,'Kontakt 01234567','Hannover'),
+                    Signal(org,'a@example.org','Hannover'),Signal(org,'','https://other.de'),
+                    Signal('Notiz GmbH','','Hannover'),Signal('Muster','','Hannover'),
+                    Signal('Frau Beispiel GmbH','','Hannover'),Signal(org,'','Hannover\nTest')):
+            trace = {}
+            self.assertEqual(d.unbound_search(d.Session(),bad,trace),[])
+            self.assertEqual(trace.get('search_error'),'public_fields_unavailable')
+        self.assertFalse(self.urls)
+        self.local.assert_not_called()
+        # A titleless directory lead cannot replace a BA identity check.
+        self.assertEqual(d.discover(signal,'ref')[0]['ba_check'],'title')
+        self.assertEqual(self.urls[-1],self.ba)
+
+    def test_rank_tie_preserves_provider_order_and_multi_host_stop(self):
+        signal = self.no_route('Testfreunde GmbH','Beratung')
+        label = 'Testfreunde GmbH Hannover Jobs'
+        self.hits = [{'URL':u,'Title':label} for u in ('https://other.de/jobs/',self.board)]
+        ev,_ = d.discover(signal,'ref',d.Session(advisor=False))
+        self.assertEqual([h['position'] for h in ev['search_order']],[1,2])
+        self.assertEqual(ev['obstacle'],'AMBIGUOUS')
+        self.assertFalse(any(url.endswith('/jobs/') for url in self.urls))
+        self.assertIsNone(ev['verification'])
+
+    def test_lone_homepage_reformulates_without_losing_conflicts_or_ignoring_denial(self):
+        signal = self.no_route('Testfreunde GmbH','Beratung')
+        label = 'Testfreunde GmbH Hannover'
+        home = d.Link(self.site,label)
+        employer = d.Link(self.board,label+' Jobs')
+        rival = d.Link('https://other.de/jobs/',label+' Jobs')
+        for second in ([employer,home],[rival],d.Blocked('denied')):
+            self.urls.clear()
+            with patch.object(d.Session,'search',side_effect=[[home],second]) as search:
+                ev,_ = d.discover(signal,'ref',d.Session(advisor=False))
+            self.assertEqual(search.call_count,2)
+            self.assertEqual(ev['query_steps'],['role','career'])
+            self.assertIsNone(ev['verification'])
+            if isinstance(second,OSError):
+                self.assertEqual(ev['search_error'],'unavailable')
+                self.assertNotIn(self.site,self.urls)
+                self.assertNotIn('search_order',ev)
+            else:
+                self.assertEqual([v['step'] for v in ev['search_order']],['career','role'])
+                if rival in second:
+                    self.assertEqual(ev['obstacle'],'AMBIGUOUS')
+                    self.assertNotIn(self.site,self.urls)
+                    self.assertNotIn(rival.url,self.urls)
+                else:
+                    self.assertIn(self.board,self.urls)
+
     def test_session_budget_and_ambiguity_before_ranking(self):
         signal = self.no_route()
         self.reply({'index':0})

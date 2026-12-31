@@ -203,6 +203,22 @@ results remain separate. A functioning UI alone is insufficient.
 Do not activate the historical factory or grant new network authority through
 stored data. A partial run cannot establish market completeness or expiry.
 
+### Finding portals before registering a source
+
+The priority is to find an official career portal from a public employer
+name and place across BA, Census and other authorized sensors. Measure
+query choice, candidate ranking, independent legal binding, current job
+evidence, registration and a successful repeat separately. Test the
+unknown-employer path without providing the final link to the search.
+A verified advert for any role may establish a source under the existing
+directory exception. Decide SOCIAL relevance, formal qualifications and
+personal preferences separately. No public posting proves a user's fit.
+
+The goal is a daily check for every established source. Eight member visits
+are a daily capacity limit. Report due and deferred sources separately.
+The prospect pool can be larger and current coverage can be incomplete.
+The goal does not change the caps or expand the authorized reader scope.
+
 ### Local Preview rotation and evidence
 
 Persist the outstanding order across launches. Rebind each member against the

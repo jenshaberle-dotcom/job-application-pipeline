@@ -110,9 +110,10 @@ def query_field(value):
 
 
 def public_plan(signal: Signal):
-    """Only call after binding all three fields to the public BA posting."""
+    """Plan only from public sensor fields. A plan itself grants no access."""
+    employer_only = signal.title == ''
     org, title, town = (query_field(x) for x in (signal.employer, signal.title, signal.town))
-    if (not org or not title or not town or len(org)>120 or len(title)>120 or len(town)>60
+    if (not org or (not title and not employer_only) or not town or len(org)>120 or len(title)>120 or len(town)>60
             or not re.fullmatch(r"[^\W\d_]+(?:[ .'-][^\W\d_]+)*", town)
             or not re.search(r"(?i)(?:^(?:Stadt|Gemeinde|Landeshauptstadt|Landkreis|Region|"
                              r"Land|Universität|Stiftung|Verein|Verband|Klinikum|Hochschule) |"
@@ -120,11 +121,13 @@ def public_plan(signal: Signal):
             or re.search(r"(?i)\b(?:ignore|ignoriere|anweisung|prompt|system|password|passwort|"
                          r"telefon|mobil|email|kontakt|herr|frau|profil|notiz)\b", f"{org} {title} {town}")):
         return None
+    if employer_only:
+        return Signal(org, '', town), [f"{org} Jobs {town}", f"{org} Karriere {town}"]
     role = re.sub(r"(?i)\b[mwd] [mwd] [mwd]\b", "", title)
     role = " ".join(role.split())
     if not role or not any(c.isalpha() for c in role):
         return None
-    return Signal(org, role, town), [f"{org} {role} {town}", f"{org} {town} Stellenangebote"]
+    return Signal(org, role, town), [f"{org} {role} {town}", f"{org} Jobs {town}"]
 
 
 def choose_local(target: Signal, labels: list[str], *, task="ranking", timeout=12) -> int:
@@ -139,11 +142,12 @@ def choose_local(target: Signal, labels: list[str], *, task="ranking", timeout=1
         "prompt": json.dumps([target.employer[:120], target.title[:120],
                               target.town[:80], labels], ensure_ascii=False),
     }
+    if task in ("navigation", "query", "ranking") and 2<=len(labels)<=5:
+        payload["format"] = {"type":"object","properties":{"index":{"type":"integer",
+            "enum":list(range(len(labels)))}},"required":["index"],"additionalProperties":False}
     if task == "navigation":
         if not 2<=len(labels)<=5:
             raise ValueError("unsupported route count")
-        payload["format"] = {"type":"object","properties":{"index":{"type":"integer",
-            "enum":list(range(len(labels)))}},"required":["index"],"additionalProperties":False}
         payload["prompt"] = json.dumps([target.employer[:120],target.title[:120],target.town[:80],
                                         list(enumerate(labels))],ensure_ascii=False)
     conn = HTTPConnection("127.0.0.1", 11434, timeout=timeout)

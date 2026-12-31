@@ -12,7 +12,12 @@ flowchart TD
     Census[Independent census employer] --> Query
     Query --> Search[Permitted web search and top five results]
     BA --> Verify[Verify official site and legal entity]
-    Search --> Verify
+    Search --> Rank[Order eligible observed candidates]
+    Rank -->|Conflicting hosts| Review
+    Rank -->|Independent binding required| Verify
+    Directory[Fresh directory and legal checks] --> Recipe[Current vacancy and approved recipe]
+    Recipe --> Compare[Compare observed career path after verification]
+    Rank -->|Local comparison only| Compare
     Verify --> Careers[Observe career links and frame sources]
     Careers --> Gate{Access and delegation permitted?}
     Gate -->|No| Review[Keep proven manual route and obstacle]
@@ -201,6 +206,48 @@ application deadline, weekly hours, contract and employment type, plus strong
 description overlap. Check a separate employer identifier on the employer page.
 Never apply this rule to an unverified ATS. Ambiguity, missing facts and expiry
 require review. Suppress verified links after 24 hours or at the deadline.
+### Unknown employer search and independent corroboration
+
+The generic BA path checks the public posting before forming a query.
+Choose a validated role query or employer plus Jobs and town. If the
+role search returns only noise or a lone homepage, try Karriere instead
+of repeating the same terms. For a genuinely titleless public prospect
+the shared planner offers Jobs and Karriere with employer and town.
+Exercise this variant on freshly parsed directory data in the isolated
+TLS test. Automatic provider queries for all sensors remain pending.
+A missing required BA title or a rejected private field cannot use this
+path to bypass the posting check.
+
+Limit the generic provider adapter to two attempts per signal within the
+shared session limits. Consider the first five results of each response.
+Retain exact observed URLs transiently and deduplicate before choosing
+at most five. Require public organization and place boundaries. Prefer
+career paths, relevant job terms and matching role words. Keep provider
+order on ties. Optional local inference selects only an enumerated index
+from sanitized options. A failed choice falls back to the baseline.
+Conflicting hosts across attempts prevent automatic visits. A failed
+second lookup cannot trigger a visit to the first homepage.
+
+After an independent complete directory check with current job evidence,
+compare the exact entry or board digest against the local ranked search
+record. Require same-day matching observation versions, a single exact BA
+identity, unchanged signal, legal name, workplace postcode and town. Keep
+the reference and rank in the daily report only. The comparison cannot
+schedule a visit, promote a BA vacancy, authorize a URL or create a recipe.
+Test a non-SOCIAL job and a repeated check with stale search evidence.
+
+For employers outside the directory the following is a proposed review
+gate only. Collect a fresh canonical public BA posting and identifier,
+individual organization profile and reciprocal organization reference,
+one observed HTTPS homepage, and a matching first-party imprint with
+full legal entity and independently corroborated address. Record time,
+exact host, observed navigation chain and policy outcome per hop. Reject
+generic profiles, multiple targets, location conflicts, stale observations
+or missing delegation. Recheck the binding on every use. A separate
+reviewed scope decision and negative tests are required before this
+could authorize automatic registration. Existing manual and BA checks
+retain their narrower permissions.
+
 ## Generic direct details under V2
 
 The structured proof above and the following bounded HTML proof are separate

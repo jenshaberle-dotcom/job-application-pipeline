@@ -19,7 +19,7 @@ from urllib.parse import quote_plus
 from unittest.mock import patch
 
 from scripts.social_preview_server import research_selected, server
-from src.search_intelligence import social_discovery as discovery
+from src.search_intelligence import social_discovery as discovery, social_linked
 from src.search_intelligence import social_daily as daily, social_members as members
 from src.search_intelligence import social_market as market, social_transport as wire
 from src.search_intelligence.social_preview import save_ba_fields, save_review
@@ -297,20 +297,23 @@ class CareerWire(unittest.TestCase):
                  dict(URL='https://'+ONE+'/', Title=NAMES[ONE]+' Hannover'),
                  dict(URL='https://127.0.0.1/', Title=label)]
         hits = [dict(URL='https://'+TWO+'/', Title=label),
-                dict(URL='https://'+TWO+'/karriere/', Title=label+' Karriere Stellenangebote')]
+                dict(URL='https://'+TWO+'/karriere/', Title=label+' Karriere Stellenangebote Beratung')]
         if competing:
             noise[0] = dict(URL='https://qa-sammelmarkt.de/jobs/', Title=label+' Jobs')
         for terms, results in [(name+' Beratung Hannover', noise if not competing else []),
-                               (label+' Stellenangebote', noise+hits)]:
+                               (name+' Jobs Hannover', noise+hits),
+                               (name+' Karriere Hannover', noise+hits)]:
             self.pages[WIRE[SEARCH],'/json/?q='+quote_plus(terms)] = (200, json.dumps(results))
         return ref,signal
 
     def test_query_escalation_is_not_domain_authority(self):
         ref,signal = self.search_fixture()
         proof = research_selected(ref,signal,[])[2]
-        self.assertEqual((proof['variants'],proof['results'],proof['ranked']), ([0,1],8,2))
+        self.assertEqual((proof['variants'],proof['results'],proof['ranked']), ([0,2],8,2))
         self.assertEqual(proof['disposition'], discovery.REVIEW)
         self.assertIsNone(proof['verification'])
+        self.assertEqual(proof['query_steps'], ['role','career'])
+        self.assertEqual([h['position'] for h in proof['search_order']], [5,4])
         self.assertIn('unbound_site', proof)
         self.assertEqual({h for h,_ in self.requests}, {WIRE[BA],WIRE[SEARCH],WIRE[TWO]})
         self.assertIn((WIRE[TWO],'/impressum/'),self.requests)
@@ -322,6 +325,71 @@ class CareerWire(unittest.TestCase):
         self.assertEqual(proof['obstacle'],'AMBIGUOUS')
         self.assertIsNone(proof['verification'])
         self.assertEqual({h for h,_ in self.requests}, {WIRE[BA],WIRE[SEARCH]})
+
+    def test_named_prospect_without_title_and_noisy_lookalikes(self):
+        self.search_fixture()
+        # Derive the two fields from the authorized directory response. Do
+        # not attach its homepage to the signal or pass a blank title as BA.
+        rows = daily.members(daily.directory(discovery.Session(advisor=False,member_guard=True)))
+        (org,place), = [pair for pair in rows if pair[0]==NAMES[TWO]]
+        signal = market.Signal(org, '', place[6:])
+        plan = daily.research.public_plan(signal)
+        self.assertEqual(plan[1], [org+' Jobs Hannover',org+' Karriere Hannover'])
+        false = [dict(URL='https://'+TWO+'/jobs/', Title=label) for label in
+                 ('Vor'+org+' Hannover',org+' Hannover-Land',org+' Hamburg')]
+        self.pages[WIRE[SEARCH],'/json/?q='+quote_plus(plan[1][0])] = (200,json.dumps(false))
+        ev = dict(results=None)
+        hits = discovery.unbound_search(discovery.Session(advisor=False),signal,ev)
+        self.assertEqual(ev['query_steps'], ['jobs','career'])
+        self.assertEqual([x.url for x in hits], ['https://'+TWO+'/karriere/','https://'+TWO+'/'])
+        self.assertEqual(ev['candidate_hosts'], 1)
+        self.assertEqual({h for h,_ in self.requests}, {WIRE[INDEX],WIRE[SEARCH]})
+
+    def test_ranked_competition_then_independent_directory_check(self):
+        ref,signal = self.search_fixture(competing=True)
+        self.advisor.side_effect = [0, {'index':0,'url':'https://invented.test/'}]
+        _,_,proof,reason = research_selected(ref,signal,[],session=discovery.Session(advisor=True))
+        self.assertEqual([h['position'] for h in proof['search_order']], [5,1,4])
+        self.assertEqual(proof['advice'][-1]['status'],'fallback')
+        self.assertEqual(proof['obstacle'],'AMBIGUOUS')
+        self.assertIsNone(proof['verification'])
+        self.assertNotIn('invented',json.dumps(proof))
+        self.assertEqual({h for h,_ in self.requests}, {WIRE[BA],WIRE[SEARCH]})
+        self.advisor.side_effect = None
+        def observed(conn,summary):
+            market_hints(conn,summary)
+            save_review(conn,'BA',ref,signal,START.isoformat(),reason)
+            social_linked.save(conn,ref,START.isoformat(),proof)
+        with patch.object(daily,'market',observed):
+            sources = self.day(0)
+        self.assertEqual(self.summary['member_overlap'],1)  # Compared, never prioritized.
+        self.assertEqual([r['portal_comparison'] for r in self.summary['member_runs']
+                          if 'portal_comparison' in r], [[dict(ref=ref,rank=1)]])
+        self.assertEqual({h for h,_ in self.requests}, {WIRE[INDEX],WIRE[ONE],WIRE[TWO]})
+        self.assertTrue(sources[NAMES[TWO]]['registered'])
+        self.assertEqual(sources[NAMES[TWO]]['social'],0)
+        self.assertEqual([j['title'] for j in self.payload['job_readiness'] if j.get('member_id')],[ROLE])
+        key,state = next((k,v) for k,v in self.states.items() if v['seed'][0]==signal.employer)
+        with closing(sqlite3.connect(self.db)) as db:
+            rows = {(n,p):h for n,p,h in db.execute('SELECT employer,place,home FROM directory_hint')}
+            def compare(stamp=START, current=state):
+                return members.search_agreement(db,rows,key,current,stamp)
+            self.assertEqual(compare(),[dict(ref=ref,rank=1)])
+            self.assertFalse(compare(START+timedelta(days=1)))
+            self.assertFalse(compare(current=dict(state,status='gelb')))
+            self.assertFalse(compare(current=dict(state,current={})))
+            for wrong in [dict(sensor=discovery.SENSOR+'other'),dict(search_identity='changed'),
+                          dict(search_order=[dict(route='other')]),dict(location_list=True),
+                          dict(ba_check='employer'),dict(search_order=[None])]:
+                social_linked.save(db,ref,START.isoformat(),dict(proof,**wrong))
+                self.assertFalse(compare(),wrong)
+            social_linked.save(db,ref,START.isoformat(),proof)
+            db.execute("UPDATE ba_fields SET data=? WHERE ref=?",
+                       (json.dumps({'Angebot':'Arbeit','Arbeitsort-PLZ':'30159'}),ref))
+            self.assertFalse(compare())
+            self.assertEqual(db.execute('SELECT status FROM social_reviews WHERE ref=?',(ref,)).fetchone(),('review',))
+        self.day(1)
+        self.assertTrue(all(r['reused'] and 'portal_comparison' not in r for r in self.summary['member_runs']))
 
     def test_tls_rejection_before_http(self):
         for context, name in [(self.client,'wrong.test'), (ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT),WIRE[ONE])]:

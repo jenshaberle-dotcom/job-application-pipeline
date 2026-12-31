@@ -707,15 +707,48 @@ def advise(session, ev, task, signal, choices, default):
         record['ms'] = round((monotonic()-start)*1000)
 
 
-def unbound_search(session, signal, ev, plan):
+def search_identity(employer, title, town):
+    """Local comparison key only. No authorization or title inference."""
+    return sha256(json.dumps([employer, title, town]).encode()).hexdigest()
+
+
+def rank_results(session, safe, options, ev):
+    """Order eligible observations without granting any host or path."""
+    role = set(re.findall(r'\w{3,}', safe.title.casefold()))
+    summaries, scores, evidence = [], [], []
+    for hit, position, step in options:
+        words = set(re.findall(r'\w+', hit.label.casefold()))
+        matched = sorted(role & words)
+        terms = sorted(words & {'jobs', 'karriere', 'stellenangebote', 'stellenmarkt'})
+        career = bool(CAREER.fullmatch(endpoint(hit.url).path))
+        # Only fixed labels and words already present in the validated signal.
+        summaries.append(' '.join(['Karriereseite' if career else 'Startseite', *matched, *terms]))
+        scores.append(3 * career + bool(terms) + min(3, len(matched)))
+        evidence.append(dict(position=position, step=step, career=career, role_terms=len(matched),
+                             jobs_term=bool(terms), score=scores[-1],
+                             route=sha256(hit.url.encode()).hexdigest()))
+    order = sorted(range(len(options)), key=lambda i: -scores[i])
+    first = advise(session, ev, 'ranking', safe, summaries, order[0])
+    order.remove(first)
+    order.insert(0, first)
+    ev['search_order'] = [evidence[i] for i in order]
+    return [options[i][0] for i in order]
+
+
+def unbound_search(session, signal, ev):
     if (session.parent_only or session.reopening or session.reader.stopped or
             session.reader.requests >= 14 or 'wiby.me' in session.stopped):
         return []
+    plan = social_research.public_plan(signal)
     if not plan:
         ev['search_error'] = 'public_fields_unavailable'
         return []
     safe, variants = plan
-    available = [q for q in variants if q.casefold() not in session.queries and len(quote_plus(q))<=600]
+    available = []
+    for q in variants:
+        if (q.casefold() not in session.queries and len(quote_plus(q))<=600
+                and not any(q.casefold()==v.casefold() for v in available)):
+            available.append(q)
     if len(session.queries)>=3:
         ev['search_error'] = 'query_limit'
         return []
@@ -724,28 +757,57 @@ def unbound_search(session, signal, ev, plan):
         return []
     first = advise(session, ev, 'query', safe, available, 0)
     available.insert(0,available.pop(first))
+    # Two attempts per signal within the existing shared three-query limit.
+    # A lone homepage is a lead, not yet a career result. Retain it while
+    # using the remaining attempt. Never erase conflicting host observations.
+    reformulate = False
+    links = {}
+    seen_hosts = set()
     for query in available:
+        variant = variants.index(query)
+        if reformulate and safe.title and variant == 1:
+            alternate = f'{safe.employer} Karriere {safe.town}'
+            if alternate.casefold() not in session.queries and len(quote_plus(alternate))<=600:
+                query,variant = alternate,2
         if session.reader.stopped or session.reader.requests>=14 or len(session.queries)>=3:
             break
         session.queries.add(query.casefold())
-        ev.setdefault('variants',[]).append(variants.index(query))
+        ev.setdefault('variants',[]).append(variant)
+        step = ('role', 'jobs', 'career')[variant] if safe.title else ('jobs', 'career')[variant]
+        ev.setdefault('query_steps', []).append(step)
         try:
             hints = session.search(query)
         except (OSError, ValueError, RecursionError):
             ev['search_error'] = 'unavailable'
-            break
+            return []
         ev['results'] = (ev['results'] or 0) + len(hints)
-        # A provider result never grants authority. Filter for identity and
-        # eligible observed addresses before ranking or opening anything.
-        links = {}
-        for hit in hints:
-            if (candidate(hit.url) and (endpoint(hit.url).path=='/' or CAREER.fullmatch(endpoint(hit.url).path))
-                    and signal.employer.casefold() in hit.label.casefold()
-                    and signal.town.casefold() in hit.label.casefold()):
-                links.setdefault(hit.url, hit)
-        if links:
-            return list(links.values())
-    return []
+        reformulate = bool(hints)
+        for position, hit in enumerate(hints, 1):
+            host = candidate(hit.url)
+            if not host or not (endpoint(hit.url).path=='/' or CAREER.fullmatch(endpoint(hit.url).path)):
+                continue
+            text = hit.label.lower()
+            fields = (signal.employer, signal.town)
+            # Keep the earlier conservative multi-host veto even for weak
+            # substring matches. A lookalike cannot itself be selected.
+            if not all(x.casefold() in hit.label.casefold() for x in fields):
+                continue
+            seen_hosts.add(host)
+            if hit.aggregator or not all(re.search(r'(?<![\w-])'+re.escape(x.lower())+r'(?![\w-])', text)
+                                         for x in fields):
+                continue
+            links.setdefault(hit.url, (hit, position, step))
+        ev['candidate_hosts'] = len(seen_hosts)
+        if len(seen_hosts)>1 or any(CAREER.fullmatch(endpoint(url).path) for url in links):
+            break
+    if not links:
+        return []
+    ev['search_identity'] = search_identity(signal.employer, signal.title, signal.town)
+    # Retain at most five for the choice, even across two different lists.
+    eligible = list(links.values())
+    if len(eligible)>5:
+        eligible.sort(key=lambda item: endpoint(item[0].url).path=='/')
+    return rank_results(session, safe, eligible[:5], ev)
 
 
 def navigate(session, signal, sensor, ev):
@@ -785,29 +847,20 @@ def navigate(session, signal, sensor, ev):
     else:
         ev['obstacle'] = 'NO_BOUND_ROUTE'
 
-    plan = social_research.public_plan(signal)
     start = len(session.attempts)
-    additions = unbound_search(session, signal, ev, plan)
+    additions = unbound_search(session, signal, ev)
     ev['provider_calls'] = sum(kind=='wiby' for _,kind in session.attempts[start:])
     ev['unbound_candidates'] = len(additions)
     if not additions:
         return
-    if len({candidate(x.url) for x in additions})!=1:
+    ev['ranked'] = len(additions)
+    if ev['candidate_hosts'] != 1:
         ev['obstacle'] = 'AMBIGUOUS'
         return
-    ev['ranked'] = len(additions)
-    safe, _ = plan
-    # Forward only intersections with validated terms, never raw provider
-    # instructions, snippets or URLs. These are the deterministic rank terms.
-    terms = sorted(set((safe.employer+' '+safe.title+' '+safe.town).casefold().split())
-                   | {'karriere','stellenangebote','jobs'})
-
-    def chooser(_, labels):
-        summaries = [' '.join(t for t in terms if t in label.casefold()) for label in labels]
-        default = max(range(len(labels)), key=lambda i: len(summaries[i].split()))
-        return advise(session, ev, 'ranking', safe, summaries, default)
-
-    follow(session, signal, sensor, ev, additions, safe, bound=False, chooser=chooser)
+    safe, _ = social_research.public_plan(signal)
+    # Consume the ranked order once. Neither the score nor the model
+    # supplies a new address or an employer binding.
+    follow(session, signal, sensor, ev, additions, safe, bound=False, chooser=lambda *_: 0)
 
 
 PROFILE_GAPS = {
