@@ -96,6 +96,13 @@ def check_authority(root: Path) -> list[str]:
         'docs/README.md': 'entry',
     }
     issues = []
+    policy = root / 'docs/current/FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md'
+    if policy.is_file() and not policy.is_symlink():
+        scope = policy.read_text(encoding='utf-8')
+        for field, value in {'activation_allowed':'false','production_allowed':'false',
+                             'rcc_allowed':'false','local_preview_scope':'classic-social-readonly-v1'}.items():
+            if re.findall(r'^[ \t]*'+field+r'[ \t]*:[ \t]*(.*)$',scope,re.M|re.I) != [value]:
+                issues.append('invalid activation boundary: '+field)
     for path, role in required.items():
         if not isinstance(files.get(path), dict) or files[path].get('use') != role:
             issues.append(f'expected {role}: {path}')

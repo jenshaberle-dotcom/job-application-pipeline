@@ -7,7 +7,7 @@ A dated plan, former MCP outage or closed demo campaign cannot become permanent 
 - Evidence, data integrity and bounded acquisition precede effects.
 - Discovery, repair, gates, approval and activation retain separate responsibilities.
 - Apply, provider spend, source activation, ranking and sending retain explicit boundaries.
-- A1 standing connector permission is narrowed by the current Freeze-II activation restriction.
+- A1 is bounded by Freeze-II including the reviewed local Preview exception in SOCIAL U4. Global, production and RCC activation remain withheld.
 - Unknown or stale runtime state must not be reported as success.
 - Reports are output; approved inputs and persisted/audited state supply product authority.
 - Required checks must pass on the actual PR head before merge.

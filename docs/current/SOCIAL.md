@@ -30,7 +30,9 @@ filters and history private. Missing facts remain unknown. No applications sent.
   dimensions independently. Reject expired, conflicting or list-only matches.
   Preserve uncertain signals separately. Recheck redirects and expired evidence.
   Retain both origins on deduplication. Never use a confidence score as proof.
-- U4: A verified link does not activate a connector. Respect [Freeze-II](FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md)
+- U4: A link alone grants no access. Only the isolated local Classic Preview
+  may automatically activate validated read-only declarative rechecks under
+  the 2026-12-31 exception. Neither production nor RCC is authorized. Respect [Freeze-II](FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md)
   and source-specific restrictions. If live access is withheld, keep that gate
   open in the acceptance report and proceed with authorized fixtures.
 

@@ -21,3 +21,11 @@ Use local inference for choices among public observations only. Scope automatic
 registration to declarative rechecks within reviewed public readers. This does
 not authorize the frozen generic activation workflow. Require independent
 employer, vacancy and freshness evidence before local fit assessment.
+
+### Local Preview decision · 2026-12-31
+
+Permit only the scoped read-only exception in SOCIAL U4. A freshly observed,
+verified member route may be rechecked automatically in the isolated Preview.
+Bind each invocation to current independent public observations. Keep a complete
+inventory separate from partial evidence. Never infer loss from age, a start
+date, a deferred run or a failure. Production and RCC remain excluded.

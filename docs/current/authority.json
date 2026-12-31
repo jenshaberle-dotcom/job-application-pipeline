@@ -2,7 +2,7 @@
   "default": "reference-only",
   "files": {
     "AGENTS.md": {
-      "sha256": "ed04f9f292cc1a4b40bb44de320f44324d55fea1e494293edb3a79a59cfc3585",
+      "sha256": "3914fc03245cba921f1981fccb3411740c5870c42cd8710c6cc2a3fad2d2f410",
       "use": "workflow"
     },
     "POST-MIGRATION-RESTART.json": {
@@ -42,7 +42,7 @@
       "use": "baseline"
     },
     "docs/current/FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md": {
-      "sha256": "ba250d0f462769f71ca0c6f41b24c0798a9c4a36064c919efac2ad24c49eda8d",
+      "sha256": "6359e1f5efef36cd8d96adb59eeae7d0ea5d67908b80e3062c231a3a6956b7ca",
       "use": "constraint"
     },
     "docs/current/HANNOVER-CONNECTOR-MASS-CENSUS.md": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "ff424df5f7e7548476887e8d6700b0a330b35c819e9bbfaf6ed3f17448d612fb",
+      "sha256": "e8c50a4b797e7d6ee656732e462f7bc0a8fe4ea627738efa9b55a4e07cb7d6d5",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -98,7 +98,7 @@
       "use": "constraint"
     },
     "docs/current/governance.md": {
-      "sha256": "0b1e66d9f1e9607f711d4062b4994caf1363e20c6f12673cf15dffa8dc5e4fba",
+      "sha256": "ef687a1336b729dbda4eb7cebfb68cad9dcb2e1a8c4089e729075b5365631f04",
       "use": "constraint"
     },
     "docs/current/operations.md": {
@@ -118,7 +118,7 @@
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {
-      "sha256": "dc444268b63a7e1e9324aa6366acaace1d9b43261d25498d5fd821f0a3c8fa98",
+      "sha256": "2edf0d2efea2acdcff95415660e49275c92b4098de564e42f99907bd15209928",
       "use": "explanation"
     },
     "docs/current/urlfinder-factory-arc42.md": {
@@ -130,7 +130,7 @@
       "use": "historical"
     },
     "docs/decisions/adr/039_social_local.md": {
-      "sha256": "953a54de53959506458a072d2be20bd1df84d5af0fc40192762b638df485215c",
+      "sha256": "5fd17bb58f92a2802760d8bbd969f08f712282742bf19fa9f8b2e24656aa335d",
       "use": "decision"
     },
     "docs/decisions/adr_status_table.md": {

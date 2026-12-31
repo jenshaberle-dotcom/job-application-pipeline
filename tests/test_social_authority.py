@@ -42,3 +42,15 @@ class AuthorityTests(unittest.TestCase):
         self.data['default'] = 'scope'
         self.index.write_text(json.dumps(self.data))
         self.assertTrue(check_authority(self.root))
+
+    def test_preview_exception_cannot_expand_global_access_even_after_rehash(self):
+        import hashlib
+        key = 'docs/current/FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md'
+        path = self.root/key
+        original = path.read_text()
+        for field in ('activation_allowed','production_allowed','rcc_allowed','local_preview_scope'):
+            for text in (original+'\n'+field+': true\n', original.replace(field+':','removed:')):
+                path.write_text(text)
+                self.data['files'][key]['sha256']=hashlib.sha256(path.read_bytes().replace(b'\r\n',b'\n')).hexdigest()
+                self.index.write_text(json.dumps(self.data))
+                self.assertIn('invalid activation boundary: '+field,check_authority(self.root))

@@ -9,7 +9,7 @@ This file is the product effect boundary for generic Employer-Origin activation.
 
 While any value above is false, any future RCC-assigned activation workload must fail closed before runtime/database access or source activation. The previous project-local activation workflow is physically absent and must not return.
 
-Activation may be authorized only by a reviewed repository change after:
+Generic non-Preview activation may be authorized only by a reviewed repository change after:
 
 1. LinkedIn/Indeed conservative market-sensor evidence has been collected;
 2. genuinely new employer/source candidates have been resolved to direct Employer-Origin/ATS sources;
@@ -17,3 +17,23 @@ Activation may be authorized only by a reviewed repository change after:
 4. the next connector/live-search slice explicitly requires productive activation.
 
 Historical proof-pass sources and prior successful activation runs are evidence only. They do not override the current Freeze-II sequence.
+
+## Scoped Product Owner decision · 2026-12-31
+
+local_preview_scope: classic-social-readonly-v1
+production_allowed: false
+rcc_allowed: false
+
+The general hold remains. Only the local Classic SOCIAL Preview may automatically
+register and invoke a data-only employer recipe through a reviewed reader. Require
+a freshly observed public directory binding, unique legal identity and location,
+first-party delegation, a corroborated current vacancy and negative checks for
+ambiguity, conflicting facts and stale evidence. An isolated test database may
+exercise the same constraints. Unknown channel or unverified recipe fails closed.
+Never take network authority from SQLite, a model, a client or the recipe itself.
+
+Recheck public access, terms, robots, HTTPS, public DNS with address pinning, TLS,
+redirect scope, size and time limits on every path. Stop at a barrier. Never send
+private data, execute generated code or call application endpoints. No RCC, cloud
+service or production activation. A partial check may prove a single advert.
+Only complete successful comparable snapshots authorize changes or disappearance.

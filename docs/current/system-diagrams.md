@@ -245,7 +245,11 @@ flowchart TD
     Leads --> Choice[Local Qwen ranks observed routes]
     Choice --> Proof{Independent portal and current job proof?}
     Proof -->|No| Review[Open or restricted]
-    Proof -->|Yes| Recipe[Local versioned reader recipe]
+    Proof -->|Yes| Channel{Isolated Classic Preview and policy valid?}
+    Channel -->|No| Review
+    Channel -->|Yes| Recipe[Versioned data only, rebind each read]
+    Recipe --> Individual[Verified individual advert]
+    Individual --> Fit
     Recipe --> Snapshot{Complete successful check?}
     Snapshot -->|Yes| Diff[Atomic snapshot and job changes]
     Snapshot -->|No| Retain[Keep last good snapshot]
