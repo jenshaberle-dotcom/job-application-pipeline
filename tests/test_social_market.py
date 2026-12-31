@@ -31,6 +31,23 @@ class MarketTests(TestCase):
         with patch.object(m,'read_page',side_effect=read):
             return m.collect('client',cursor=self.cursor,stats=self.stats,progress=lambda phase: None)
 
+    def test_workplace_postal_evidence_is_reference_specific(self):
+        def signal(postal,until):
+            from datetime import date,timedelta
+            period={'bis':(date.today()+timedelta(days=until)).isoformat()}
+            return m.classify(row(stellenlokationen=[place(postcode=postal)],
+                                  veroeffentlichungszeitraum=period),'Sozialarbeit','Hannover',1)[1]
+        first=signal('30159',30)
+        self.assertEqual(dict(first.sensor_fields)['Arbeitsort-PLZ'],'30159')
+        for other in [signal('30161',30),signal('30159',31),signal(None,30)]:
+            fields=dict(m.combine(first,other).sensor_fields)
+            self.assertEqual(fields['Sensorabgleich'],'Widerspruch')
+        combined=m.combine(first,first)
+        self.assertNotIn('Sensorabgleich',dict(combined.sensor_fields))
+        multi=m.classify(row(stellenlokationen=[place(),place(postcode='30161')]),
+                         'Sozialarbeit','Hannover',1)[1]
+        self.assertNotIn('Arbeitsort-PLZ',dict(multi.sensor_fields))
+
     def test_bounded_pages_and_resumption(self):
         calls=[]
         def read(reader,key,term,town,page):

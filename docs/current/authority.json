@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "ed77fb944204a61c681e1fe56772272390cddc433a6da5467203062340361e1e",
+      "sha256": "55a1db9aaba60843394044b1b11b339358666663891b719db5591bc4b6534d65",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -118,7 +118,7 @@
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {
-      "sha256": "80b4dc5c3e503f8114cb222bc376a461ae28676d01c4422eb47608a44abbfcbf",
+      "sha256": "95f1bb1eddd5becfba10f61863cd7b3ef48b0e9cfa1bf8aa882045cd1b6fcb5b",
       "use": "explanation"
     },
     "docs/current/urlfinder-factory-arc42.md": {

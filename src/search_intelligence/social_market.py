@@ -79,6 +79,13 @@ def classify(row, term, town, page):
               ('Region',found[selected]),('Angebot','Arbeit')]
     if len(places)>1:
         fields.append(('Mehrere Arbeitsorte',' · '.join(sorted(found))))
+    else:
+        # Public workplace evidence, never a profile address or a registered office.
+        postal = places[0]['adresse'].get('plz')
+        if postal:
+            fields.append(('Arbeitsort-PLZ',str(postal)))
+    if period.get('bis'):
+        fields.append(('Anzeigenende',period['bis']))
     return ref,Signal(employer,title,selected,sensor_fields=tuple(fields)+ba_fields(row))
 
 
@@ -95,6 +102,9 @@ def combine(first, second):
     fields = dict(first.sensor_fields)
     if len(places)>1 or 'Mehrere Arbeitsorte' in dict(second.sensor_fields):
         fields['Mehrere Arbeitsorte'] = ' · '.join(sorted(places))
+    other = dict(second.sensor_fields)
+    if any(fields.get(k)!=other.get(k) for k in ('Arbeitsort-PLZ','Anzeigenende')):
+        fields['Sensorabgleich'] = 'Widerspruch'
     return replace(first,sensor_fields=tuple(fields.items()))
 
 

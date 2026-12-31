@@ -1,4 +1,5 @@
 """Read-only public member observations for the isolated Classic Preview."""
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import tempfile
@@ -264,7 +265,6 @@ def detail(page,name,recipe,title,teaser,today):
 def prospective(rows):
     # Start in the smaller regional market. Never visit a domain attributed to
     # several organizations or derive an address from an employer name.
-    from collections import Counter
     counts = Counter(h.rstrip('/').removeprefix('https://').removeprefix('www.') for h in rows.values())
     result = [(n,p,h) for (n,p),h in rows.items() if ROOT.fullmatch(h) and counts[h.rstrip('/').removeprefix('https://').removeprefix('www.')]==1
               and daily.clean(n) and re.search(r' (?:g?gmbh|e\. ?v\.|stiftung)$',n,re.I)]
@@ -413,11 +413,85 @@ def next_day(state):
     return str(date.fromisoformat(state['attempt'][:10])+timedelta(days=delay))
 
 
+def legal_key(name):
+    # Preserve every word, punctuation and the legal form. Do not fold ß to ss.
+    return re.sub(r'\be\. v\.$','e.v.',' '.join(name.lower().split()).replace(' – ',' - '))
+
+
+def sensor_links(conn,rows,stamp):
+    """Evidence for scheduling an employer only. Never join two vacancies."""
+    from .social_market import PENDING
+    if not permitted(conn) or conn.execute("""SELECT count(*) FROM sqlite_master WHERE
+            type='table' AND name IN ('social_reviews','ba_fields')""").fetchone()[0]!=2:
+        return {}
+    unique = Counter(legal_key(n) for n,p in rows)
+    keys = {(legal_key(n),p):key_for((n,p,h)) for n,p,h in prospective(rows) if unique[legal_key(n)]==1}
+    result = {}
+    for name,town,ref,checked,raw in conn.execute("""SELECT r.employer,r.city,r.ref,r.checked,b.data
+            FROM social_reviews r JOIN ba_fields b ON r.ref=b.ref AND b.checked=r.checked
+            WHERE r.origin='BA' AND r.status='review' AND r.reason=? AND substr(r.checked,1,10)=?
+            ORDER BY r.ref""",(PENDING,str(stamp.date()))):
+        try:
+            fields = json.loads(raw)
+            if (not isinstance(fields,dict) or fields.get('Angebot')!='Arbeit'
+                    or 'Mehrere Arbeitsorte' in fields or 'Sensorabgleich' in fields
+                    or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',ref)
+                    or datetime.fromisoformat(checked)>stamp):
+                continue
+            if 'Anzeigenende' in fields and date.fromisoformat(fields['Anzeigenende'])<stamp.date():
+                continue
+            if 'Erstveröffentlichung' in fields and date.fromisoformat(fields['Erstveröffentlichung'])>stamp.date():
+                continue
+            postal = fields['Arbeitsort-PLZ']
+            if not isinstance(postal,str) or postal not in daily.land.postal_codes(town).split():
+                continue
+            key = keys.get((legal_key(name),postal+' '+town))
+            if key:
+                result.setdefault(key,[]).append(ref)
+        except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
+            continue
+    return result
+
+
+DISCOVERY_LIMIT = 8
+RECHECK_LIMIT = 8
+
+
+def capacity(states,day):
+    today = [v for v in states.values() if v['attempt'][:10]==day]
+    # Charge older rows without an explicit reservation conservatively.
+    return (max(0,DISCOVERY_LIMIT-sum(v.get('visit')!='recheck' for v in today)),
+            max(0,RECHECK_LIMIT-sum(v.get('visit')!='discovery' for v in today)))
+
+
+def schedule(known,fresh,retry,links,batch,limits):
+    discovery,rechecks = limits
+    # Keep a regular turn for unlinked entries and delayed retries,
+    # even if BA keeps providing new employers.
+    ranked = sorted(fresh,key=lambda k:k not in links)
+    if batch==3 or batch%2==0 and not any(k in links for k in fresh):
+        ranked = retry[:1]+sorted(fresh,key=lambda k:k in links)+retry[1:]
+    else:
+        ranked += retry
+    due_now = known[:rechecks]
+    additions = ranked[:discovery]
+    # Both slots go to due recipes before any discovery. A third source
+    # remains due and keeps its old timestamp for the next rotation.
+    return (due_now+additions)[:2]
+
+
 def plan(rows,states,day,prior=()):
     """Persist order only. No stored address or queue id authorizes a request."""
     from itertools import zip_longest
     eligible = {key_for(seed):seed for seed in prospective(rows)}
     held = {domain(s['seed']) for s in states.values() if s['status']=='rot'}
+    # A new directory spelling, host alias or address cannot silently create
+    # a second connector for an existing identity.
+    registered = {legal_key(v['seed'][0]):k for k,v in states.items() if v.get('recipe')}
+    domains = {domain(v['seed']):k for k,v in states.items() if v.get('recipe')}
+    unique = Counter(legal_key(n) for n,p in rows)
+    eligible = {k:v for k,v in eligible.items() if unique[legal_key(v[0])]==1
+                and registered.get(legal_key(v[0]),k)==k and domains.get(domain(v),k)==k}
     fresh = [k for k,v in eligible.items() if k not in states and domain(v) not in held]
     small = [k for k in fresh if eligible[k][1][6:] in daily.land.SCHAUMBURG]
     other = sorted(set(fresh)-set(small))
@@ -435,7 +509,9 @@ def backlog(conn,day,status):
         return 0
     rows = {(n,p):h for n,p,h in conn.execute("""SELECT employer,place,home FROM directory_hint
             WHERE checked=(SELECT max(checked) FROM directory_hint)""")}
-    _,_,fresh,known,retry = plan(rows,records(conn),day,status.get('member_queue',()))
+    states = records(conn)
+    _,_,fresh,known,retry = plan(rows,states,day,status.get('member_queue',()))
+    status.update(member_due=len(known),member_waiting=len(fresh)+len(retry))
     status['member_queue'] = fresh
     return len(fresh)+len(known)+len(retry)
 
@@ -448,15 +524,16 @@ def refresh(conn,rows,status,*,follow=False):
     states = records(conn)
     day = str(daily.now().date())
     eligible,held,fresh,known,retry = plan(rows,states,day,status.get('member_queue',()))
-    # One slot for the oldest due recipe, one for discovery. Include a
-    # delayed recheck on every second batch even under sustained arrivals.
-    new = retry[:1]+fresh+retry[1:] if status.get('batches',1)%2==0 else fresh+retry
-    capacity = max(0,8-sum(v['attempt'][:10]==day for v in states.values()))
-    targets = (known[:1]+new[:1]+known[1:]+new[1:])[:min(2,capacity)]
+    links = sensor_links(conn,rows,daily.now())
+    targets = schedule(known,fresh,retry,links,status.get('batches',1),capacity(states,day))
+    status['member_overlap'] = len(links)
+    status['member_refs'] = sum(map(len,links.values()))
     status.update(member_eligible=len(eligible),member_queue=fresh,member_batch=len(targets))
     runs = status.setdefault('member_runs',[])
     for k in targets:
         previous = states.get(k,{})
+        visit = 'recheck' if previous.get('recipe') else 'discovery'
+        refs = links.get(k,[]) if k in eligible else []
         seed = eligible.get(k)
         if not seed or domain(seed) in held:
             seed = previous['seed']
@@ -466,6 +543,7 @@ def refresh(conn,rows,status,*,follow=False):
         else:
             # Reserve before I/O. An interrupted visit must not become a retry loop.
             reserved = merge(seed,previous,daily.now().isoformat(),error='Prüfung unterbrochen')
+            reserved.update(visit=visit,ba_refs=refs)
             with conn:
                 conn.execute('INSERT OR REPLACE INTO preview_member VALUES (?,?)',(k,json.dumps(reserved)))
             s = Session()
@@ -483,6 +561,10 @@ def refresh(conn,rows,status,*,follow=False):
                           'Abruf fehlgeschlagen' if isinstance(exc,OSError) else 'Zuordnung nicht bestätigt')
                 reason = {
                     'policy unclear':'Zugriffsregeln unklar',
+                    'redirect denied':'Weiterleitung nicht freigegeben',
+                    'invalid response':'Antwort nicht lesbar',
+                    'policy too large':'Zugriffsregeln zu umfangreich',
+                    'ambiguous page':'Seitenidentität mehrdeutig',
                     'robots disallow':'Automatischer Zugriff untersagt',
                     'challenge':'Zugangsschranke',
                     'access restriction':'Zugriff eingeschränkt',
@@ -493,6 +575,9 @@ def refresh(conn,rows,status,*,follow=False):
                     'permanent redirect':'Weiterleitung außerhalb des Prüfwegs',
                 }.get(str(exc),reason)
                 state = merge(seed,previous,daily.now().isoformat(),error=reason,blocked=restricted)
+                if re.fullmatch(r'unexpected response [1-5][0-9]{2}',str(exc)):
+                    step = 'Robots-Prüfung' if s.attempts and s.attempts[-1][1]=='robots' else 'Seitenprüfung'
+                    state['error'] = step+' · HTTP '+str(exc)[-3:]+' oder unzulässiger Inhaltstyp'
                 if isinstance(exc,PortalOnly):
                     state['portal_hint'] = exc.entry
                 if restricted:
@@ -502,7 +587,8 @@ def refresh(conn,rows,status,*,follow=False):
             requests = s.reader.requests
         if state['error']:
             status['errors'].append(seed[0]+' · '+state['error'])
-        runs.append(dict(requests=requests,reused=bool(previous.get('recipe')),id=k))
+        state.update(visit=visit,ba_refs=refs)
+        runs.append(dict(requests=requests,reused=visit=='recheck',id=k,ba_refs=refs))
         with conn:
             conn.execute('INSERT OR REPLACE INTO preview_member VALUES (?,?)',(k,json.dumps(state)))
     status['member_queue'] = [k for k in fresh if k not in targets]
@@ -565,6 +651,11 @@ def project(conn,result,jobs,now):
     states = records(conn)
     hints = result.get('hints',[])
     result['coverage'] = coverage(hints,states,str(now.date()))
+    current = {(h['employer'],h['place']):h['homepage'] for h in hints
+               if h['stage']!='excluded' and h['checked'][:10]==str(now.date())}
+    matches = sensor_links(conn,current,now) if current else {}
+    for h in hints:
+        h['ba_refs'] = matches.get(key_for((h['employer'],h['place'],h['homepage'])),[])
     bound = {key_for((h['employer'],h['place'],h['homepage'])) for h in hints
              if h['stage'] not in ('blocked','excluded')}
     result.pop('member_queue',None)
@@ -589,7 +680,7 @@ def project(conn,result,jobs,now):
             active,status,error = {},'gelb','Erneute Bestätigung erforderlich'
         inventory = state.get('inventory',{})
         result['sources'].append(dict(id=key,version=1,employer=name,attempt=state['attempt'],
-            kind='Verzeichnis',portal_hint=state.get('portal_hint'),office=recipe['board'] if recipe else home,registered=bool(recipe),
+            kind='Verzeichnis',ba_refs=state.get('ba_refs',[]),portal_hint=state.get('portal_hint'),office=recipe['board'] if recipe else home,registered=bool(recipe),
             status=status,error=error,success=state.get('success'),complete_at=state.get('complete_at'),
             count=len(active) if active or status=='grün' else None,previous=len(inventory),
             social=sum(bool(ROLE.search(i['title'])) for i in active.values()),
@@ -618,7 +709,8 @@ def project(conn,result,jobs,now):
 
 
 def reopen(conn,url,key):
-    state = records(conn).get(key)
+    states = records(conn)
+    state = states.get(key)
     if (not state or not state.get('recipe') or state.get('status')=='rot'
             or state['attempt'][:10]!=str(daily.now().date())):
         return
@@ -626,7 +718,8 @@ def reopen(conn,url,key):
     if key_for(seed)!=key or not valid_recipe(seed,state['recipe']) or not any(item['url']==url for item in state['current'].values()):
         return
     rows = daily.members(daily.directory(Session(advisor=False)))
-    if seed not in prospective(rows):
+    eligible,held,_,_,_ = plan(rows,states,str(daily.now().date()))
+    if eligible.get(key)!=seed or domain(seed) in held:
         return
     session = Session(advisor=False)
     _,proofs,_,_ = check(session,seed,daily.now().date(),[],state['recipe'],url)

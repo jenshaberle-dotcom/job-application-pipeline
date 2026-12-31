@@ -208,7 +208,10 @@ host through a renamed entry.
 
 The initial limit is four batches per local day, at least five minutes apart
 while the desktop is open. A batch checks at most four employer targets including
-at most two directory members. Reserve capacity for both due routes and discovery.
+at most two directory members. Check due registered routes oldest first.
+Track initial visits separately from rechecks within the same four batches.
+Up to eight member visits fit per day. Excess stays due with its original
+attempt time. Report this backlog even after the last allowed batch.
 Delay inconclusive unregistered retries for a week. Limit each member session to
 14 requests, 4 MB and the reader's 40-second deadline. The daily planner may
 ask local Qwen for at most two choices among observed labels. Never wake the host.
@@ -220,3 +223,14 @@ structured and visible evidence can demonstrate freshness without a known start.
 A role outside SOCIAL may prove an employer route only. Keep it out of matching
 and ranking. A positively empty board alone cannot register a route. Neither a
 partial window nor an aging advert establishes a disappearance.
+
+### BA and directory provenance
+
+Run the public BA sensor before member selection. Prioritize fresh directory
+entries with a current, unambiguous BA employer hint and reserve opportunities
+for directory-only leads. Require one full legal identity, matching town and
+observed workplace postal code, consistent dates, a single workplace and
+matching observation timestamps. Preserve each qualifying BA reference separately.
+An ambiguous reference, unobserved address or conflicting legal form gives no
+priority. The match is at employer level only. It cannot authorize network access,
+a recipe, a vacancy merge or a positive fit. Source restrictions continue to apply.

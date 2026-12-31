@@ -187,12 +187,13 @@ type ProductPayload = {
     start?:string; end?:string; phase?:string; due:string; errors?:string[];
     ba_baseline?:boolean; member_baseline?:boolean; ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number; deferred?:number;
     member_runs?:Array<{requests:number;reused:boolean}>;
+    member_overlap?:number; member_due?:number; member_waiting?:number;
     member_eligible?:number; pending?:number; resume_at?:string|null;
     model?:Array<{stage:string; choices:number; choice:number|null}>;
     coverage?:Record<"unseen"|"open"|"checked"|"registered"|"blocked"|"excluded",number>;
-    hints:Array<{employer:string;place:string;homepage:string;checked:string;stage?:string;due?:string|null}>;
+    hints:Array<{employer:string;place:string;homepage:string;checked:string;ba_refs?:string[];stage?:string;due?:string|null}>;
     sources:Array<{id:string; employer:string;office:string;success:string|null;due:string|null;status:string;
-      kind?:string; registered?:boolean; complete_at?:string; seen?:number; inspected?:number; social?:number; portal_hint?:string;
+      kind?:string; ba_refs?:string[]; registered?:boolean; complete_at?:string; seen?:number; inspected?:number; social?:number; portal_hint?:string;
       count:number|null;previous:number;error:string;attempt:string;version:number;
       last_items?:Array<{number:string;title:string;city:string}>;
       delta:null|{baseline?:boolean;added:number;changed:number;missing:number}}>;
@@ -827,6 +828,10 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
       {" · "}HTTP-Abrufe der Arbeitgeberseiten {daily.member_runs.reduce((n,run)=>n+run.requests,0)}</p>}
     {coverage && <p>Verzeichnis · Ungesehen {coverage.unseen} · Offen {coverage.open} · Geprüft ohne Rezept {coverage.checked}
       {" · "}Gesperrt {coverage.blocked} · Registriert {coverage.registered} · Außerhalb der Auswahl {coverage.excluded}</p>}
+    {daily.member_overlap != null && <p>BA + Verzeichnis · {daily.member_overlap} Arbeitgeber mit übereinstimmendem Namen, Ort und PLZ.
+      {" "}Der Abgleich bestätigt keine einzelne Stelle.</p>}
+    {daily.member_due != null && <p>Verzeichnis · Fällige registrierte Prüfwege {daily.member_due}
+      {" · "}Offene Erst- und Folgeprüfungen ohne Rezept {daily.member_waiting}</p>}
     {!!daily.pending && <p role="status">Fällige Prüfwege und Erstprüfungen {daily.pending} · {daily.resume_at?"Fortsetzung ab "+fmt(daily.resume_at):"Prüfung zurückgestellt"}</p>}
     <p>Lokales Qwen · {daily.model?.map(m => m.stage + " " + (m.choice == null ? "ohne gültige Antwort" : "Auswahl " + (m.choice+1) + " von " + m.choices)).join(" · ") || "kein Aufruf"}</p>
     {!!daily.errors?.length && <p role="alert">{daily.errors.join(" · ")}</p>}
@@ -835,6 +840,7 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
     {daily.sources.map(src => <article key={src.id} className="social-sources" style={{overflowWrap:"anywhere"}}>
       <h3><span style={{color:src.status==="grün"?"#70e2bc":src.status==="rot"?"#ff9696":"#fbd079"}}>● {src.status}</span> · {src.employer}</h3>
       <p>{src.kind || "Land"} · {src.registered===false ? "Hinweis ohne Rezept" : "Prüfweg"} · {src.office} · v{src.version} · {src.id.slice(0,12)}</p>
+      {!!src.ba_refs?.length && <p>BA + Verzeichnis beim Prüfversuch · Arbeitgeberhinweise {src.ba_refs.join(" · ")} · Stellenidentität separat prüfen</p>}
       {src.portal_hint && <p>Karriereseite beobachtet · {src.portal_hint} · Stellenliste und Originale offen</p>}
       <p>Versuch {fmt(src.attempt)} · {src.kind?"Letzte bestätigte Stelle":"Letzter Erfolg"} {fmt(src.success)} · Fällig {src.due ?? "gesperrt"}</p>
       {src.kind && <p>Letzte vollständige Liste {fmt(src.complete_at)} · erkannte Anzeigen beim letzten Listenabruf {src.seen ?? "offen"} · Details geprüft {src.inspected ?? "offen"} · aktuell für SOCIAL bestätigt {src.social ?? "offen"}</p>}
@@ -845,7 +851,7 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
       </details>}
     </article>)}
     <details className="social-sources"><summary>Mitgliederverzeichnis · {daily.hints.length} Arbeitgeberhinweise · Prüfstand siehe oben</summary>
-      {daily.hints.map(h => <p key={h.employer+"|"+h.place}>{h.employer} · {h.place} · {h.homepage} · Verzeichnisstand {fmt(h.checked)} · {labels[h.stage ?? ""] || "Offen"}{h.due && " · fällig ab " + h.due}</p>)}
+      {daily.hints.map(h => <p key={h.employer+"|"+h.place}>{h.employer} · {h.place} · {h.homepage}{!!h.ba_refs?.length && " · BA + Verzeichnis · " + h.ba_refs.join(" · ")} · Verzeichnisstand {fmt(h.checked)} · {labels[h.stage ?? ""] || "Offen"}{h.due && " · fällig ab " + h.due}</p>)}
     </details>
   </section>;
 }

@@ -390,13 +390,11 @@ def cycle(conn, stop):
         with conn:
             conn.execute('INSERT OR REPLACE INTO daily_cycle VALUES(1,?,?)',(day,json.dumps(status)))
     status['member_batch'] = 0
-    phases = []
+    phases = [] if follow else [('BA',market)]
     if not follow or pending_members() and not status.get('member_stopped'):
         phases.append(('Mitglieder',collect_members))
     if not follow or due_land(conn) and not status.get('land_stopped'):
         phases.append(('Land',refresh))
-    if not follow:
-        phases.append(('BA',market))
     interrupted = status.pop('interrupted',None)
     for phase,run in phases:
         if interrupted:

@@ -176,6 +176,9 @@ class ReadOnlyObservation(TestCase):
             self.assertEqual(job['local_qualification'],'open')
             with patch.object(daily,'directory'),patch.object(daily,'members',return_value=rows):
                 self.assertTrue(m.reopen(c,JOB,job['daily_id']))
+            duplicate={**rows,('Beispielverein e.V.',PLACE):'https://anderer-verein.de/'}
+            with patch.object(daily,'directory'),patch.object(daily,'members',return_value=duplicate):
+                self.assertIsNone(m.reopen(c,JOB,job['daily_id']))
             with patch.object(daily,'directory'),patch.object(daily,'members',return_value={}):
                 self.assertIsNone(m.reopen(c,JOB,job['daily_id']))
             with patch.object(daily,'now',return_value=m.datetime(2027,1,1,9).astimezone()):
@@ -386,24 +389,30 @@ class Rotation(TestCase):
         self.assertNotIn(k,result['member_queue'])
         self.assertEqual(self.view['coverage']['excluded'],1)
 
-    def test_oldest_registered_and_discovery_both_get_slots(self):
+    def test_registered_precede_discovery_and_overflow_remains_due(self):
         import sqlite3
         from contextlib import closing
         with closing(sqlite3.connect(self.path)) as c:
             daily.setup(c)
             c.execute('CREATE TABLE preview_member(id TEXT PRIMARY KEY,data TEXT NOT NULL)')
-            known=self.m.prospective(self.rows)[:5]
+            known=self.m.prospective(self.rows)[:10]
             for i,seed in enumerate(known):
                 prev=self.m.merge(seed,{},'2026-12-29T0'+str(i)+':00:00+01:00')
                 prev['recipe']=dict(version=1,imprint=seed[2]+'impressum/',entry=seed[2]+'jobs/',board=seed[2]+'jobs/')
                 c.execute('INSERT INTO preview_member VALUES (?,?)',(self.m.key_for(seed),json.dumps(prev)))
             c.commit()
-        self.batch()
-        self.assertEqual(self.called[0],known[0])
-        self.assertNotIn(self.called[1],known)
-        self.batch(6)
-        self.assertEqual(self.called[2],known[1])
-        self.assertNotIn(self.called[3],known)
+        first=self.batch()
+        self.assertEqual(first['member_due'],8)
+        for n in [6,4,2]:
+            follow=self.batch(6)
+            self.assertEqual(follow['member_due'],n)
+        self.assertEqual(self.called,known[:8])
+        self.assertIsNone(follow['resume_at'])
+        self.assertEqual((follow['member_waiting'],follow['pending']),(2,4))
+        self.assertIsNone(self.batch(10))
+        self.batch(1440)
+        self.assertEqual(self.called[8:],known[8:])
+        self.assertNotIn(self.called[0],self.called[8:])
 
     def test_interrupt_followup_does_not_restart_market(self):
         import sqlite3
@@ -424,11 +433,127 @@ class Rotation(TestCase):
         from threading import Event
         stop=Event()
         with closing(sqlite3.connect(self.path)) as c:
-            with patch.object(daily,'refresh',side_effect=lambda *_:stop.set()):
+            original=daily.collect_members
+            def pause(*args):
+                original(*args)
+                stop.set()
+            with patch.object(daily,'collect_members',side_effect=pause):
                 self.assertIsNone(daily.cycle(c,stop))
         self.assertEqual(len(self.called),2)
-        self.ba.assert_not_called()
+        self.ba.assert_called_once()
+        self.land.assert_not_called()
         self.batch(1)
         self.assertEqual(len(self.called),2)
-        self.land.assert_not_called()
+        self.land.assert_called_once()
         self.ba.assert_called_once()
+
+
+class EmployerEvidence(TestCase):
+    def setUp(self):
+        from contextlib import closing
+        from pathlib import Path
+        import sqlite3
+        from tempfile import TemporaryDirectory
+        from src.search_intelligence import social_members as m, social_market as ba
+        self.m,self.ba=m,ba
+        tmp=self.enterContext(TemporaryDirectory(prefix='JAP-Social-QA-'))
+        self.db=self.enterContext(closing(sqlite3.connect(Path(tmp)/'fixture.sqlite3')))
+        self.stamp=m.datetime(2026,12,31,11).astimezone()
+        self.enterContext(patch.object(daily,'now',return_value=self.stamp))
+        self.rows={(NAME,PLACE):HOME}
+        daily.setup(self.db)
+
+    def lead(self,ref='A',*,name=NAME,town='Hannover',place='30165',when=None,extra=None):
+        from src.search_intelligence.social_preview import save_review,save_ba_fields
+        fields={'Arbeitsort-PLZ':place,'Angebot':'Arbeit',**(extra or {})}
+        signal=self.ba.Signal(name,TITLE,town,sensor_fields=tuple(fields.items()))
+        stamp=(when or self.stamp).isoformat()
+        save_review(self.db,'BA',ref,signal,stamp,self.ba.PENDING)
+        save_ba_fields(self.db,ref,stamp,signal)
+
+    def matches(self):
+        return self.m.sensor_links(self.db,self.rows,self.stamp)
+
+    def test_strict_legal_form_locality_and_reference_scoping(self):
+        self.lead('one',name='Beispielverein e.V.')
+        self.lead('two')
+        self.lead('another',place='30159')
+        self.lead('legal',name='Beispielverein gGmbH')
+        self.lead('suffix',name='Beispielverein e. V. Stiftung')
+        self.lead('similar',name='Beispiel Verein e. V.')
+        self.lead('different',town='Lehrte',place='31275')
+        self.lead('blank',place='')
+        self.lead('multi',extra={'Mehrere Arbeitsorte':'Hannover'})
+        self.lead('conflict',extra={'Sensorabgleich':'Widerspruch'})
+        self.assertEqual(self.matches(),{self.m.key_for(SEED):['one','two']})
+        self.assertNotEqual(self.m.legal_key('Maße e. V.'),self.m.legal_key('Masse e.V.'))
+
+    def test_current_matching_stamps_only(self):
+        self.lead('old',when=self.stamp-self.m.timedelta(days=1))
+        self.lead('future',when=self.stamp+self.m.timedelta(minutes=1))
+        self.lead('expired',extra={'Anzeigenende':'2026-12-30'})
+        self.lead('early',extra={'Erstveröffentlichung':'2027-01-01'})
+        self.lead('bad',extra={'Erstveröffentlichung':'unknown'})
+        self.lead('other')
+        self.db.execute("UPDATE ba_fields SET checked='other' WHERE ref='other'")
+        self.lead('closed')
+        self.db.execute("UPDATE social_reviews SET status='excluded' WHERE ref='closed'")
+        self.assertEqual(self.matches(),{})
+
+    def test_ambiguous_name_or_shared_domain_does_not_rank(self):
+        self.lead()
+        for name,place,url in [('Beispielverein e.V.','30159 Hannover','https://weiterer.de/'),
+                               ('Anderer Verein e. V.',PLACE,HOME.rstrip('/'))]:
+            self.rows[name,place]=url
+            self.assertFalse(self.matches())
+            self.assertFalse(self.m.plan(self.rows,{},str(TODAY))[2])
+            del self.rows[name,place]
+
+    def test_same_recipe_identity_on_another_host_cannot_register_twice(self):
+        last=dict(seed=SEED,status='gelb',recipe={'version':1},attempt=self.stamp.isoformat())
+        self.rows[NAME,PLACE]='https://neuer-verein.de/'
+        eligible,_,fresh,_,_=self.m.plan(self.rows,{self.m.key_for(SEED):last},str(TODAY))
+        self.assertFalse(eligible or fresh)
+        self.assertFalse(self.m.plan({('Anderer Verein e. V.',PLACE):HOME},
+                                     {self.m.key_for(SEED):last},str(TODAY))[2])
+
+    def test_observed_signal_changes_priority_but_is_never_a_vacancy_or_url(self):
+        rows={('Test '+str(i)+' e. V.',PLACE):'https://test-'+str(i)+'.de/' for i in range(6)}
+        eligible,_,order,_,_=self.m.plan(rows,{},str(TODAY))
+        wanted=order[-1]
+        def market(*args):
+            self.lead('A',name=eligible[wanted][0])
+            self.lead('B',name=eligible[wanted][0])
+        from threading import Event
+        with patch.object(daily,'market',side_effect=market),patch.object(daily,'refresh'),patch.object(
+                daily,'members',return_value=rows),patch.object(daily,'directory'),patch.object(
+                self.m,'check',return_value=(None,{},False,0)) as check:
+            result=daily.cycle(self.db,Event())
+            self.assertEqual(check.call_count,2)
+            self.assertEqual(check.call_args_list[0].args[1],eligible[wanted])
+        self.assertEqual((result['member_overlap'],result['member_refs']),(1,2))
+        jobs=[]
+        view=daily.project(self.db,jobs)
+        src,=[s for s in view['sources'] if s['ba_refs']]
+        self.assertEqual(src['ba_refs'],['A','B'])
+        self.assertFalse(src['registered'] or jobs)
+        self.assertEqual(sum(bool(h['ba_refs']) for h in view['hints']),1)
+
+    def test_ba_alone_and_blocked_host_never_grant_access(self):
+        self.lead()
+        state=self.m.merge(SEED,{},self.stamp.isoformat(),error='access',blocked=True)
+        self.db.execute('CREATE TABLE preview_member(id TEXT PRIMARY KEY,data TEXT NOT NULL)')
+        self.db.execute('INSERT INTO preview_member VALUES (?,?)',(self.m.key_for(SEED),json.dumps(state)))
+        with patch.object(self.m,'Session') as transport:
+            for rows in ({},self.rows):
+                status=dict(verified=0,model=[],errors=[])
+                self.m.refresh(self.db,rows,status)
+                self.assertFalse(status['member_runs'])
+            transport.assert_not_called()
+
+    def test_discovery_budget_does_not_consume_recheck_reservations(self):
+        states={n:dict(visit='discovery',attempt=self.stamp.isoformat()) for n in range(8)}
+        limits=self.m.capacity(states,str(TODAY))
+        self.assertEqual(limits,(0,8))
+        self.assertEqual(self.m.schedule(['a','b'],['c'],[],{'c':['1']},1,limits),['a','b'])
+        self.assertEqual(self.m.schedule([],['a','b','c'],[],{'c':['1']},3,(8,8)),['a','b'])

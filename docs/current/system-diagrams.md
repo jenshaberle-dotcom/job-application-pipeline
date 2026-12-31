@@ -242,7 +242,9 @@ flowchart TD
     Desktop[Desktop startup and active session] --> Due{Local day due?}
     Due -->|Yes| Sensors[Bounded public sensors]
     Sensors --> Leads[Separate employer and vacancy hints]
-    Leads --> Queue[Persisted queue of observed hints]
+    Leads --> Signals[Current BA and directory evidence by legal name and place]
+    Signals -->|Employer priority only| Queue[Oldest due recipes then directory leads]
+    Leads -->|Directory without BA| Queue
     Due -->|Continuation due| Queue
     Queue --> Binding{Fresh directory and policy binding?}
     Binding -->|No| Review
