@@ -100,7 +100,8 @@ def check_authority(root: Path) -> list[str]:
     if policy.is_file() and not policy.is_symlink():
         scope = policy.read_text(encoding='utf-8')
         for field, value in {'activation_allowed':'false','production_allowed':'false',
-                             'rcc_allowed':'false','local_preview_scope':'classic-social-readonly-v1'}.items():
+                             'rcc_allowed':'false','local_preview_scope':'classic-social-readonly-v1',
+                             'preview_policy_pilot':'offline-fixtures-only','pilot_live_access':'false'}.items():
             if re.findall(r'^[ \t]*'+field+r'[ \t]*:[ \t]*(.*)$',scope,re.M|re.I) != [value]:
                 issues.append('invalid activation boundary: '+field)
     for path, role in required.items():

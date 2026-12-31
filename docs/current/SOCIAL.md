@@ -243,3 +243,25 @@ Keep the first slot, due recipes and all access checks independent of the model.
 Use public organization labels only. Fall back to queue order on failure.
 This choice counts toward the same two daily choices. Distinguish stops during
 the robots check from stops during a page request in the connector view.
+
+### Offline acceptance gate for the Preview reader
+
+Apply [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3.1)
+to controlled fixtures within the [Preview boundary](FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md).
+Use the JAP-Classic product token. Merge matching groups, consider wildcard
+fallback, compare normalized octets and distinguish protocol precedence from
+the stricter local veto on conflicting permissions. Reject ambiguous policies,
+unserved rate constraints and excess input. A missing policy (404 or 410)
+requires positive independent evidence for the exact resource and intended use.
+Never infer authorization from a status code, a directory hint or a model.
+
+Allow at most one observed redirect within the identical HTTPS authority and
+reviewed path scope. Recheck transport, policy and identity for every target.
+Reject ambiguous redirects, credentials, challenges, access denials, login,
+timeouts and server failures. At the root, one exact self base requires
+unchanged link resolution throughout the document. Any additional base,
+unexpected attribute, frame, refresh or conflicting identity stops the check.
+
+Prove the negative matrix, bounded requests and retention on failure offline.
+Live integration requires separate technical review and an authorized day
+with remaining capacity. Validate end to end before packaging a changed reader.

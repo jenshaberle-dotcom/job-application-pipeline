@@ -42,7 +42,7 @@
       "use": "baseline"
     },
     "docs/current/FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md": {
-      "sha256": "6359e1f5efef36cd8d96adb59eeae7d0ea5d67908b80e3062c231a3a6956b7ca",
+      "sha256": "77d76bc392e421d288723d5f01873d5cca5fad8099643126616863e1a9b81ec7",
       "use": "constraint"
     },
     "docs/current/HANNOVER-CONNECTOR-MASS-CENSUS.md": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "3b8bb5e0149f81350690e6ae1d92291a447f869f726b1c4ab7154a8d32ccd101",
+      "sha256": "4be852b679160a979eaf3c3a4100d6fa7e64734203d2f706a77fd61a8fcf9e92",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -118,7 +118,7 @@
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {
-      "sha256": "95f1bb1eddd5becfba10f61863cd7b3ef48b0e9cfa1bf8aa882045cd1b6fcb5b",
+      "sha256": "d1b9f774d1c94c1fc548d5ec87da524103bb664e40b863116e475d30b66ea9c2",
       "use": "explanation"
     },
     "docs/current/urlfinder-factory-arc42.md": {
@@ -130,7 +130,7 @@
       "use": "historical"
     },
     "docs/decisions/adr/039_social_local.md": {
-      "sha256": "5fd17bb58f92a2802760d8bbd969f08f712282742bf19fa9f8b2e24656aa335d",
+      "sha256": "d5843d919e95b19e04c6ed8eaf7098e69a11b959a5b45580e9d01239b073b1bf",
       "use": "decision"
     },
     "docs/decisions/adr_status_table.md": {

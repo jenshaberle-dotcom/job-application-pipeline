@@ -266,3 +266,19 @@ flowchart TD
     Diff --> Health
     Review --> Health
 ```
+
+### Preview policy pilot · isolated from the desktop scheduler
+
+```mermaid
+flowchart LR
+    Fixture[Controlled offline responses] --> Rules[Evaluate robots directives]
+    Terms[Independent path and use evidence] --> Gate
+    Rules --> Gate{Transport and access checks pass?}
+    Gate -->|No| Stop[Keep previous snapshot]
+    Gate -->|One observed same-host redirect| Recheck[Repeat all checks once]
+    Recheck -->|Denied or another hop| Stop
+    Recheck -->|Allowed| Page
+    Gate -->|Direct| Page{Canonical and unchanged link resolution?}
+    Page -->|No| Stop
+    Page -->|Yes| QA[Fixture-only identity and reuse tests]
+```

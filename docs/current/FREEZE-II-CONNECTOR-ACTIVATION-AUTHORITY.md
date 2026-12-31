@@ -37,3 +37,13 @@ redirect scope, size and time limits on every path. Stop at a barrier. Never sen
 private data, execute generated code or call application endpoints. No RCC, cloud
 service or production activation. A partial check may prove a single advert.
 Only complete successful comparable snapshots authorize changes or disappearance.
+
+## Preview access pilot · 2026-12-31
+
+preview_policy_pilot: offline-fixtures-only
+pilot_live_access: false
+
+The pilot may evaluate synthetic documents, transport results and independent
+terms evidence in isolation. It cannot activate a live reader, authorize a host,
+consume additional visits, alter a blocked record or enter the release archive.
+Keep the reviewed read-only Preview boundary and all other holds in force.

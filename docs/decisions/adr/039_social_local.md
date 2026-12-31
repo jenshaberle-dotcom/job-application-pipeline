@@ -29,3 +29,13 @@ verified member route may be rechecked automatically in the isolated Preview.
 Bind each invocation to current independent public observations. Keep a complete
 inventory separate from partial evidence. Never infer loss from age, a start
 date, a deferred run or a failure. Production and RCC remain excluded.
+
+### Decision on access-policy evaluation · 2026-12-31
+
+Keep the new Preview policy evaluator isolated from the shipped transport.
+Evaluate only in-memory fixtures. Record missing, unreachable, forbidden and
+ambiguous results independently. This permits testing RFC semantics without
+granting access from a synthetic or model-generated observation. Keep the
+existing stricter live reader until technical review and fresh end-to-end
+evidence under the [scope contract](../../current/SOCIAL.md). No production,
+RCC or quota changes follow from this decision.
