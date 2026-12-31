@@ -234,3 +234,12 @@ matching observation timestamps. Preserve each qualifying BA reference separatel
 An ambiguous reference, unobserved address or conflicting legal form gives no
 priority. The match is at employer level only. It cannot authorize network access,
 a recipe, a vacancy merge or a positive fit. Source restrictions continue to apply.
+
+Where two discovery slots and both lead types are available, reserve one slot
+for a directory-only employer. Retain a turn for delayed retries. After four
+consecutive blocked first visits, an unused local model choice may reorder
+the second slot among at most four freshly observed directory-only employers.
+Keep the first slot, due recipes and all access checks independent of the model.
+Use public organization labels only. Fall back to queue order on failure.
+This choice counts toward the same two daily choices. Distinguish stops during
+the robots check from stops during a page request in the connector view.

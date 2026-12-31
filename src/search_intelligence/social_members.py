@@ -58,8 +58,11 @@ def routes(s,seed,trace,saved):
     if saved and not valid_recipe(seed,saved):
         raise ValueError('invalid stored route')
     first = observe(s,home)
-    imprint, = [u for u,v in first.links.items() if candidate(u)==root and LEGAL.fullmatch(endpoint(u).path)
+    legal_links = [u for u,v in first.links.items() if candidate(u)==root and LEGAL.fullmatch(endpoint(u).path)
                 and v.casefold() in ('impressum','imprint')]
+    if len(legal_links)!=1:
+        raise ValueError('imprint link')
+    imprint, = legal_links
     if saved and imprint!=saved['imprint']:
         raise ValueError('imprint changed')
     legal = observe(s,imprint)
@@ -466,18 +469,40 @@ def capacity(states,day):
 
 def schedule(known,fresh,retry,links,batch,limits):
     discovery,rechecks = limits
-    # Keep a regular turn for unlinked entries and delayed retries,
-    # even if BA keeps providing new employers.
-    ranked = sorted(fresh,key=lambda k:k not in links)
-    if batch==3 or batch%2==0 and not any(k in links for k in fresh):
-        ranked = retry[:1]+sorted(fresh,key=lambda k:k in links)+retry[1:]
+    # Keep the third turn for ordinary discovery and delayed retries.
+    # Otherwise mix both provenances before any I/O, so a blocked BA lead
+    # cannot consume the second slot as well. Rotate the first slot when
+    # a due recipe leaves only one place for discovery.
+    linked = [k for k in fresh if k in links]
+    ordinary = [k for k in fresh if k not in links]
+    if batch==3 or batch%2==0 and not linked:
+        ranked = retry[:1]+ordinary+linked+retry[1:]
+    elif linked and ordinary:
+        pair = [linked[0],ordinary[0]]
+        ranked = (pair if batch%2 else pair[::-1])+linked[1:]+ordinary[1:]+retry
     else:
-        ranked += retry
+        ranked = fresh+retry
     due_now = known[:rechecks]
     additions = ranked[:discovery]
     # Both slots go to due recipes before any discovery. A third source
     # remains due and keeps its old timestamp for the next rotation.
     return (due_now+additions)[:2]
+
+
+def diversify(targets,fresh,links,eligible,states,status):
+    """After blocked discovery, leave slot one and all due recipes in order.
+    Spend at most the first unused choice on the second directory-only slot.
+    """
+    runs = status.get('member_runs',[])
+    if (len(targets)!=2 or status['model'] or len(runs)<4 or
+            any(r['reused'] or states.get(r['id'],{}).get('status')!='rot' for r in runs[-4:])):
+        return
+    pool = [k for k in fresh if k!=targets[0] and k not in links][:4]
+    if len(pool)<2 or targets[1]!=pool[0]:
+        return
+    targets[1] = daily.rank(pool,[eligible[k][0] for k in pool],status['model'],'Verzeichnisauswahl')[0]
+    if status['model']:
+        status['model'][0]['member'] = targets[1]
 
 
 def plan(rows,states,day,prior=()):
@@ -526,6 +551,7 @@ def refresh(conn,rows,status,*,follow=False):
     eligible,held,fresh,known,retry = plan(rows,states,day,status.get('member_queue',()))
     links = sensor_links(conn,rows,daily.now())
     targets = schedule(known,fresh,retry,links,status.get('batches',1),capacity(states,day))
+    diversify(targets,fresh,links,eligible,states,status)
     status['member_overlap'] = len(links)
     status['member_refs'] = sum(map(len,links.values()))
     status.update(member_eligible=len(eligible),member_queue=fresh,member_batch=len(targets))
@@ -569,15 +595,21 @@ def refresh(conn,rows,status,*,follow=False):
                     'challenge':'Zugangsschranke',
                     'access restriction':'Zugriff eingeschränkt',
                     'canonical mismatch':'Seitenidentität nicht bestätigt',
+                    'imprint link':'Kein eindeutiger Impressumslink',
+                    'missing delegation':'Karriereseite ohne bestätigten Impressumsverweis',
+                    'board identity':'Stellenliste nicht eindeutig zugeordnet',
                     'imprint mismatch':'Impressum und Verzeichnis nicht eindeutig',
                     'no route':'Kein eindeutiger Karriereweg',
                     'no unambiguous board':'Keine eindeutige Stellenliste',
                     'permanent redirect':'Weiterleitung außerhalb des Prüfwegs',
                 }.get(str(exc),reason)
-                state = merge(seed,previous,daily.now().isoformat(),error=reason,blocked=restricted)
                 if re.fullmatch(r'unexpected response [1-5][0-9]{2}',str(exc)):
-                    step = 'Robots-Prüfung' if s.attempts and s.attempts[-1][1]=='robots' else 'Seitenprüfung'
-                    state['error'] = step+' · HTTP '+str(exc)[-3:]+' oder unzulässiger Inhaltstyp'
+                    code = str(exc)[-3:]
+                    reason = 'HTTP '+code+(' · unzulässiger Inhaltstyp' if code=='200' else '')
+                if isinstance(exc,OSError) and s.attempts:
+                    robots = s.attempts[-1][1]=='robots' or str(exc)=='robots disallow'
+                    reason = ('Robots-Prüfung' if robots else 'Seitenprüfung')+' · '+reason
+                state = merge(seed,previous,daily.now().isoformat(),error=reason,blocked=restricted)
                 if isinstance(exc,PortalOnly):
                     state['portal_hint'] = exc.entry
                 if restricted:

@@ -341,6 +341,70 @@ class Rotation(TestCase):
             self.view=daily.project(c,[])
             return status
 
+    def test_blocked_priority_lead_does_not_displace_independent_discovery(self):
+        eligible,_,order,_,_=self.m.plan(self.rows,{},str(self.clock.return_value.date()))
+        links={order[-1]:['X'],order[-2]:['Y']}
+        with patch.object(self.m,'sensor_links',return_value=links):
+            first=self.batch()
+            self.assertEqual(self.called,[eligible[order[-2]],eligible[order[0]]])
+            self.assertEqual([r['ba_refs'] for r in first['member_runs']],[['Y'],[]])
+            self.assertEqual(len(first['errors']),1)
+            self.batch(6)
+            self.assertEqual(self.called[2:],[eligible[order[1]],eligible[order[-1]]])
+        self.assertEqual(self.m.schedule(['due'],order,[],links,1,(8,8)),['due',order[-2]])
+        self.assertEqual(self.m.schedule(['due'],order,[],links,2,(8,7)),['due',order[0]])
+        self.assertEqual(self.m.schedule([],order,[],links,1,(1,7)),[order[-2]])
+
+    def test_robots_status_is_distinct_from_content_type(self):
+        codes=iter(('404','200'))
+        def read(s,seed,*args,**kwargs):
+            s.attempts.append((seed[2],'robots'))
+            raise self.m.Blocked('unexpected response '+next(codes))
+        with patch.object(self.m,'check',side_effect=read):
+            result=self.batch()
+        self.assertTrue(result['errors'][0].endswith('Robots-Prüfung · HTTP 404'))
+        self.assertTrue(result['errors'][1].endswith('Robots-Prüfung · HTTP 200 · unzulässiger Inhaltstyp'))
+        self.assertEqual(self.view['coverage']['blocked'],2)
+
+    def test_redirect_stops_show_the_actual_request_stage(self):
+        stages=iter(('robots','page'))
+        def read(s,seed,*args,**kwargs):
+            s.attempts.append((seed[2],next(stages)))
+            raise self.m.Blocked('redirect denied')
+        with patch.object(self.m,'check',side_effect=read):
+            self.batch()
+        errors={source['error'] for source in self.view['sources']}
+        self.assertEqual(errors,{'Robots-Prüfung · Weiterleitung nicht freigegeben',
+                                 'Seitenprüfung · Weiterleitung nicht freigegeben'})
+        self.assertFalse(any(s['registered'] or s['due'] or s['delta'] for s in self.view['sources']))
+
+    def test_diversify_only_inside_newly_observed_independent_pool(self):
+        m=self.m
+        eligible,_,order,_,_=m.plan(self.rows,{},str(self.clock.return_value.date()))
+        linked=order[2]
+        blocked={k:dict(status='rot') for k in order[:4]}
+        runs=[dict(id=k,reused=False) for k in blocked]
+        fresh=order[4:]
+        links={fresh[2]:['BA']}
+        with patch.object(daily.research,'choose_local',return_value=1) as choose:
+            targets=fresh[:2]
+            status=dict(member_runs=runs,model=[])
+            m.diversify(targets,fresh,links,eligible,blocked,status)
+            self.assertEqual(targets,[fresh[0],fresh[3]])
+            self.assertEqual(choose.call_args.args[1],[eligible[fresh[i]][0] for i in (1,3,4,5)])
+            self.assertTrue(status['model'][0]['changed'])
+            for pair in (['due','second'],[fresh[0],fresh[2]],['due'],[]):
+                m.diversify(pair,fresh,links,eligible,blocked,dict(member_runs=runs,model=[]))
+            m.diversify(fresh[:2],fresh,links,eligible,blocked,status)
+            blocked[linked]['status']='gelb'
+            m.diversify(fresh[:2],fresh,links,eligible,blocked,dict(member_runs=runs,model=[]))
+            choose.assert_called_once()
+            blocked[linked]['status']='rot'
+            choose.return_value='https://unobserved.invalid/'
+            targets=fresh[:2]
+            m.diversify(targets,fresh,links,eligible,blocked,dict(member_runs=runs,model=[]))
+            self.assertEqual(targets,fresh[:2])
+
     def test_persist_and_rotate_after_reopen_and_rollover(self):
         first=self.batch()
         self.assertEqual((first['pending'],len(self.called)),(10,2))
