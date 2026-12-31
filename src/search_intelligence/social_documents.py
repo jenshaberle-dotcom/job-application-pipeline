@@ -22,7 +22,10 @@ class BoardPage(Document):
             return
         a = dict(attrs)
         if tag=='base' or (tag=='meta' and (a.get('http-equiv') or '').lower()=='refresh'):
-            raise Blocked('indirect page')
+            # Only the first observed barrier. Never infer the rest of the document.
+            fact = ('HTML_REFRESH' if tag=='meta' else
+                    'HTML_SELF_BASE' if attrs==[('href',self.url)] else 'HTML_BASE')
+            raise Blocked('indirect page',fact=fact)
         if tag=='meta' and (a.get('property') or '').casefold()=='og:url':
             self.og.append(a.get('content') if len(a)==len(attrs) else None)
         if tag=='link' and 'canonical' in (a.get('rel') or '').casefold().split():

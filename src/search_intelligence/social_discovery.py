@@ -106,11 +106,18 @@ class Session:
             raw = self.request('https://'+host+'/robots.txt','robots')
             rules = RobotFileParser()
             rules.parse(raw.splitlines())
-            if (not re.search(r'(?im)^\s*user-agent\s*:',raw)
-                    or re.search(r'(?im)^\s*disallow\s*:[^#\n]*[*$]',raw)
-                    or (rules.crawl_delay('JAP-Classic') or 0)>1 or rules.request_rate('JAP-Classic')):
+            fact = None
+            if not re.search(r'(?im)^\s*user-agent\s*:',raw):
+                fact = 'POLICY_NO_AGENT'
+            elif re.search(r'(?im)^\s*disallow\s*:[^#\n]*[*$]',raw):
+                fact = 'POLICY_PATTERN'
+            elif (rules.crawl_delay('JAP-Classic') or 0)>1:
+                fact = 'POLICY_DELAY'
+            elif rules.request_rate('JAP-Classic'):
+                fact = 'POLICY_RATE'
+            if fact:
                 self.stopped.add(host)
-                raise Blocked('policy unclear')
+                raise Blocked('policy unclear',fact=fact)
             self.rules[host] = rules
         if not self.rules[host].can_fetch('JAP-Classic',url):
             self.blocked = True
@@ -128,7 +135,9 @@ class Session:
                 self.stopped.add(endpoint(url).hostname)
                 raise Blocked('challenge')
             if doc.canonicals != [url]:
-                raise Blocked('canonical mismatch')
+                fact = ('CANONICAL_MISSING' if not doc.canonicals else
+                        'CANONICAL_MULTIPLE' if len(doc.canonicals)>1 else 'CANONICAL_CONFLICT')
+                raise Blocked('canonical mismatch',fact=fact)
             self.pages[url] = doc
         return self.pages[url]
 

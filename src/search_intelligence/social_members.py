@@ -37,7 +37,9 @@ def observe(s,url):
     page = s.page(url)
     parsed = BoardPage(url,page.source)
     if parsed.challenge or parsed.frames or parsed.canonical_refs!=[url] or parsed.og not in ([],[url],[url.rstrip('/')]):
-        raise Blocked('ambiguous page')
+        fact = ('CHALLENGE' if parsed.challenge else 'EMBEDDED_FRAME' if parsed.frames else
+                'CANONICAL_MARKUP' if parsed.canonical_refs!=[url] else 'OG_CONFLICT')
+        raise Blocked('ambiguous page',fact=fact)
     return parsed
 
 
@@ -377,6 +379,7 @@ def merge(seed,last,stamp,result=None,error='',blocked=False):
     state = dict(last,seed=seed,attempt=stamp,error=error,current={},delta=None,
                  status='rot' if blocked else 'gelb')
     state.pop('portal_hint',None)
+    state.pop('stop',None)
     if result is None or error or blocked:
         return state
     route,observed,complete,seen = result
@@ -541,6 +544,83 @@ def backlog(conn,day,status):
     return len(fresh)+len(known)+len(retry)
 
 
+# Descriptive facts never authorize another request. Store closed vocabulary
+# only, with no raw headers, redirect targets, snippets or exception text.
+STOP_LABELS = {
+    'POLICY_NO_AGENT':'Keine auswertbare User-Agent-Gruppe',
+    'POLICY_PATTERN':'Disallow-Muster nicht sicher auswertbar',
+    'POLICY_DELAY':'Crawl-Delay wird nicht unterstützt',
+    'POLICY_RATE':'Request-Rate wird nicht unterstützt',
+    'REDIRECT_SAME_HOST':'Weiterleitung auf demselben Host nicht freigegeben',
+    'REDIRECT_SLASH':'Weiterleitung mit Schrägstrich nicht freigegeben',
+    'REDIRECT_OTHER_HOST':'Hostwechsel nicht freigegeben',
+    'REDIRECT_UNCLASSIFIED':'Weiterleitungsziel nicht klassifiziert',
+    'REDIRECT_UNBOUND':'Weiterleitungsziel fehlt oder ist mehrdeutig',
+    'CANONICAL_MISSING':'Kanonische Adresse fehlt',
+    'CANONICAL_MULTIPLE':'Mehrere kanonische Adressen',
+    'CANONICAL_CONFLICT':'Kanonische Adresse weicht ab',
+    'CANONICAL_MARKUP':'Uneindeutige kanonische Auszeichnung',
+    'OG_CONFLICT':'Abweichende Open-Graph-Adresse',
+    'EMBEDDED_FRAME':'Eingebettete Quelle nicht freigegeben',
+    'HTML_SELF_BASE':'HTML-Basis entspricht der Seitenadresse, Prüfung gestoppt',
+    'HTML_BASE':'Abweichende oder uneindeutige HTML-Basis',
+    'HTML_REFRESH':'Automatische HTML-Weiterleitung',
+    'DISALLOWED':'Automatischer Zugriff untersagt',
+    'CHALLENGE':'Zugangsschranke erkannt',
+    'HTTP_STOP':'Abruf gestoppt',
+    'HTTP_STATUS':'HTTP-Antwort nicht akzeptiert',
+    'CONTENT_TYPE':'unzulässiger Inhaltstyp',
+    'REDIRECT':'Weiterleitung nicht freigegeben',
+    'IMPRINT_LINK':'Kein eindeutiger Impressumslink',
+    'DELEGATION':'Karriereseite ohne bestätigten Impressumsverweis',
+    'BOARD_IDENTITY':'Stellenliste nicht eindeutig zugeordnet',
+    'IMPRINT_MISMATCH':'Impressum und Verzeichnis nicht eindeutig',
+    'NO_ROUTE':'Kein eindeutiger Karriereweg',
+    'NO_BOARD':'Keine eindeutige Stellenliste',
+    'POLICY_SIZE':'Zugriffsregeln zu umfangreich',
+    'RESPONSE_INVALID':'Antwort nicht lesbar',
+    'BUDGET':'Abrufgrenze erreicht',
+    'TIMEOUT':'Zeitüberschreitung',
+    'TRANSPORT':'Abruf fehlgeschlagen',
+    'UNCONFIRMED':'Zuordnung nicht bestätigt',
+    'UNCLASSIFIED':'Zugriff oder Seitenidentität nicht bestätigt',
+}
+
+
+def stop_report(exc,attempts):
+    message = str(exc)
+    code = getattr(exc,'fact',None)
+    status = getattr(exc,'status',None)
+    if code not in STOP_LABELS:
+        code = {
+            'robots disallow':'DISALLOWED','challenge':'CHALLENGE',
+            'redirect denied':'REDIRECT','permanent redirect':'REDIRECT',
+            'ambiguous redirect':'REDIRECT_UNBOUND','access restriction':'HTTP_STOP',
+            'invalid response':'RESPONSE_INVALID','policy too large':'POLICY_SIZE',
+            'time budget':'BUDGET','response budget':'BUDGET','total byte budget':'BUDGET',
+            'imprint link':'IMPRINT_LINK','missing delegation':'DELEGATION',
+            'board identity':'BOARD_IDENTITY','imprint mismatch':'IMPRINT_MISMATCH',
+            'no route':'NO_ROUTE','no unambiguous board':'NO_BOARD',
+        }.get(message)
+    if re.fullmatch(r'unexpected response [1-5][0-9]{2}',message):
+        status = int(message[-3:])
+        code = 'CONTENT_TYPE' if status==200 else 'HTTP_STATUS'
+    if not code:
+        code = ('UNCLASSIFIED' if isinstance(exc,Blocked) else 'TIMEOUT' if isinstance(exc,TimeoutError)
+                else 'TRANSPORT' if isinstance(exc,OSError) else 'UNCONFIRMED')
+    stage = 'identity'
+    if isinstance(exc,OSError) and attempts:
+        stage = 'robots' if attempts[-1][1]=='robots' or code=='DISALLOWED' else 'page'
+    stop = dict(stage=stage,code=code)
+    parts = {'robots':['Robots-Prüfung'],'page':['Seitenprüfung'],'identity':[]}[stage]
+    if type(status)==int and 100<=status<=599:
+        stop['http'] = status
+        parts.append('HTTP '+str(status))
+    if code!='HTTP_STATUS':
+        parts.append(STOP_LABELS[code])
+    return stop,' · '.join(parts)
+
+
 def refresh(conn,rows,status,*,follow=False):
     if not permitted(conn):
         raise Blocked('not a local preview')
@@ -583,33 +663,9 @@ def refresh(conn,rows,status,*,follow=False):
                 status['verified'] += sum(bool(ROLE.search(i['title'])) for i in result[1].values())
             except daily.land.ERRORS as exc:
                 restricted = isinstance(exc,Blocked) and str(exc) not in ('time budget','response budget','total byte budget')
-                reason = ('Zugriff oder Seitenidentität gesperrt' if restricted else
-                          'Abruf fehlgeschlagen' if isinstance(exc,OSError) else 'Zuordnung nicht bestätigt')
-                reason = {
-                    'policy unclear':'Zugriffsregeln unklar',
-                    'redirect denied':'Weiterleitung nicht freigegeben',
-                    'invalid response':'Antwort nicht lesbar',
-                    'policy too large':'Zugriffsregeln zu umfangreich',
-                    'ambiguous page':'Seitenidentität mehrdeutig',
-                    'robots disallow':'Automatischer Zugriff untersagt',
-                    'challenge':'Zugangsschranke',
-                    'access restriction':'Zugriff eingeschränkt',
-                    'canonical mismatch':'Seitenidentität nicht bestätigt',
-                    'imprint link':'Kein eindeutiger Impressumslink',
-                    'missing delegation':'Karriereseite ohne bestätigten Impressumsverweis',
-                    'board identity':'Stellenliste nicht eindeutig zugeordnet',
-                    'imprint mismatch':'Impressum und Verzeichnis nicht eindeutig',
-                    'no route':'Kein eindeutiger Karriereweg',
-                    'no unambiguous board':'Keine eindeutige Stellenliste',
-                    'permanent redirect':'Weiterleitung außerhalb des Prüfwegs',
-                }.get(str(exc),reason)
-                if re.fullmatch(r'unexpected response [1-5][0-9]{2}',str(exc)):
-                    code = str(exc)[-3:]
-                    reason = 'HTTP '+code+(' · unzulässiger Inhaltstyp' if code=='200' else '')
-                if isinstance(exc,OSError) and s.attempts:
-                    robots = s.attempts[-1][1]=='robots' or str(exc)=='robots disallow'
-                    reason = ('Robots-Prüfung' if robots else 'Seitenprüfung')+' · '+reason
+                stop,reason = stop_report(exc,s.attempts)
                 state = merge(seed,previous,daily.now().isoformat(),error=reason,blocked=restricted)
+                state['stop'] = stop
                 if isinstance(exc,PortalOnly):
                     state['portal_hint'] = exc.entry
                 if restricted:
@@ -712,7 +768,7 @@ def project(conn,result,jobs,now):
             active,status,error = {},'gelb','Erneute Bestätigung erforderlich'
         inventory = state.get('inventory',{})
         result['sources'].append(dict(id=key,version=1,employer=name,attempt=state['attempt'],
-            kind='Verzeichnis',ba_refs=state.get('ba_refs',[]),portal_hint=state.get('portal_hint'),office=recipe['board'] if recipe else home,registered=bool(recipe),
+            kind='Verzeichnis',stop=state.get('stop'),ba_refs=state.get('ba_refs',[]),portal_hint=state.get('portal_hint'),office=recipe['board'] if recipe else home,registered=bool(recipe),
             status=status,error=error,success=state.get('success'),complete_at=state.get('complete_at'),
             count=len(active) if active or status=='grün' else None,previous=len(inventory),
             social=sum(bool(ROLE.search(i['title'])) for i in active.values()),

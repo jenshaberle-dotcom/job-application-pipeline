@@ -11,13 +11,36 @@ DIRECTORY = 'https://www.paritaetischer.de/mitgliedsorganisationen/unsere-mitgli
 
 
 class Blocked(OSError):
-    pass
+    """Optional diagnostics. The exception type and message still determine the stop."""
+    def __init__(self, *args, fact=None, status=None):
+        super().__init__(*args)
+        self.fact = fact
+        self.status = status
+
+
+def redirect_fact(origin, locations):
+    """Describe a rejected Location without resolving, logging or authorizing it."""
+    if not isinstance(locations,list) or len(locations)!=1:
+        return 'REDIRECT_UNBOUND'
+    target = locations[0]
+    if not isinstance(target,str) or len(target)>400:
+        return 'REDIRECT_UNCLASSIFIED'
+    # Only simple absolute paths or exact HTTPS origins. This does not prove
+    # public reachability, equivalence, robots permission or employer identity.
+    m = re.fullmatch(r'(?:https://([a-z0-9.-]+))?(/(?:[a-zA-Z0-9_-]+/)*(?:[a-zA-Z0-9_-]+(?:[.][a-zA-Z0-9_-]+)*)?)',target)
+    if not m:
+        return 'REDIRECT_UNCLASSIFIED'
+    if m[1] and m[1]!=origin.hostname:
+        return 'REDIRECT_OTHER_HOST'
+    if not origin.query and not origin.path.endswith('/') and m[2]==origin.path+'/':
+        return 'REDIRECT_SLASH'
+    return 'REDIRECT_SAME_HOST'
 
 
 class PermanentRedirect(Blocked):
     """Report one Location without granting permission for a second GET."""
-    def __init__(self, location):
-        super().__init__('permanent redirect')
+    def __init__(self, location, *, fact=None, status=None):
+        super().__init__('permanent redirect',fact=fact,status=status)
         self.location = location
 
 
@@ -115,17 +138,18 @@ class Reader:
                 r = conn.getresponse()
                 if r.status in (401, 403, 407, 429, 503):
                     self.stopped = True
-                    raise Blocked("access restriction")
+                    raise Blocked("access restriction",status=r.status)
                 if r.status in (301, 302, 303, 307, 308):
                     if asset=='vacancy-pdf' or api_key or not r.getheader('Location'):
-                        raise Blocked("redirect denied")
+                        raise Blocked("redirect denied",status=r.status)
                     if self.report_redirects and self.allowed == {url}:
-                        if asset is not None or r.status not in (301, 308):
-                            raise Blocked('redirect denied')
                         locations = r.headers.get_all('Location')
+                        fact = redirect_fact(u,locations)
+                        if asset is not None or r.status not in (301, 308):
+                            raise Blocked('redirect denied',fact=fact,status=r.status)
                         if not locations or len(locations) != 1:
-                            raise Blocked('ambiguous redirect')
-                        raise PermanentRedirect(locations[0])
+                            raise Blocked('ambiguous redirect',fact=fact,status=r.status)
+                        raise PermanentRedirect(locations[0],fact=fact,status=r.status)
                     url = urljoin(url, r.getheader('Location'))
                     continue
                 types = {"directory": ("text/html",), "vacancy-pdf": ("application/pdf",), "robots": ("text/plain",), "wiby": ("application/json",),
@@ -134,7 +158,7 @@ class Reader:
                          "stylesheet": ("text/css",),
                          None: ("application/json" if api_key else "text/html",)}[asset]
                 if r.status != 200 or r.headers.get_content_type() not in types:
-                    raise Blocked(f"unexpected response {r.status}")
+                    raise Blocked(f"unexpected response {r.status}",status=r.status)
                 if asset=='vacancy-pdf':
                     lengths = r.headers.get_all('Content-Length') or []
                     if (r.getheader('Content-Encoding') or len(r.headers.get_all('Content-Type') or [])!=1
