@@ -1,229 +1,7 @@
-"""Isolated read-only observation for QA, outside the release and scheduling path.
-
-No registration, database access, autonomous retries, desktop handoff or production import.
-A partial observation can corroborate one advert, never an entire portal inventory.
-"""
-from datetime import date, datetime
-from hashlib import sha256
-from html import unescape
-from html.parser import HTMLParser
-from urllib.parse import urljoin
+"""Negative evidence and identity tests for local Preview only."""
+from datetime import date
 import json
-import re
-
-from src.search_intelligence import social_daily as daily
-from src.search_intelligence.social_discovery import candidate, public
-from src.search_intelligence.social_documents import BoardPage
-from src.search_intelligence.social_routes import visible
-from src.search_intelligence.social_transport import Blocked, endpoint
-
-ROOT = re.compile(r'https://(?:www\.)?[a-z0-9][a-z0-9-]{1,60}\.de/?')
-PORTAL = re.compile(r'/(?:karriere|jobs|arbeiten-bei-uns)/?')
-BOARD = re.compile(r'/(?:[a-z-]+/)?(?:alle-)?(?:stellenangebote|jobs|stellenmarkt|offene-stellen)/?')
-LEGAL = re.compile(r'/(?:impressum|imprint)/?')
-DATE = r'\d\d\.\d\d\.20\d\d'
-ROLE = re.compile(r'erzieher|sozialarbeit|sozialpädagog|jugendhilfe|pädagogische fachkraft',re.I)
-DENY = re.compile(r'abgelaufen|bereits besetzt|nicht mehr (?:verfügbar|aktuell|vakant)|'
-                  r'bewerbungsschluss|bewerbungsfrist|bewerben sie sich bis|initiativbewerbung',re.I)
-LIMIT = 3
-
-
-def normalize(link):
-    base, sep, fragment = link.partition('#')
-    if sep and not re.fullmatch('[a-zA-Z][a-zA-Z0-9_-]{0,32}',fragment):
-        return ''
-    return base if candidate(base) and len(base)<254 else ''
-
-
-def observe(s,url):
-    public(url)
-    page = s.page(url)
-    parsed = BoardPage(url,page.source)
-    if parsed.frames or parsed.canonical_refs!=[url] or parsed.og not in ([],[url],[url.rstrip('/')]):
-        raise Blocked('ambiguous page')
-    return parsed
-
-
-def routes(s,seed,trace,saved):
-    name,place,home = seed
-    if not ROOT.fullmatch(home) or not daily.clean(name):
-        raise ValueError('directory')
-    home = home.rstrip('/')+'/'
-    root = public(home)
-    hosts = {root,'jobs.'+root.removeprefix('www.'),'karriere.'+root.removeprefix('www.')}
-    first = observe(s,home)
-    imprint, = [u for u,v in first.links.items() if candidate(u)==root and LEGAL.fullmatch(endpoint(u).path)
-                and v.casefold() in ('impressum','imprint')]
-    if saved and imprint!=saved['imprint']:
-        raise ValueError('imprint changed')
-    legal = observe(s,imprint)
-    info = visible(legal.source)
-    if (legal.title.strip().casefold() not in ('impressum','imprint')
-            or not re.search(r'(?<!\w)'+re.escape(name.casefold())+r'(?!\w)',info)
-            or not re.search(r'(?<!\w)'+re.escape(place.casefold())+r'(?!\w)',info)):
-        raise ValueError('imprint mismatch')
-    choices = {}
-    for raw,label in first.links.items():
-        u = normalize(raw)
-        if not u or endpoint(u).hostname not in hosts:
-            continue
-        path = endpoint(u).path
-        if ((PORTAL.fullmatch(path) or BOARD.fullmatch(path) or path=='/' and public(u)!=root)
-                and re.fullmatch(r'(?:alle |aktuelle )?(?:jobs(?: & karriere)?|karriere|stellenangebote|stellenmarkt|offene stellen)',label,re.I)):
-            choices[u] = label
-    if not choices or len(choices)>5:
-        raise ValueError('no route')
-    if saved:
-        entry = saved['entry']
-        if entry not in choices:
-            raise ValueError('route changed')
-    else:
-        entry = daily.rank(list(choices),list(choices.values()),trace,'Karriere')[0]
-    page = observe(s,entry)
-    if imprint not in page.links:
-        raise ValueError('missing delegation')
-    board = entry
-    if not BOARD.fullmatch(endpoint(entry).path) or not re.search(r'stellenangebote|offene stellen|stellenmarkt',page.title,re.I):
-        board, = {normalize(u) for u,t in page.links.items()
-                  if normalize(u) and candidate(normalize(u))==public(entry)
-                  and BOARD.fullmatch(endpoint(normalize(u)).path)
-                  and re.search(r'stellenangebote|offene stellen|alle jobs',t,re.I)}
-    recipe = dict(version=1,imprint=imprint,entry=entry,board=board)
-    if saved and recipe!=saved:
-        raise ValueError('recipe changed')
-    listing = page if board==entry else observe(s,board)
-    if (imprint not in listing.links or
-            not re.fullmatch(r'(?:[1-9]\d* |alle |aktuelle )?(?:stellenangebote|offene stellen|stellenmarkt|jobs)',listing.title.strip(),re.I)):
-        raise ValueError('board identity')
-    return recipe,listing
-
-
-class Fields(HTMLParser):
-    """Extract one explicit JobPosting microdata scope, never unrelated page attributes."""
-    def __init__(self,body):
-        super().__init__()
-        self.values = {}
-        self.stack = []
-        self.found = False
-        self.feed(body)
-        self.close()
-        if self.stack or not self.found:
-            raise ValueError('missing posting')
-
-    def handle_starttag(self,tag,attrs):
-        a = dict(attrs)
-        schema = (a.get('itemtype') or '').removeprefix('https://schema.org/')
-        if not self.stack and schema!='JobPosting':
-            return
-        if len(a)!=len(attrs) or 'itemref' in a or tag not in ('div','span'):
-            raise ValueError('ambiguous structure')
-        if not self.stack:
-            if self.found or 'itemscope' not in a:
-                raise ValueError('duplicate posting')
-            self.found = True
-            self.stack.append((tag,''))
-            return
-        prop = a['itemprop']
-        key = self.stack[-1][1]+prop
-        group = {'hiringOrganization':'Organization','jobLocation':'Place','jobLocation.address':'PostalAddress'}
-        if schema!=group.get(key,'') or ('itemscope' in a)!=(key in group) or key in self.values:
-            raise ValueError('ambiguous field')
-        self.values[key] = ''
-        self.stack.append((tag,key+('.' if key in group else '')))
-
-    def handle_data(self,data):
-        if self.stack and self.stack[-1][1] in self.values:
-            self.values[self.stack[-1][1]] += data
-
-    def handle_endtag(self,tag):
-        if self.stack and self.stack.pop()[0]!=tag:
-            raise ValueError('unbalanced scope')
-
-
-def cards(board):
-    """Visible title anchors followed by a local description paragraph."""
-    result = {}
-    host = public(board.url)
-    for m in re.finditer(r'<a\b[^>]{0,900}\bhref="([^"]{1,320})"[^>]*>([^<>]{6,160})</a>\s*(?:</>\s*)?<p\b[^>]*>([^<>]{1,600})</p>',board.source,re.I):
-        raw = urljoin(board.url,unescape(m[1]))
-        u = normalize(raw)
-        label = ' '.join(unescape(m[2]).split())
-        if (not u or raw not in board.links or board.links[raw]!=label or candidate(u)!=host
-                or len(endpoint(u).path)<15 or not re.search(r'\([mwd/]+\)',label,re.I)):
-            continue
-        if u in result:
-            raise ValueError('duplicate route')
-        result[u]=(label,visible(m[3]))
-    return result
-
-
-def detail(page,name,recipe,title,teaser,today):
-    if (page.jobs or page.title.strip()!=title or recipe['imprint'] not in page.links
-            or recipe['board'] not in {normalize(k) for k in page.links}):
-        raise ValueError('heading or return link')
-    data = Fields(page.source).values
-    addr = 'jobLocation.address.'
-    city,code = data[addr+'addressLocality'].strip(),data[addr+'postalCode'].strip()
-    posted = date.fromisoformat(data['datePosted'].strip())
-    days = (today-posted).days
-    text = visible(page.source)
-    starts = set(re.findall(r'\b(?:zum|ab) ('+DATE+r')\b',teaser))
-    start, = starts
-    # With no explicit closing date require a current full list link, recent
-    # publication and independently repeated future start. Never infer a deadline.
-    if (data['title'].strip()!=title or data['hiringOrganization.name'].strip()!=name
-            or data['hiringOrganization.sameAs'].strip()!='https://'+public(page.url)+'/'
-            or data[addr+'addressCountry'].strip() not in ('Deutschland','DE')
-            or code not in daily.land.postal_codes(city).split()
-            or not re.search(r'\bin '+re.escape(city.casefold())+r'\b',teaser)
-            or not re.search(r'\bin '+re.escape(city.casefold())+r'\b',text)
-            or not 0<=days<=30 or 'validThrough' in data or DENY.search(text+' '+teaser)
-            or datetime.strptime(start,'%d.%m.%Y').date()<=today
-            or set(re.findall(r'\b(?:zum|ab) ('+DATE+r')\b',text))!=starts
-            or not re.search(r'\b(?:suchen|sucht|gesucht)\b',text) or not ROLE.search(title)):
-        raise ValueError('posting conflict')
-    number = sha256((page.url+'\n'+posted.isoformat()).encode()).hexdigest()
-    return dict(number=number,title=title,city=city,postal=code,posted=posted.isoformat(),start=start,
-                url=page.url,hash=sha256((teaser+'\n'+json.dumps(data,sort_keys=True)).encode()).hexdigest())
-
-
-def prospective(rows):
-    # Start in the smaller regional market. Never visit a domain attributed to
-    # several organizations or derive an address from an employer name.
-    from collections import Counter
-    counts = Counter(h.rstrip('/') for h in rows.values())
-    result = [(n,p,h) for (n,p),h in rows.items() if ROOT.fullmatch(h) and counts[h.rstrip('/')]==1
-              and daily.clean(n) and re.search(r' (?:g?gmbh|e\. ?v\.|stiftung)$',n,re.I)]
-    return sorted(result,key=lambda x:(x[1][6:] not in daily.land.SCHAUMBURG,
-                                     not x[0].casefold().endswith('gmbh'),x[0]))
-
-
-def check(session,seed,today,trace,saved=None,only=None):
-    recipe,board = routes(session,seed,trace,saved)
-    links = cards(board)
-    candidates = [u for u,(t,desc) in links.items() if ROLE.search(t) and re.search(DATE,desc)]
-    if only:
-        if only not in candidates:
-            raise ValueError('not listed')
-        candidates = [only]
-    elif not saved:
-        candidates = daily.rank(candidates[:5],[links[u][0].replace(':',' ') for u in candidates[:5]],trace,'Stellenwahl')+candidates[5:]
-    proofs = {}
-    for u in candidates[:LIMIT]:
-        page = observe(session,u)
-        try:
-            proof = detail(page,seed[0],recipe,*links[u],today)
-        except (ValueError,KeyError,TypeError,AttributeError):
-            continue
-        proofs[proof['number']] = proof
-    # A partial list can prove an individual posting, never absence or a delta.
-    all_links = {normalize(k) for k,v in board.links.items() if re.search(r'\([mwd/]+\)',v,re.I)}
-    count = re.fullmatch(r'([1-9]\d*) (?:offene )?Stellenangebote',board.title.strip(),re.I)
-    empty = not links and not all_links and not board.jobs and daily.empty_list(board)
-    full = bool(empty or (count and int(count[1])==len(proofs)==len(links)
-            and set(links)==all_links and not re.search('rel="next"|mehr laden', board.source,re.I)))
-    return recipe if proofs or saved else None,proofs,full,len(links)
-
+from src.search_intelligence.social_members import (BoardPage, daily, check, normalize, prospective)
 from unittest import TestCase
 from unittest.mock import Mock, patch
 from src.search_intelligence import social_fit as fit
@@ -355,3 +133,71 @@ class ReadOnlyObservation(TestCase):
             payload=json.loads(c.request.call_args.args[2])
             self.assertEqual(payload['format']['properties']['index']['enum'],[0,1])
             self.assertEqual(client.call_args.args[:2],('127.0.0.1',11434))
+
+    def test_channel_and_hardlink_denial_before_network(self):
+        import sqlite3
+        from contextlib import closing
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from src.search_intelligence import social_members as m
+        with TemporaryDirectory(prefix='JAP-Social-QA-') as root,patch.object(m,'Session') as session:
+            path=Path(root)/'fixture.sqlite3'
+            for db in [':memory:',Path(root)/'production.sqlite3']:
+                with closing(sqlite3.connect(db)) as c:
+                    self.assertRaises(m.Blocked,m.refresh,c,{},{})
+            with closing(sqlite3.connect(path)) as c:
+                c.execute('CREATE TABLE fixture(id INTEGER)')
+                self.assertTrue(m.permitted(c))
+                (path.parent/'other').hardlink_to(path)
+                self.assertFalse(m.permitted(c))
+            session.assert_not_called()
+
+    def test_partial_and_reuse_render_and_click(self):
+        import sqlite3
+        from contextlib import closing
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from src.search_intelligence import social_members as m
+        from scripts import social_preview_server as server
+        rows={(NAME,PLACE):HOME}
+        with TemporaryDirectory(prefix='JAP-Social-QA-') as tmp,closing(
+                sqlite3.connect(Path(tmp)/'fixture.sqlite3')) as c,patch.object(
+                daily,'now',return_value=m.datetime(2026,12,31,9).astimezone()),patch.object(m,'Session',return_value=self.s):
+            daily.setup(c)
+            self.s.reader.requests=5
+            self.s.pages={k:BoardPage(k,v) for k,v in self.pages.items()}
+            status=dict(model=[],verified=0,errors=[])
+            m.refresh(c,rows,status)
+            data=fit.enrich(c,server.selectable(c)[0])
+            src,=data['daily']['sources']
+            job,=data['job_readiness']
+            self.assertTrue(src['registered'])
+            self.assertEqual((src['status'],src['count'],src['delta']),('gelb',1,None))
+            self.assertEqual(job['local_qualification'],'open')
+            with patch.object(daily,'directory'),patch.object(daily,'members',return_value=rows):
+                self.assertTrue(m.reopen(c,JOB,job['daily_id']))
+            with patch.object(daily,'directory'),patch.object(daily,'members',return_value={}):
+                self.assertIsNone(m.reopen(c,JOB,job['daily_id']))
+            with patch.object(daily,'now',return_value=m.datetime(2027,1,1,9).astimezone()):
+                self.assertEqual(server.selectable(c)[0]['job_readiness'],[])
+                m.refresh(c,rows,status,follow=True)
+                self.assertTrue(status['member_runs'][-1]['reused'])
+                self.assertEqual(len(server.selectable(c)[0]['job_readiness']),1)
+
+    def test_stable_id_full_partial_full_and_restriction(self):
+        from src.search_intelligence import social_members as m
+        recipe,items,_,_=self.read()
+        self.pages[JOB]=self.pages[JOB].replace('2026-12-21','2026-12-22')
+        revised=self.read()[1]
+        self.assertEqual(items.keys(),revised.keys())
+        stamp='2026-12-31T10:00:00+01:00'
+        complete=m.merge(SEED,{},stamp,(recipe,{**items,'b':{}},True,2))
+        partial=m.merge(SEED,complete,'2026-12-31T11:00:00+01:00',(recipe,revised,False,1))
+        self.assertEqual(partial['complete_at'],stamp)
+        self.assertIn('b',partial['snapshot'])
+        self.assertIsNone(partial['delta'])
+        failure=m.merge(SEED,partial,stamp,error='restricted',blocked=True)
+        self.assertFalse(failure['current'])
+        self.assertFalse(m.due({'key':failure},'2027-01-01'))
+        next_full=m.merge(SEED,partial,stamp,(recipe,revised,True,1))
+        self.assertEqual(next_full['delta'],dict(missing=1,added=0,changed=1,baseline=False))

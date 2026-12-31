@@ -224,3 +224,18 @@ class DailyTests(TestCase):
         self.assertEqual(len(d.members(doc('https://verein.de'))),1)
         for link in ['http://verein.de','https://127.0.0.1/','https://verein.de/jobs']:
             self.assertFalse(d.members(doc(link)))
+
+    def test_four_slots_shared_with_directory_and_no_fictitious_green(self):
+        for n in range(5):
+            d.save(self.db,OFFICE.replace('muster',f'muster{n}'),NAME,self.proofs(),
+                   (STAMP-timedelta(days=1)).isoformat(),complete=True)
+        summary=dict(model=[],errors=[],verified=0,member_batch=2)
+        session=SimpleNamespace(reader=SimpleNamespace(stopped=False,requests=3,deadline=None))
+        with patch.object(d,'index',return_value={}),patch.object(d,'inspect',return_value=self.proofs()) as inspect:
+            d.refresh(self.db,summary,session)
+            self.assertEqual(inspect.call_count,2)
+            self.assertEqual(sum(s['status']=='gelb' for s in d.project(self.db,[])['sources']),3)
+            summary['member_batch']=0
+            d.refresh(self.db,summary,session,catchup=True)
+            self.assertEqual(inspect.call_count,5)
+            self.assertEqual(d.due_land(self.db),[])

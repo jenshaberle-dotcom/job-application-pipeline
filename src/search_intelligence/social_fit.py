@@ -117,7 +117,7 @@ def evaluate(job, p, f):
     decision = 'excluded' if failures else 'preferred' if preferred else 'open'
     qualification = f['qualification'] or 'open'
     if job.get('daily_id'):
-        requirement = job['source_details']['Dienststelle']['Anforderungen']
+        requirement = job['source_details']['Arbeitgeber' if job.get('member_id') else 'Dienststelle']['Anforderungen']
         if qualification == 'met' and not f['requirements'].strip():
             qualification = 'open'
         job['formal_reason'] = requirement + (' · eigener Beleg fehlt' if qualification=='open'

@@ -54,6 +54,7 @@ def directory(session):
 def members(doc):
     """Only keep public organization, postal area and observed HTTPS homepage."""
     result = {}
+    conflicts = set()
     for block in doc.source.split('class="memberOrg-art-info-name">')[1:]:
         parts = block.split('class="memberOrg-art-info-web">')
         if len(parts)!=2:
@@ -68,7 +69,12 @@ def members(doc):
                 or len(links)!=1 or links[0] not in doc.links or len(name)>160
                 or not re.search(r'\b(?:g?gmbh|verein|stiftung|e\.\s*v\.|verband)',name,re.I)):
             continue
-        result[(name,address[0])] = links[0]
+        key = (name,address[0])
+        if key in result and result[key]!=links[0]:
+            conflicts.add(key)
+        result[key] = links[0]
+    for key in conflicts:
+        del result[key]
     return result
 
 
@@ -292,7 +298,8 @@ def refresh(conn, summary, session=None, *, catchup=False):
     targets = list(known[:2])+new[:1]+list(known[2:])+new[1:]
     summary['deferred'] = len(available)+len(known)
     summary.setdefault('reused',0)
-    for office,name in targets[:4]:
+    slots = max(0,4-summary.get('member_batch',0))
+    for office,name in targets[:slots]:
         required = 1 + sum(isinstance(r,dict) and r.get('departmentLink')==endpoint(office).path
                            and social_role(str(r.get('kurzbezeichnung')))
                            for r in data.values())
@@ -320,7 +327,7 @@ def refresh(conn, summary, session=None, *, catchup=False):
     summary['http'] = summary.get('http',0)+s.reader.requests
 
 
-def collect_members(conn, summary):
+def collect_members(conn, summary, *, catchup=False):
     rows = members(directory(Session(advisor=False)))
     if not rows:
         raise ValueError('no members')
@@ -330,6 +337,9 @@ def collect_members(conn, summary):
         conn.executemany('INSERT OR REPLACE INTO directory_hint VALUES(?,?,?,?)',
                          [(n,t,u,stamp) for (n,t),u in rows.items()])
     summary.update(members=len(rows),member_baseline=not previous,new_members=len(rows.keys()-previous) if previous else 0)
+    from . import social_members
+    if social_members.permitted(conn):
+        social_members.refresh(conn,rows,summary,follow=catchup)
 
 
 def market(conn, summary):
@@ -354,10 +364,13 @@ def cycle(conn, stop):
     day = now().date().isoformat()
     old = conn.execute('SELECT day,summary FROM daily_cycle').fetchone()
     status = json.loads(old[1]) if old and old[0]==day else {}
+    from . import social_members
+    def pending_members():
+        return social_members.due(social_members.records(conn),day)
     follow = bool(status.get('end') or status.get('follow'))
     if follow:
         if (not status.get('resume_at') or now()<datetime.fromisoformat(status['resume_at'])
-                or stop.is_set() or not due_land(conn)):
+                or stop.is_set() or not (due_land(conn) or pending_members())):
             return
         status.update(end=None,follow=True,batches=status.get('batches',1)+1)
     else:
@@ -365,7 +378,14 @@ def cycle(conn, stop):
     def publish():
         with conn:
             conn.execute('INSERT OR REPLACE INTO daily_cycle VALUES(1,?,?)',(day,json.dumps(status)))
-    phases = [('Land',refresh)] if follow else [('Land',refresh),('Mitglieder',collect_members),('BA',market)]
+    status['member_batch'] = 0
+    phases = []
+    if not follow or pending_members() and not status.get('member_stopped'):
+        phases.append(('Mitglieder',collect_members))
+    if not follow or due_land(conn) and not status.get('land_stopped'):
+        phases.append(('Land',refresh))
+    if not follow:
+        phases.append(('BA',market))
     for phase,run in phases:
         if stop.is_set():
             return
@@ -379,12 +399,18 @@ def cycle(conn, stop):
         except land.ERRORS as exc:
             status['errors'].append(phase+' · '+('Zugriff eingeschränkt' if isinstance(exc,Blocked)
                                                   else 'Abruf oder Prüfung fehlgeschlagen'))
+            if phase=='Mitglieder':
+                status['member_stopped'] = True
             if phase=='Land':
                 status['land_stopped'] = True
                 with conn:
-                    conn.execute("UPDATE daily_source SET status='gelb',error='Index nicht bestätigt',delta=NULL WHERE status='grün' AND substr(attempted,1,10)<?",(day if follow else '9999-12-31',))
+                    conn.execute("""UPDATE daily_source SET status='gelb',error='Index nicht bestätigt',
+                        delta=NULL WHERE status='grün' AND (?=0 OR substr(attempted,1,10)<?)""",(follow,day))
     pending = len(due_land(conn))
-    again = pending and not status.get('land_stopped') and status['batches']<4
+    members_left = len(pending_members())
+    again = ((pending and not status.get('land_stopped') or members_left and not status.get('member_stopped'))
+             and status['batches']<4)
+    pending += members_left
     status.update(end=now().isoformat(),phase='Ende',pending=pending,
                   resume_at=(now()+timedelta(minutes=5)).isoformat() if again else None)
     publish()
@@ -443,6 +469,8 @@ def project(conn, jobs):
                 source_details={'Dienststelle':{'Quelle':office,'Stellennummer':item['number'],
                     'Frist':item['deadline'],'Anforderungen':item['requirement'],'PLZ':item['postal']}},
                 review_reason='Frist '+item['deadline']+' · '+item['requirement']))
+    from . import social_members
+    social_members.project(conn,result,jobs,current)
     return result
 
 

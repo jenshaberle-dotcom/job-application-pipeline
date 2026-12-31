@@ -20,6 +20,9 @@ def original(db, url):
         rows = preview_payload(conn)['job_readiness']
         for row in rows:
             if url and row.get('daily_id') and row.get('source_url')==url:
+                if row.get('member_id'):
+                    from src.search_intelligence import social_members
+                    return social_members.reopen(conn,url,row['daily_id'])
                 from src.search_intelligence import social_daily
                 return social_daily.reopen(conn,url,row['daily_id'])
         if url and any(r.get('generic_original') and r.get('source_url')==url for r in rows):
