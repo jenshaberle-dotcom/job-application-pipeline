@@ -39,3 +39,10 @@ granting access from a synthetic or model-generated observation. Keep the
 existing stricter live reader until technical review and fresh end-to-end
 evidence under the [scope contract](../../current/SOCIAL.md). No production,
 RCC or quota changes follow from this decision.
+
+The directory root remains the employer key. A permanent same-host hop to
+`/de/` can establish the effective document address only for that observation.
+Verify canonical and relative links there, then require the same legal entity,
+location and delegated board. Rebuild this evidence for each replay. Keep the
+unchanged runtime reader separate. Multiple observations of one ATS tenant
+cannot justify adopting a provider parser or creating a feed address.

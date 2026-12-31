@@ -9,6 +9,7 @@ from ipaddress import ip_address
 import re
 from urllib.parse import urljoin
 
+from src.search_intelligence import social_members as members
 from src.search_intelligence.social_transport import Blocked, endpoint
 from src.search_intelligence.social_documents import BoardPage
 from src.search_intelligence.social_discovery import public
@@ -232,6 +233,7 @@ class Reply:
     elapsed: float=0.1
     # Any rate, authentication, policy or navigation header is a stop here.
     controls: tuple=()
+    complete: bool=True
 
 
 def check_transport(host,r):
@@ -295,6 +297,7 @@ class FixtureReader:
         self.bytes_read=0
         self.clock=0.0
         self.last=-1.0
+        self.hop=None
         self.redirected=False
         self.requests=0
         self.decisions=[]
@@ -324,6 +327,8 @@ class FixtureReader:
         self.bytes_read+=len(r.body)
         if self.clock>40 or self.bytes_read>4_000_000:
             raise Blocked('budget')
+        if r.complete is not True:
+            raise Blocked('incomplete transfer')
         if r.controls!=():
             raise Blocked('additional response constraints')
         if type(r.status) is not int or r.status not in (200,301,302,307,308,404,410):
@@ -340,7 +345,10 @@ class FixtureReader:
             target=redirect(url,r.locations,policy)
             if not policy:
                 self._permit(target)
-            return self._read(target,policy)
+            final,content=self._read(target,policy)
+            if not policy:
+                self.hop=(url,r.status,final)
+            return final,content
         if r.locations!=():
             raise Blocked('ambiguous response')
         if policy and r.status in (404,410) and not self.redirected:
@@ -378,6 +386,11 @@ class FixtureReader:
             page=PilotPage(final,body.decode('utf-8'))
             self.observed.update(page.links)
             self.pages[url]=page
+            if final!=url:
+                # Record the document under the effective URL without rewriting
+                # its canonical, relative references or the directory seed.
+                self.observed.add(final)
+                self.pages[final]=page
             return page
         except (Blocked,ValueError,TypeError) as exc:
             self.stopped=True
@@ -385,3 +398,84 @@ class FixtureReader:
             if isinstance(exc,Blocked):
                 raise
             raise Blocked('malformed observation') from exc
+
+
+@dataclass(frozen=True)
+class Landing:
+    """A result of this replay only. Never an input to a later request."""
+    seed: tuple
+    origin: str
+    status: int
+    effective: str
+    canonical: str
+    imprint: str
+
+
+def bind_landing(reader,seed,directory):
+    """Check one fresh, first-party root to /de/ observation on synthetic fixtures.
+
+    An HTTP hop connects two URLs, not two legal entities. Demand independent
+    directory uniqueness, a single named landing and one explicit legal block.
+    No aliasing of the board, imprint, vacancy or structured sameAs is allowed.
+    """
+    if (type(reader) is not FixtureReader or reader.requests or reader.stopped
+            or type(directory) is not dict or type(seed) is not tuple or len(seed)!=3):
+        raise Blocked('fresh offline directory observation required')
+    try:
+        if (not all(type(x) is str for x in seed)
+                or any(type(k) is not tuple or len(k)!=2 or type(v) is not str
+                       or any(type(field) is not str for field in k) for k,v in directory.items())):
+            raise Blocked('invalid directory data')
+        return _verify_landing(reader,seed,directory)
+    except (Blocked,ValueError,TypeError) as exc:
+        reader.stopped=True
+        if reader.stop is None:
+            reader.stop=('IDENTITY',None)
+        if isinstance(exc,Blocked):
+            raise
+        raise Blocked('invalid directory evidence') from exc
+
+
+def _verify_landing(reader,seed,directory):
+    eligible,_,_,_,_=members.plan(directory,{},reader.day.isoformat())
+    if eligible.get(members.key_for(seed))!=seed:
+        raise Blocked('ambiguous directory identity')
+    name,place,home=seed
+    origin=home.rstrip('/')+'/'
+    if reader.observed!={origin} or reader.pages or reader.hop is not None:
+        raise Blocked('unbound root')
+    landing=reader.page(origin)
+    if (reader.hop not in ((origin,301,landing.url),(origin,308,landing.url))
+            or landing.url!=origin+'de/' or public(landing.url)!=reader.host
+            or reader.missing or reader.policy is None):
+        raise Blocked('unproven directory hop')
+    page=members.observe(reader,landing.url)
+    if (page.title.strip()!=name or len(re.findall(r'<h1\b',page.source,re.I))!=1
+            or page.og not in ([],[page.url]) or page.canonical_refs!=[page.url]):
+        raise Blocked('landing identity')
+    # Keep the pilot on a single explicitly named organization. Reject
+    # tenant-prefixed first-party boards, even when the hostname matches.
+    for link,label in page.links.items():
+        if re.fullmatch(r'(?:alle |aktuelle )?(?:jobs(?: & karriere)?|karriere|stellenangebote|stellenausschreibungen|stellenmarkt|offene stellen)',label,re.I):
+            if (public(link)!=reader.host or not re.fullmatch(
+                    r'/(?:de/)?(?:jobs|karriere|stellenangebote|stellenausschreibungen|stellenmarkt|offene-stellen)/?',
+                    endpoint(link).path)):
+                raise Blocked('unbound directory board')
+    legal=[u for u,t in page.links.items() if t.casefold() in ('imprint','impressum')]
+    if (len(legal)!=1 or public(legal[0])!=reader.host
+            or not members.LEGAL.fullmatch(endpoint(legal[0]).path)):
+        raise Blocked('legal link')
+    imprint=members.observe(reader,legal[0])
+    # Avoid a substring match across tenants or unrelated address records.
+    blocks=re.findall(r'<address>\s*([^<>]+?)\s*</address>',imprint.source,re.I)
+    for doc in (page,imprint):
+        if ('<!--' in doc.source or not re.search(r'</body>\s*</html>\s*\Z',doc.source,re.I)
+                or re.search(r'<(?:script|style|template|noscript)\b|<[^>]*\s(?:hidden|style|aria-hidden)\b',
+                             doc.source,re.I)):
+            raise Blocked('ambiguous identity markup')
+    address=name+' · '+place
+    if (blocks!=[address] or len(re.findall(r'<address\b',imprint.source,re.I))!=1
+            or imprint.title.strip().casefold() not in ('impressum','imprint')
+            or members.visible(imprint.source)!=(imprint.title.strip()+' '+address).casefold()):
+        raise Blocked('ambiguous tenant')
+    return Landing(seed,origin,reader.hop[1],page.url,page.canonical_refs[0],imprint.url)

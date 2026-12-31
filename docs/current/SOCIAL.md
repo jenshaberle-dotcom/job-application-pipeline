@@ -265,3 +265,31 @@ unexpected attribute, frame, refresh or conflicting identity stops the check.
 Prove the negative matrix, bounded requests and retention on failure offline.
 Live integration requires separate technical review and an authorized day
 with remaining capacity. Validate end to end before packaging a changed reader.
+
+### K2–K5 · employer coverage and recurring checks
+
+Prioritize frequent relevant employers and evidenced, reusable portal families
+before expanding the downstream pipeline. Report distinct employers and distinct
+source references for each dated observation set. Keep ambiguous names outside
+the verified population. Count verified portals, exact matches to a hint, other
+verified vacancies, registered recipes, successful complete rechecks and stops
+separately. Mark unattempted or inconclusive stages explicitly. Individual
+originals divided by all sensor rows do not establish coverage. Report a partial
+revisit separately from a completed inventory. Preserve the dedicated status
+view and plan a left navigation entry with the existing three health states.
+
+A family needs directly observed delegation from at least two independent
+in-scope employers before reuse work. Provider documentation, repeated captures
+of one tenant and application links cannot establish that evidence. Require the
+exact observed feed link, tenant and independent access approval. Legacy parser
+outputs are candidates only. Empty output, truncation, duplicate entries and
+filtered or malformed data cannot establish a complete list or a disappearance.
+
+In the offline experiment only, distinguish a directory root from an observed
+permanent redirect to its own `/de/` page. Preserve both identities and verify
+the exact effective canonical URL. Recheck unique directory ownership, named
+landing, legal notice, exact location and the listed employer on each run.
+Do not persist a redirect as authorization. Keep every approved transport,
+privacy, policy and budget check. Test two active jobs, a complete recheck,
+incomplete and failed observations, then a separately proven one-job list.
+Restrictions retain the prior snapshot and stop automatic retries.

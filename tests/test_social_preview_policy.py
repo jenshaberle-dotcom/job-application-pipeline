@@ -1,5 +1,5 @@
 """Negative matrix and integration with existing Preview verification, offline only."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 from tempfile import TemporaryDirectory
 import sqlite3
 from dataclasses import replace
@@ -69,12 +69,44 @@ def inventory():
                                   'Wir suchen in Hannover. Bewerbungsfrist: 31.01.2027.'))}
 
 
-def cycle(c,day,data):
+SEED=(NAME,PLACE,HOME)
+DIRECTORY={(NAME,PLACE):HOME}
+DE=HOME+'de/'
+LEGAL=HOME+'impressum/'
+BOARD=HOME+'stellenangebote/'
+SECOND=HOME+'stellen/erzieher-gruppe-xyz/'
+
+
+def redirected(two=False,code=301):
+    data=inventory()
+    data[HOME]=response(status=code,locations=('/de/',))
+    links=LINKS.replace('href="impressum/','href="/impressum/')
+    data[DE]=response(document(DE,body=f'<h1>{NAME}</h1>'+links))
+    data[LEGAL]=response(document(LEGAL,body=f'<h1>Impressum</h1><address>{NAME} · {PLACE}</address>'))
+    if two:
+        data[SECOND]=response(data[JOB].body.replace(JOB.encode(),SECOND.encode()))
+        card=f'<a href="{SECOND}">Erzieher (m/w/d)</a><p>In Hannover</p>'.encode()
+        data[BOARD]=response(data[BOARD].body.replace(b'1 Stellenangebote',b'2 Stellenangebote')
+                             .replace(b'</body>',card+b'</body>'))
+    return data
+
+
+def cycle(c,day,data,*,pilot=False):
     session=reader(data,day=day)
     session.reader=session
     stamp=members.datetime(day.year,day.month,day.day,10).astimezone()
     status=dict(model=[],verified=0,errors=[])
-    with patch.object(members,'Session',return_value=session),patch.object(
+    strict=members.observe
+
+    def observe(s,url):
+        # Test-only seam. Preserve the strict reparse at the actual destination.
+        if url==HOME:
+            verified=lab.bind_landing(s,SEED,DIRECTORY)
+            url=verified.effective
+        return strict(s,url)
+
+    adapter=patch.object(members,'observe',observe) if pilot else nullcontext()
+    with adapter,patch.object(members,'Session',return_value=session),patch.object(
             members,'BoardPage',lab.PilotPage),patch.object(members.daily,'now',return_value=stamp):
         members.daily.setup(c)
         with c:
@@ -332,6 +364,144 @@ Disallow: /verein/
             self.assertEqual(state['inventory'],prior['inventory'])
             self.assertEqual(state['current'],{})
             self.assertEqual(jobs,[])
+
+    def test_exact_permanent_root_rebinds_without_rewriting_document_or_seed(self):
+        for code in (301,308):
+            data=redirected(code=code)
+            s=reader(data)
+            proof=lab.bind_landing(s,SEED,DIRECTORY)
+            self.assertEqual(proof,lab.Landing(SEED,HOME,code,DE,DE,LEGAL))
+            self.assertEqual(s.requests,4)
+            self.assertEqual(s.page(DE).source.encode(),data[DE].body)
+            self.assertEqual(s.page(HOME).canonical_refs,[DE])
+            self.assertRaises(Blocked,lab.bind_landing,s,SEED,DIRECTORY)
+            # A receipt has no authority to authorize another observation.
+            self.assertRaises(Blocked,lab.bind_landing,proof,SEED,DIRECTORY)
+
+    def test_ambiguous_directory_or_different_tenant_stops_before_board(self):
+        for rows in ({}, {SEED:HOME}, {SEED[:2]:None}, {**DIRECTORY,('Fremd e. V.',PLACE):HOME},
+                     {**DIRECTORY,(NAME,'30159 Hannover'):'https://anderer-verein.de/'},
+                     {(NAME,PLACE):'https://anderer-verein.de/'}):
+            s=reader(redirected())
+            self.assertRaises(Blocked,lab.bind_landing,s,SEED,rows)
+            self.assertEqual(s.requests,0)
+        for url,old,new in [
+            (DE,NAME,'Beispielverein II e. V.'),(DE,'</h1>','</h1><h1>Fremd e. V.</h1>'),
+            (DE,'/impressum/','https://fremd.de/impressum/'),
+            (DE,'/stellenangebote/','/fremd/stellenangebote/'),
+            (DE,'/stellenangebote/','https://jobs.beispielverein.de/stellenangebote/'),
+            (DE,'<h1>','<h1 hidden>'),(LEGAL,'<body>','<body aria-hidden="true">'),
+            (LEGAL,'</html>',''),(LEGAL,NAME,'Fremd e. V.'),(LEGAL,PLACE,'30159 Hannover'),
+            (LEGAL,'</address>','</address><address>Fremd e. V.</address>'),
+            (LEGAL,'</address>','</address> und Fremd e. V.')]:
+            with self.subTest(target=url,change=new):
+                data=redirected()
+                data[url]=response(data[url].body.replace(old.encode(),new.encode()))
+                s=reader(data)
+                self.assertRaises(Blocked,lab.bind_landing,s,SEED,DIRECTORY)
+                self.assertNotIn(BOARD,s.pages)
+                self.assertTrue(s.stopped)
+                self.assertRaises(Blocked,s.page,BOARD)
+
+    def test_alias_needs_positive_identity_not_only_a_valid_transport(self):
+        for case in ('temporary','missing','wrong_canonical','alternate','blocked','incomplete','wrong_og'):
+            data=redirected()
+            if case=='temporary':
+                data[HOME]=response(status=302,locations=(DE,))
+            elif case=='missing':
+                data[POLICY]=response(status=404)
+            elif case=='wrong_canonical':
+                data[DE]=response(data[DE].body.replace(DE.encode(),HOME.encode()))
+            elif case=='alternate':
+                data[HOME]=response(status=301,locations=('/startseite/',))
+                data[HOME+'startseite/']=response(document(HOME+'startseite/'))
+            elif case=='blocked':
+                data[POLICY]=response(DIRECT+b'Disallow: /de/$',mime='text/plain')
+            elif case=='incomplete':
+                data[HOME]=replace(data[HOME],complete=False)
+            else:
+                og=f'<meta property="og:url" content="{HOME}">'.encode()
+                data[DE]=response(data[DE].body.replace(b'</head>',og+b'</head>'))
+            s=reader(data)
+            self.assertRaises(Blocked,lab.bind_landing,s,SEED,DIRECTORY)
+            self.assertNotIn(BOARD,s.pages)
+
+    def test_root_binding_cannot_confirm_wrong_job_or_mixed_board(self):
+        for old,new in [(NAME,'Beispielverein II e. V.'),('"sameAs": "'+HOME,'"sameAs": "'+DE),
+                        ('"postalCode": "30165"','"postalCode": "99999"'),
+                        ('2027-01-31','2025-01-31'),(JOB,SECOND)]:
+            with self.subTest(change=new),TemporaryDirectory(prefix='JAP-Social-QA-') as temp,closing(
+                    sqlite3.connect(Path(temp)/'fixture.sqlite3')) as c:
+                data=redirected()
+                self.assertIn(old.encode(),data[JOB].body)
+                data[JOB]=response(data[JOB].body.replace(old.encode(),new.encode()))
+                status,sources,jobs=cycle(c,DAY,data,pilot=True)
+                self.assertFalse(sources[0]['registered'])
+                self.assertIsNone(sources[0]['delta'])
+                self.assertEqual((status['verified'],jobs),(0,[]))
+
+    def test_redirect_backend_reuse_and_inventory_requires_positive_full_snapshot(self):
+        with TemporaryDirectory(prefix='JAP-Social-QA-') as temp,closing(
+                sqlite3.connect(Path(temp)/'fixture.sqlite3')) as c,patch.object(
+                    members.daily.research,'choose_local',side_effect=OSError('offline')):
+            for step in range(5):
+                data=redirected(two=step<4)
+                if step==2:
+                    data[BOARD]=response(data[BOARD].body.split(b'<a href="'+SECOND.encode())[0]+b'</body></html>')
+                if step==3:
+                    # Duplicate rows make the whole list ambiguous.
+                    data[BOARD]=response(data[BOARD].body.replace(SECOND.encode(),JOB.encode()))
+                status,sources,jobs=cycle(c,DAY+timedelta(days=step),data,pilot=True)
+                source,=sources
+                state,=members.records(c).values()
+                self.assertTrue(source['registered'],status['errors'])
+                self.assertEqual(state['seed'],list(SEED))
+                self.assertEqual(state['recipe']['board'],BOARD)
+                self.assertNotIn(DE,state['recipe'].values())
+                self.assertEqual(status['member_runs'][0]['reused'],step>0)
+                self.assertEqual(len(state['snapshot']),1 if step==4 else 2)
+                if step<2:
+                    self.assertEqual(len(jobs),2)
+                    self.assertEqual(state['status'],'grün')
+                    self.assertEqual(state['delta'],dict(baseline=step==0,added=0,changed=0,missing=0))
+                    last=state['complete_at']
+                elif step<4:
+                    self.assertEqual(len(jobs),1 if step==2 else 0)
+                    self.assertIsNone(state['delta'])
+                    self.assertEqual(state['complete_at'],last)
+                    self.assertEqual(len(state['inventory']),2)
+                    self.assertNotEqual(state['status'],'grün')
+                else:
+                    self.assertEqual(state['delta'],dict(baseline=False,added=0,changed=0,missing=1))
+                    self.assertEqual(len(jobs),1)
+                    self.assertEqual(jobs[0]['source_url'],JOB)
+
+    def test_incomplete_transfer_or_changed_tenant_preserves_snapshot_and_hold(self):
+        for change in ('transfer','tenant','hop','forbidden'):
+            with self.subTest(change=change),TemporaryDirectory(prefix='JAP-Social-QA-') as temp,closing(
+                    sqlite3.connect(Path(temp)/'fixture.sqlite3')) as c,patch.object(
+                        members.daily.research,'choose_local',side_effect=OSError('offline')):
+                cycle(c,DAY,redirected(two=True),pilot=True)
+                before,=members.records(c).values()
+                data=redirected(two=True)
+                if change=='transfer':
+                    data[SECOND]=replace(data[SECOND],complete=False)
+                elif change=='tenant':
+                    data[LEGAL]=response(data[LEGAL].body.replace(NAME.encode(),b'Fremd e. V.'))
+                elif change=='hop':
+                    data[HOME]=response(status=301,locations=('https://other.de/de/',))
+                else:
+                    data[POLICY]=response(DIRECT+b'Disallow: /de/$',mime='text/plain')
+                status,_,jobs=cycle(c,DAY+timedelta(days=1),data,pilot=True)
+                after,=members.records(c).values()
+                self.assertEqual(after['status'],'rot')
+                self.assertEqual(jobs,[])
+                self.assertEqual(len(after['snapshot']),2)
+                for field in ('recipe','inventory','snapshot','complete_at','success'):
+                    self.assertEqual(after[field],before[field])
+                self.assertIsNone(after['delta'])
+                status,_,_=cycle(c,DAY+timedelta(days=2),redirected(),pilot=True)
+                self.assertEqual(status['member_runs'],[])
 
     def test_isolation_from_shipped_code(self):
         root=Path(__file__).resolve().parents[1]

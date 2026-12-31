@@ -280,5 +280,12 @@ flowchart LR
     Recheck -->|Allowed| Page
     Gate -->|Direct| Page{Canonical and unchanged link resolution?}
     Page -->|No| Stop
-    Page -->|Yes| QA[Fixture-only identity and reuse tests]
+    Page -->|Yes| Bind{Directory owner and effective page agree?}
+    Bind -->|No| Stop
+    Bind -->|Yes| QA[Fixture-only legal notice and job identity checks]
+    QA -->|First complete observation| Baseline[Record initial inventory]
+    QA -->|Partial or failed| Stop
+    Baseline --> Again[Reobserve directory and original route]
+    Again -->|Verified complete replay| Compare[Compare stable job identities]
+    Again -->|Unconfirmed| Stop
 ```

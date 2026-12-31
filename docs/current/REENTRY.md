@@ -30,8 +30,10 @@ for testing only. After relevant validated iterations update the isolated Previe
 protect unsaved input, verify process ownership and preserve the working rollback.
 
 The current evaluation limits supersede earlier session caps and waiting periods.
-Count all work including closeout. Allow at most four sessions, each up to 120
-minutes, and eight hours total per Europe/Berlin day. After a secured closeout
+Count all work including closeout. From 2026-12-31 the session count is
+uncapped. Keep each session within 120 minutes and the Europe/Berlin day
+within eight hours total. Product request limits and blocked sources remain
+independent of the number of sessions. After a secured closeout
 resume without a mandatory wait if all limits permit. Limit account-wide daily
 consumption to exactly 100/7 percentage points of weekly quota, shared flexibly
 across sessions, and preserve at least 30% weekly reserve. Check before and after
