@@ -217,9 +217,13 @@ internal static class SocialDesktop
     {
         if (uri.HostNameType != UriHostNameType.Dns || uri.IsLoopback || uri.AbsoluteUri != url
             || !Regex.IsMatch(url, @"\Ahttps://[a-z0-9.-]+\.[a-z]{2,}/[A-Za-z0-9_.*()+~%/-]+(?:\?[A-Za-z0-9_.~%=&+-]+)?\z")
-            || uri.AbsolutePath.Contains("//") || Regex.IsMatch(url, @"%(?![89A-Fa-f][A-Fa-f0-9]|20)"))
+            || uri.AbsolutePath.Contains("//"))
             return false;
-        return true;
+        if (!Regex.IsMatch(url, @"%(?![89A-Fa-f][A-Fa-f0-9]|20)")) return true;
+        // Match the reader's child slug only. Never decode or rewrite the signed URL.
+        return uri.Query.Length == 0 && !url.Contains('?')
+            && Regex.IsMatch(uri.AbsolutePath,
+                @"\A/(?:[A-Za-z0-9_.~()+-]+/)*[A-Za-z0-9_-]+(?:(?:\*|%2[Aa])[A-Za-z0-9_-]+)+/?\z");
     }
 
     static async Task ShowComparison(CoreWebView2Environment env, Form parent, string url, byte[] body)
