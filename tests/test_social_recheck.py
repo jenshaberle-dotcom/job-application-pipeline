@@ -1,5 +1,6 @@
 from datetime import datetime, timezone, timedelta
-from http.client import HTTPConnection
+from http.client import HTTPResponse
+from socket import create_connection
 from pathlib import Path
 import sqlite3
 import json
@@ -41,28 +42,45 @@ class RecheckTests(unittest.TestCase):
         self.assertEqual(refresh_one(self.db, self.selection()), 'review')
         self.assertIsNone(preview_payload(self.conn)['job_readiness'][0]['source_url'])
 
-    @patch('scripts.social_preview_server.refresh_one', return_value='verified')
-    def test_post_is_local_only_and_rate_limited(self, refresh):
+    def post(self, http, data, *, origin=None):
+        host = f'127.0.0.1:{http.server_port}'
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        headers = (f'POST /api/v1/product-v1/recheck HTTP/1.1\r\nHost: {host}\r\n'
+                   f'Origin: {origin or "http://" + host}\r\nX-JAP-Action: recheck\r\n'
+                   f'Content-Type: application/json\r\nContent-Length: {len(body)}\r\n'
+                   'Connection: close\r\n\r\n')
+        # A header-only rejection can close before HTTPConnection's second
+        # write reaches Windows. Send the small fixture in one loopback write.
+        with create_connection(('127.0.0.1', http.server_port), timeout=3) as sock:
+            sock.sendall(headers.encode('ascii') + body)
+            with HTTPResponse(sock) as response:
+                response.begin()
+                response.read()
+                # An error status can precede release of the mutation lock.
+                # Wait for server EOF before issuing the next serial request.
+                self.assertEqual(sock.recv(1), b'')
+                return response.status
+
+    @patch('scripts.social_preview_server.find_direct', return_value=(None, []))
+    def test_post_is_local_only_and_rate_limited(self, find):
+        self.seed()
+        second = self.selection('Second')
+        before = list(self.conn.iterdump())
         (self.db.parent/'assets').mkdir()
         with server(self.db.parent, self.db) as http:
             worker = Thread(target=http.serve_forever, daemon=True)
             worker.start()
-            def post(origin, data=json.dumps(self.selection())):
-                conn = HTTPConnection('127.0.0.1', http.server_port, timeout=3)
-                try:
-                    conn.request('POST', '/api/v1/product-v1/recheck', data,
-                                 {'Origin': origin, 'X-JAP-Action': 'recheck', 'Content-Type':'application/json'})
-                    return conn.getresponse().status
-                finally:
-                    conn.close()
             try:
-                origin = 'http://127.0.0.1:' + str(http.server_port)
-                self.assertEqual(post('https://other.example'), 403)
+                self.assertEqual(self.post(http, second, origin='https://other.example'), 403)
                 for invalid in (b'', b'url=arbitrary', b'{}', b'{"key":1}', b'x'*257):
-                    self.assertEqual(post(origin,invalid),400)
-                self.assertEqual(post(origin), 200)
-                self.assertEqual(post(origin), 429)
-                refresh.assert_called_once_with(self.db,self.selection())
+                    with self.subTest(length=len(invalid)):
+                        self.assertEqual(self.post(http, invalid), 400)
+                find.assert_not_called()
+                self.assertEqual(list(self.conn.iterdump()), before)
+                self.assertEqual(self.post(http, second), 200)
+                self.assertEqual(self.post(http, self.selection('Titel')), 429)
+                self.assertEqual(find.call_count, 1)
+                self.assertEqual(find.call_args.args[2], 'BA2')
             finally:
                 http.shutdown()
                 worker.join()
@@ -118,24 +136,15 @@ class RecheckTests(unittest.TestCase):
         with server(self.db.parent,self.db) as http:
             worker = Thread(target=http.serve_forever,daemon=True)
             worker.start()
-            def post(body):
-                client = HTTPConnection('127.0.0.1',http.server_port,timeout=3)
-                try:
-                    client.request('POST','/api/v1/product-v1/recheck',json.dumps(body),
-                                   {'Content-Type':'application/json','X-JAP-Action':'recheck',
-                                    'Origin':f'http://127.0.0.1:{http.server_port}'})
-                    return client.getresponse().status
-                finally:
-                    client.close()
             try:
-                self.assertEqual(post(dict(second,url='https://example.org')),400)
-                self.assertEqual(post(dict(second,version=third['version'])),409)
+                self.assertEqual(self.post(http, dict(second,url='https://example.org')),400)
+                self.assertEqual(self.post(http, dict(second,version=third['version'])),409)
                 with patch('scripts.social_preview_server.preview_payload',
                            return_value={'job_readiness':preview_payload(self.conn)['job_readiness'][::-1]}):
-                    self.assertEqual(post(second),409)
+                    self.assertEqual(self.post(http, second),409)
                 self.conn.execute("UPDATE social_reviews SET reason='changed' WHERE ref='BA3'")
                 self.conn.commit()
-                self.assertEqual(post(third),409)
+                self.assertEqual(self.post(http, third),409)
                 lookup.assert_not_called()
             finally:
                 http.shutdown()
