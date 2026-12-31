@@ -196,3 +196,27 @@ results remain separate. A functioning UI alone is insufficient.
 
 Do not activate the historical factory or grant new network authority through
 stored data. A partial run cannot establish market completeness or expiry.
+
+### Local Preview rotation and evidence
+
+Persist the outstanding order across launches. Rebind each member against the
+fresh directory before network access. A saved key or a local model choice never
+grants access. Separate unseen, inconclusive, fully checked without registration,
+blocked, registered and excluded hints. Report attempt, next eligible day, coverage
+and restrictions separately from the registration state. Do not retry a blocked
+host through a renamed entry.
+
+The initial limit is four batches per local day, at least five minutes apart
+while the desktop is open. A batch checks at most four employer targets including
+at most two directory members. Reserve capacity for both due routes and discovery.
+Delay inconclusive unregistered retries for a week. Limit each member session to
+14 requests, 4 MB and the reader's 40-second deadline. The daily planner may
+ask local Qwen for at most two choices among observed labels. Never wake the host.
+
+Check at most five detail candidates per member visit and rotate the remainder.
+Require current first-party list membership, matching legal identity, title,
+place and corroborated dates. A consistent explicit future closing date in both
+structured and visible evidence can demonstrate freshness without a known start.
+A role outside SOCIAL may prove an employer route only. Keep it out of matching
+and ranking. A positively empty board alone cannot register a route. Neither a
+partial window nor an aging advert establishes a disappearance.

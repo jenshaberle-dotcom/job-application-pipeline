@@ -189,9 +189,10 @@ type ProductPayload = {
     member_runs?:Array<{requests:number;reused:boolean}>;
     member_eligible?:number; pending?:number; resume_at?:string|null;
     model?:Array<{stage:string; choices:number; choice:number|null}>;
-    hints:Array<{employer:string;place:string;homepage:string;checked:string}>;
+    coverage?:Record<"unseen"|"open"|"checked"|"registered"|"blocked"|"excluded",number>;
+    hints:Array<{employer:string;place:string;homepage:string;checked:string;stage?:string;due?:string|null}>;
     sources:Array<{id:string; employer:string;office:string;success:string|null;due:string|null;status:string;
-      kind?:string; registered?:boolean; complete_at?:string; seen?:number;
+      kind?:string; registered?:boolean; complete_at?:string; seen?:number; inspected?:number; social?:number; portal_hint?:string;
       count:number|null;previous:number;error:string;attempt:string;version:number;
       last_items?:Array<{number:string;title:string;city:string}>;
       delta:null|{baseline?:boolean;added:number;changed:number;missing:number}}>;
@@ -814,15 +815,19 @@ function desktopMessages() {
 function DailySources({daily}:{daily:ProductPayload["daily"]}) {
   const fmt = (v?: string|null) => v ? new Date(v).toLocaleString("de-DE") : "offen";
   if (!daily) return <p>Noch kein Tageslauf gespeichert.</p>;
+  const labels:Record<string,string> = {unseen:"Ungesehen",open:"Offen",checked:"Geprüft",registered:"Registriert",blocked:"Gesperrt",excluded:"Außerhalb der Auswahl"};
+  const coverage = daily.coverage;
   return <section aria-label="Connectoren und Tageslauf" className="ow-stack">
     <h2>Connectoren · Arbeitgeber und Landesportal</h2>
     <p>Start {fmt(daily.start)} · {daily.end ? "Ende " + fmt(daily.end) : "Lauf ohne Abschluss · " + (daily.phase || "offen")}
       {" · "}Nächster Tageslauf {daily.due} bei geöffneter App, sonst beim nächsten Start.</p>
     <p>BA-Hinweise {daily.ba ?? "offen"} · {daily.ba_baseline ? "Erstbestand" : "neu " + (daily.new_ba ?? "offen")} · Verzeichniseinträge {daily.members ?? "offen"}
-      {" · "}{daily.member_baseline ? "Erstbestand" : "neu " + (daily.new_members ?? "offen")} · Land · Wiederverwendete Wege {daily.reused ?? "offen"} · Zurückgestellt {daily.deferred ?? "offen"}</p>
+      {" · "}{daily.member_baseline ? "Erstbestand" + (daily.new_members ? " · danach neu " + daily.new_members : "") : "neu " + (daily.new_members ?? "offen")} · Land · Wiederverwendete Wege {daily.reused ?? "offen"} · Zurückgestellt {daily.deferred ?? "offen"}</p>
     {daily.member_runs && <p>Verzeichnis · Kandidaten {daily.member_eligible} · Prüfversuche {daily.member_runs.length} · wiederverwendet {daily.member_runs.filter(run=>run.reused).length}
       {" · "}HTTP-Abrufe der Arbeitgeberseiten {daily.member_runs.reduce((n,run)=>n+run.requests,0)}</p>}
-    {!!daily.pending && <p role="status">Noch fällige Prüfwege {daily.pending} · {daily.resume_at?"Fortsetzung ab "+fmt(daily.resume_at):"Prüfung zurückgestellt"}</p>}
+    {coverage && <p>Verzeichnis · Ungesehen {coverage.unseen} · Offen {coverage.open} · Geprüft ohne Rezept {coverage.checked}
+      {" · "}Gesperrt {coverage.blocked} · Registriert {coverage.registered} · Außerhalb der Auswahl {coverage.excluded}</p>}
+    {!!daily.pending && <p role="status">Fällige Prüfwege und Erstprüfungen {daily.pending} · {daily.resume_at?"Fortsetzung ab "+fmt(daily.resume_at):"Prüfung zurückgestellt"}</p>}
     <p>Lokales Qwen · {daily.model?.map(m => m.stage + " " + (m.choice == null ? "ohne gültige Antwort" : "Auswahl " + (m.choice+1) + " von " + m.choices)).join(" · ") || "kein Aufruf"}</p>
     {!!daily.errors?.length && <p role="alert">{daily.errors.join(" · ")}</p>}
     <p>Nur vollständig geprüfte Listen liefern Änderungen. „Verschwunden“ bezieht sich auf die letzte vollständige Liste. Fehlende Prüfung bleibt offen.</p>
@@ -830,8 +835,9 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
     {daily.sources.map(src => <article key={src.id} className="social-sources" style={{overflowWrap:"anywhere"}}>
       <h3><span style={{color:src.status==="grün"?"#70e2bc":src.status==="rot"?"#ff9696":"#fbd079"}}>● {src.status}</span> · {src.employer}</h3>
       <p>{src.kind || "Land"} · {src.registered===false ? "Hinweis ohne Rezept" : "Prüfweg"} · {src.office} · v{src.version} · {src.id.slice(0,12)}</p>
+      {src.portal_hint && <p>Karriereseite beobachtet · {src.portal_hint} · Stellenliste und Originale offen</p>}
       <p>Versuch {fmt(src.attempt)} · {src.kind?"Letzte bestätigte Stelle":"Letzter Erfolg"} {fmt(src.success)} · Fällig {src.due ?? "gesperrt"}</p>
-      {src.kind && <p>Letzte vollständige Liste {fmt(src.complete_at)} · erkannte Anzeigen beim letzten Listenabruf {src.seen ?? "offen"}</p>}
+      {src.kind && <p>Letzte vollständige Liste {fmt(src.complete_at)} · erkannte Anzeigen beim letzten Listenabruf {src.seen ?? "offen"} · Details geprüft {src.inspected ?? "offen"} · aktuell für SOCIAL bestätigt {src.social ?? "offen"}</p>}
       <p>Aktuell bestätigt {src.count ?? "offen"} · {src.delta?.baseline ? "Erstbestand" : <>Neu {src.delta?.added ?? "–"} · Geändert {src.delta?.changed ?? "–"} · Verschwunden {src.delta?.missing ?? "–"}</>}</p>
       {src.error && <p>{src.error} · Letzter gespeicherter Bestand {src.previous}</p>}
       {!!src.last_items?.length && <details><summary>Letzter Stand · derzeit unbestätigt</summary>
@@ -839,7 +845,7 @@ function DailySources({daily}:{daily:ProductPayload["daily"]}) {
       </details>}
     </article>)}
     <details className="social-sources"><summary>Mitgliederverzeichnis · {daily.hints.length} Arbeitgeberhinweise · Prüfstand siehe oben</summary>
-      {daily.hints.map(h => <p key={h.employer+"|"+h.place}>{h.employer} · {h.place} · {h.homepage} · {fmt(h.checked)}</p>)}
+      {daily.hints.map(h => <p key={h.employer+"|"+h.place}>{h.employer} · {h.place} · {h.homepage} · Verzeichnisstand {fmt(h.checked)} · {labels[h.stage ?? ""] || "Offen"}{h.due && " · fällig ab " + h.due}</p>)}
     </details>
   </section>;
 }

@@ -201,3 +201,234 @@ class ReadOnlyObservation(TestCase):
         self.assertFalse(m.due({'key':failure},'2027-01-01'))
         next_full=m.merge(SEED,partial,stamp,(recipe,revised,True,1))
         self.assertEqual(next_full['delta'],dict(missing=1,added=0,changed=1,baseline=False))
+
+    def structured(self):
+        addr={'@type':'PostalAddress','addressLocality':'Hannover','postalCode':'30165','addressCountry':'DE'}
+        posting={'@context':'https://schema.org','@type':'JobPosting','url':JOB,'title':TITLE,
+                 'datePosted':'2026-10-10','validThrough':'2027-01-15',
+                 'hiringOrganization':{'@type':'Organization','name':NAME,'sameAs':PORT},
+                 'jobLocation':{'@type':'Place','address':addr}}
+        self.pages[LIST]=wrap(LIST,'1 Stellenangebote',anchor(IMPRINT,'Impressum')+
+                              anchor(JOB,TITLE)+'<span>In Hannover</span>')
+        self.pages[JOB]=wrap(JOB,TITLE,anchor(IMPRINT,'Impressum')+anchor(LIST,'Alle Stellenangebote')+
+            '<script type="application/ld+json">'+json.dumps(posting,ensure_ascii=False)+'</script>'+
+            'Wir suchen in Hannover. Bewerbungsfrist: 15.01.2027.')
+
+    def test_explicit_deadline_no_assumed_start_or_age_expiry(self):
+        from src.search_intelligence import social_members as m
+        self.structured()
+        recipe,items,complete,total=self.read()
+        self.assertEqual((complete,total),(True,1))
+        job,=items.values()
+        self.assertEqual((job['start'],job['deadline']),('','2027-01-15'))
+        self.assertTrue(m.current_item(job,job['number'],recipe,TODAY))
+        self.assertFalse(m.current_item(job,job['number'],recipe,date(2027,1,15)))
+
+    def test_deadline_and_structured_contradictions_never_prove_absence(self):
+        self.structured()
+        good=self.pages[JOB]
+        for source,target in [('15.01.2027','14.01.2027'),('2027-01-15','2026-11-20'),
+                              ('2026-10-10','2027-01-01'),('Bewerbungsfrist','Eintritt'),
+                              ('Wir suchen','Stelle bereits besetzt'),('30165','10115'),(NAME,'Dritter Verein'),
+                              ('"title":','"title":"Alt","title":'),('"url": "'+JOB+'"','"url":"https://evil.de/"'),
+                              ('</script>','</script><div itemprop="title">Konflikt</div>'),
+                              ('</script>','</script><script type="application/ld+json">{}</script>'),
+                              ('15.01.2027','15.01.2027. Bewerbungsschluss: 12.12.2026')]:
+            self.assertIn(source,good)
+            self.pages[JOB]=good.replace(source,target)
+            self.assertEqual(self.read()[:3],(None,{},False),source)
+
+    def test_member_vacancy_is_not_social_or_formal_evidence(self):
+        from src.search_intelligence import social_members as m
+        self.structured()
+        for u in (JOB,LIST):
+            self.pages[u]=self.pages[u].replace(TITLE,'Hausmeister (m/w/d)')
+        result=self.read()
+        self.assertTrue(result[2])
+        stamp=m.datetime(2026,12,31,9).astimezone()
+        state=m.merge(SEED,{},stamp.isoformat(),result)
+        jobs=[]
+        data=dict(sources=[])
+        with patch.object(m,'records',return_value={m.key_for(SEED):state}):
+            m.project(None,data,jobs,stamp)
+        self.assertEqual(jobs,[])
+        src,=data['sources']
+        self.assertEqual((src['registered'],src['count'],src['social']),(True,1,0))
+
+    def test_empty_article_and_unrelated_donation_appeal(self):
+        from src.search_intelligence import social_members as m
+        empty='<article>Zur Zeit haben wir keine Stellenausschreibung.</article>'
+        aside='<aside>Spenden. Wir suchen Unterstützung.</aside>'
+        body=wrap(LIST,'Stellenausschreibungen',anchor(IMPRINT,'Impressum')+empty+aside)
+        self.pages[LIST]=body
+        self.assertEqual(self.read()[:3],(None,{},True))
+        for html in [body.replace('Unterstützung','eine Fachkraft'),body.replace('Spenden','Angebote'),
+                     body+' Wir suchen Aushilfen.',body+anchor(JOB,'Neue Stelle'),body+' Mehr laden',
+                     body+anchor(HOME+'job.pdf','PDF'),body+' (m/w/d)',body+' Fehler.']:
+            self.pages[LIST]=html
+            self.assertFalse(self.read()[2],html)
+
+    def test_nested_career_page_without_listing_never_registers(self):
+        from src.search_intelligence import social_members as m
+        nested=HOME+'ueber-uns/karriere/'
+        imprint=anchor(IMPRINT,'Impressum')
+        self.pages[HOME]=wrap(HOME,'Start',imprint+anchor(nested,'Karriere'))
+        self.pages[nested]=wrap(nested,'Ihre Karriere bei uns',imprint+anchor(HOME+'bewerben/','Jetzt bewerben'))
+        with self.assertRaises(m.PortalOnly) as exc:
+            self.read()
+        self.assertEqual(exc.exception.entry,nested)
+        self.assertNotIn(HOME+'bewerben/',[x.args[0] for x in self.s.page.call_args_list])
+        self.pages[nested]=wrap(nested,'Karriere','')
+        with self.assertRaisesRegex(ValueError,'missing delegation'):
+            self.read()
+        self.pages[HOME]=wrap(HOME,'Start',imprint+anchor(HOME+'login/karriere/','Karriere'))
+        with self.assertRaisesRegex(ValueError,'no route'):
+            self.read()
+
+    def test_typographic_dash_preserves_full_legal_identity(self):
+        name='Beispiel - Verein e. V.'
+        self.pages[IMPRINT]=self.pages[IMPRINT].replace(NAME,'Beispiel – Verein e. V.')
+        self.pages[JOB]=self.pages[JOB].replace(NAME,name)
+        self.assertTrue(check(self.s,(name,PLACE,HOME),TODAY,[])[1])
+        self.assertRaises(ValueError,check,self.s,(name.replace('Verein','Verband'),PLACE,HOME),TODAY,[])
+
+    def test_bounded_rotation_rebinds_only_current_candidates(self):
+        from src.search_intelligence import social_members as m
+        raw=[PORT+'stelle-'+str(i) for i in range(13)]
+        inventory={m.sha256(u.encode()).hexdigest():dict(title=TITLE) for u in raw[:2]}
+        state=dict(inventory=inventory)
+        seen=set()
+        for _ in range(4):
+            selected=m.window(raw,state,state)
+            self.assertEqual(selected[:2],raw[:2])
+            self.assertEqual(len(set(selected)),m.LIMIT)
+            seen.update(selected)
+        self.assertEqual(seen,set(raw))
+        self.assertEqual(m.window(raw[-1:],state,state),raw[-1:])
+
+
+class Rotation(TestCase):
+    def setUp(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from src.search_intelligence import social_members as m
+        self.m=m
+        self.path=Path(self.enterContext(TemporaryDirectory(prefix='JAP-Social-QA-')))/'fixture.sqlite3'
+        self.rows={('Test '+str(i)+' e. V.',PLACE):'https://verein-'+str(i)+'.de/' for i in range(12)}
+        self.clock=self.enterContext(patch.object(daily,'now',return_value=m.datetime(2026,12,31,8).astimezone()))
+        self.enterContext(patch.object(daily,'directory'))
+        self.enterContext(patch.object(daily,'members',return_value=self.rows))
+        self.ba=self.enterContext(patch.object(daily,'market'))
+        self.land=self.enterContext(patch.object(daily,'refresh'))
+        self.called=[]
+        def read(s,seed,*args,**kwargs):
+            self.called.append(seed)
+            if len(self.called)==1:
+                raise m.Blocked('robots disallow')
+            return None,{},len(self.called)%2==0,0
+        self.enterContext(patch.object(m,'check',side_effect=read))
+
+    def batch(self,minutes=0):
+        import sqlite3
+        from contextlib import closing
+        from threading import Event
+        self.clock.return_value+=self.m.timedelta(minutes=minutes)
+        with closing(sqlite3.connect(self.path)) as c:
+            status=daily.cycle(c,Event())
+            self.view=daily.project(c,[])
+            return status
+
+    def test_persist_and_rotate_after_reopen_and_rollover(self):
+        first=self.batch()
+        self.assertEqual((first['pending'],len(self.called)),(10,2))
+        self.assertTrue(first['resume_at'])
+        self.assertIsNone(self.batch(4))
+        self.assertNotIn('member_queue',self.view)
+        self.assertEqual(self.view['coverage'],dict(unseen=10,blocked=1,checked=1,excluded=0,registered=0,open=0))
+        remainder=first['member_queue']
+        for n in (2,3,4):
+            batch=self.batch(6)
+            self.assertEqual((batch['batches'],batch['pending']),(n,12-2*n))
+        self.assertTrue(batch['member_baseline'])
+        self.assertEqual(batch['new_members'],0)
+        self.assertIsNone(batch['resume_at'])
+        self.assertIsNone(self.batch(20))
+        self.assertEqual(len(set(self.called)),8)
+        self.assertEqual([self.m.key_for(x) for x in self.called[2:]],remainder[:6])
+        self.ba.assert_called_once()
+        self.land.assert_called_once()
+        self.assertEqual(self.view['coverage']['open'],3)
+        day2=self.batch(1440)
+        self.assertEqual([self.m.key_for(x) for x in self.called[-2:]],remainder[6:8])
+        self.assertEqual(self.ba.call_count,2)
+        self.assertEqual(day2['pending'],6)
+        self.batch(6)
+        self.assertEqual(self.called.count(self.called[0]),1)
+        self.assertEqual(self.called.count(self.called[1]),2)
+
+    def test_blocked_host_stays_out_after_directory_alias_change(self):
+        self.batch()
+        name,place,h=self.called[0]
+        del self.rows[name,place]
+        self.rows['Anderer Name e. V.',place]=h
+        self.batch(1440)
+        hint,=[r for r in self.view['hints'] if r['employer']=='Anderer Name e. V.']
+        self.assertEqual((hint['stage'],hint['due']),('blocked',None))
+        self.assertEqual(sum(x[2]==h for x in self.called),1)
+
+    def test_queue_never_authorizes_a_missing_link(self):
+        first=self.batch()
+        k=first['member_queue'][0]
+        seed,=[s for s in self.m.prospective(self.rows) if self.m.key_for(s)==k]
+        del self.rows[seed[:2]]
+        result=self.batch(6)
+        self.assertNotIn(seed,self.called)
+        self.assertNotIn(k,result['member_queue'])
+        self.assertEqual(self.view['coverage']['excluded'],1)
+
+    def test_oldest_registered_and_discovery_both_get_slots(self):
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(self.path)) as c:
+            daily.setup(c)
+            c.execute('CREATE TABLE preview_member(id TEXT PRIMARY KEY,data TEXT NOT NULL)')
+            known=self.m.prospective(self.rows)[:5]
+            for i,seed in enumerate(known):
+                prev=self.m.merge(seed,{},'2026-12-29T0'+str(i)+':00:00+01:00')
+                prev['recipe']=dict(version=1,imprint=seed[2]+'impressum/',entry=seed[2]+'jobs/',board=seed[2]+'jobs/')
+                c.execute('INSERT INTO preview_member VALUES (?,?)',(self.m.key_for(seed),json.dumps(prev)))
+            c.commit()
+        self.batch()
+        self.assertEqual(self.called[0],known[0])
+        self.assertNotIn(self.called[1],known)
+        self.batch(6)
+        self.assertEqual(self.called[2],known[1])
+        self.assertNotIn(self.called[3],known)
+
+    def test_interrupt_followup_does_not_restart_market(self):
+        import sqlite3
+        from contextlib import closing
+        first=self.batch()
+        first.update(end=None,follow=True,phase='Mitglieder',batches=2)
+        with closing(sqlite3.connect(self.path)) as c:
+            c.execute('UPDATE daily_cycle SET summary=?',(json.dumps(first),))
+            c.commit()
+        third=self.batch(6)
+        self.assertEqual(third['batches'],3)
+        self.ba.assert_called_once()
+        self.assertEqual(len(set(self.called)),4)
+
+    def test_interruption_before_land_keeps_reserved_source(self):
+        import sqlite3
+        from contextlib import closing
+        from threading import Event
+        stop=Event()
+        with closing(sqlite3.connect(self.path)) as c:
+            with patch.object(daily,'refresh',side_effect=lambda *_:stop.set()):
+                self.assertIsNone(daily.cycle(c,stop))
+        self.assertEqual(len(self.called),2)
+        self.ba.assert_not_called()
+        self.batch(1)
+        self.assertEqual(len(self.called),2)
+        self.land.assert_not_called()
+        self.ba.assert_called_once()

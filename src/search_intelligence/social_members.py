@@ -16,14 +16,12 @@ from src.search_intelligence.social_routes import visible
 from src.search_intelligence.social_transport import Blocked, DIRECTORY, endpoint
 
 ROOT = re.compile(r'https://(?:www\.)?[a-z0-9][a-z0-9-]{1,60}\.de/?')
-PORTAL = re.compile(r'/(?:karriere|jobs|arbeiten-bei-uns)/?')
-BOARD = re.compile(r'/(?:[a-z-]+/)?(?:alle-)?(?:stellenangebote|jobs|stellenmarkt|offene-stellen)/?')
+PORTAL = re.compile(r'/(?:(?:ueber-uns|unternehmen|verein)/)?(?:karriere|jobs|arbeiten-bei-uns)/?')
+BOARD = re.compile(r'/(?:[a-z-]+/)?(?:alle-)?(?:stellenangebote|stellenausschreibungen|jobs|stellenmarkt|offene-stellen)/?')
 LEGAL = re.compile(r'/(?:impressum|imprint)/?')
 DATE = r'\d\d\.\d\d\.20\d\d'
 ROLE = re.compile(r'erzieher|sozialarbeit|sozialpädagog|jugendhilfe|pädagogische fachkraft',re.I)
-DENY = re.compile(r'abgelaufen|bereits besetzt|nicht mehr (?:verfügbar|aktuell|vakant)|'
-                  r'bewerbungsschluss|bewerbungsfrist|bewerben sie sich bis|initiativbewerbung',re.I)
-LIMIT = 3
+LIMIT = 5
 
 
 def normalize(link):
@@ -42,6 +40,13 @@ def observe(s,url):
     return parsed
 
 
+class PortalOnly(ValueError):
+    # Informational only. Never authorize a subsequent read from this field.
+    def __init__(self,entry):
+        super().__init__('no unambiguous board')
+        self.entry = entry
+
+
 def routes(s,seed,trace,saved):
     name,place,home = seed
     if (not ROOT.fullmatch(home) or not daily.clean(name) or place[:5] not in daily.land.postal_codes(place[6:]).split()):
@@ -57,9 +62,10 @@ def routes(s,seed,trace,saved):
     if saved and imprint!=saved['imprint']:
         raise ValueError('imprint changed')
     legal = observe(s,imprint)
-    info = visible(legal.source)
+    # Only spaced typographic dashes vary. Keep every word and legal suffix.
+    info = visible(legal.source).replace(' – ',' - ')
     if (legal.title.strip().casefold() not in ('impressum','imprint')
-            or not re.search(r'(?<!\w)'+re.escape(name.casefold())+r'(?!\w)',info)
+            or not re.search(r'(?<!\w)'+re.escape(name.casefold().replace(' – ',' - '))+r'(?!\w)',info)
             or not re.search(r'(?<!\w)'+re.escape(place.casefold())+r'(?!\w)',info)):
         raise ValueError('imprint mismatch')
     choices = {}
@@ -69,7 +75,7 @@ def routes(s,seed,trace,saved):
             continue
         path = endpoint(u).path
         if ((PORTAL.fullmatch(path) or BOARD.fullmatch(path) or path=='/' and public(u)!=root)
-                and re.fullmatch(r'(?:alle |aktuelle )?(?:jobs(?: & karriere)?|karriere|stellenangebote|stellenmarkt|offene stellen)',label,re.I)):
+                and re.fullmatch(r'(?:alle |aktuelle )?(?:jobs(?: & karriere)?|karriere|stellenangebote|stellenausschreibungen|stellenmarkt|offene stellen)',label,re.I)):
             choices[u] = label
     if not choices or len(choices)>5:
         raise ValueError('no route')
@@ -83,17 +89,22 @@ def routes(s,seed,trace,saved):
     if imprint not in page.links:
         raise ValueError('missing delegation')
     board = entry
-    if not BOARD.fullmatch(endpoint(entry).path) or not re.search(r'stellenangebote|offene stellen|stellenmarkt',page.title,re.I):
-        board, = {normalize(u) for u,t in page.links.items()
+    if not BOARD.fullmatch(endpoint(entry).path) or not re.search(r'stellenangebote|stellenausschreibungen|offene stellen|stellenmarkt',page.title,re.I):
+        boards = {normalize(u) for u,t in page.links.items()
                   if normalize(u) and candidate(normalize(u))==public(entry)
                   and BOARD.fullmatch(endpoint(normalize(u)).path)
-                  and re.search(r'stellenangebote|offene stellen|alle jobs',t,re.I)}
+                  and re.search(r'stellenangebote|stellenausschreibungen|offene stellen|alle jobs',t,re.I)}
+        if len(boards)!=1:
+            if PORTAL.fullmatch(endpoint(entry).path) and re.search(r'\b(?:karriere|jobs)\b',page.title,re.I):
+                raise PortalOnly(entry)
+            raise ValueError('no unambiguous board')
+        board, = boards
     recipe = dict(version=1,imprint=imprint,entry=entry,board=board)
     if saved and recipe!=saved:
         raise ValueError('recipe changed')
     listing = page if board==entry else observe(s,board)
     if (imprint not in listing.links or
-            not re.fullmatch(r'(?:[1-9]\d* |alle |aktuelle )?(?:stellenangebote|offene stellen|stellenmarkt|jobs)',listing.title.strip(),re.I)):
+            not re.fullmatch(r'(?:[1-9]\d* |alle |aktuelle )?(?:stellenangebote|stellenausschreibungen|offene stellen|stellenmarkt|jobs)',listing.title.strip(),re.I)):
         raise ValueError('board identity')
     return recipe,listing
 
@@ -144,7 +155,7 @@ def cards(board):
     """Visible title anchors followed by a local description paragraph."""
     result = {}
     host = public(board.url)
-    for m in re.finditer(r'<a\b[^>]{0,900}\bhref="([^"]{1,320})"[^>]*>([^<>]{6,160})</a>\s*(?:</>\s*)?<p\b[^>]*>([^<>]{1,600})</p>',board.source,re.I):
+    for m in re.finditer(r'<a\b[^>]{0,900}\bhref="([^"]{1,320})"[^>]*>([^<>]{6,160})</a>\s*(?:</>\s*)?<(p|span)\b[^>]*>([^<>]{1,600})</\3>',board.source,re.I):
         raw = urljoin(board.url,unescape(m[1]))
         u = normalize(raw)
         label = ' '.join(unescape(m[2]).split())
@@ -153,38 +164,101 @@ def cards(board):
             continue
         if u in result:
             raise ValueError('duplicate route')
-        result[u]=(label,visible(m[3]))
+        result[u]=(label,visible(m[4]))
     return result
 
 
+def metadata(page):
+    # One explicit source, never combine unrelated/mixed JobPostings.
+    if not page.jobs:
+        if page.source.count('JobPosting')!=1:
+            raise ValueError('ambiguous structured posting')
+        return Fields(page.source).values
+    if (len(page.jobs)!=1 or page.source.count('JobPosting')!=1
+            or re.search(r'(?i)\bitem(?:type|prop)\s*=',page.source)):
+        raise ValueError('mixed posting')
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result)!=len(pairs):
+            raise ValueError('duplicate metadata')
+        return result
+    raw, = re.findall(r'''(?is)<script\s+type=["']application/ld\+json["']\s*>(.*?)</script>''',page.source)
+    try:
+        job = json.loads(raw,object_pairs_hook=unique)
+    except RecursionError as exc:
+        raise ValueError('deep metadata') from exc
+    if (job!=page.jobs[0] or job.get('@context')!='https://schema.org' or job['url']!=page.url
+            or 'jobStartDate' in job or 'jobLocationType' in job or 'applicantLocationRequirements' in job
+            or job['hiringOrganization']['@type']!='Organization' or job['jobLocation']['@type']!='Place'):
+        raise ValueError('ambiguous job identity')
+    org,addr = job['hiringOrganization'],job['jobLocation']['address']
+    if (addr['@type']!='PostalAddress' or job['jobLocation'].get('name',addr['addressLocality'])!=addr['addressLocality']
+            or 'validFrom' in job or 'expires' in job or 'employmentUnit' in job
+            or 'startDate' in job or 'endDate' in job):
+        raise ValueError('unresolved posting constraints')
+    if 'description' in job:
+        text = visible(job['description'])
+        if (INACTIVE.search(text) or CLOSING.search(text) or not text or text not in visible(page.source)):
+            raise ValueError('conflicting structured description')
+    result = {'hiringOrganization.name':org['name'],'hiringOrganization.sameAs':org['sameAs'],
+              'title':job['title'],'datePosted':job['datePosted'],'validThrough':job['validThrough']}
+    result.update({'jobLocation.address.'+k:addr[k] for k in ('addressCountry','addressLocality','postalCode')})
+    if any(not isinstance(v,str) or not v.strip() for v in result.values()):
+        raise ValueError('invalid structured values')
+    return result
+
+
+CLOSING = re.compile(r'\b(?:bewerbungsschluss|bewerbungsfrist|bewerben sie sich bis)\b')
+CLOSE_DATE = re.compile(CLOSING.pattern+r'\s*:?\s*(?:zum )?('+DATE+r')\b')
+INACTIVE = re.compile(r'abgelaufen|bereits besetzt|nicht mehr (?:verfügbar|aktuell|vakant|ausgeschrieben)|'
+                      r'initiativbewerbung|zurückgezogen|keine bewerbungen|frist abgelaufen',re.I)
+
+
+def freshness(data,teaser,text,today,days):
+    starts = set(re.findall(r'\b(?:zum|ab) ('+DATE+r')\b',CLOSE_DATE.sub('',teaser)))
+    repeated = set(re.findall(r'\b(?:zum|ab) ('+DATE+r')\b',CLOSE_DATE.sub('',text)))
+    if (days<0 or starts!=repeated or len(starts)>1 or INACTIVE.search(text+' '+teaser)
+            or 'jobStartDate' in data):
+        raise ValueError('contradictory activity')
+    start = next(iter(starts),'')
+    if start and datetime.strptime(start,'%d.%m.%Y').date()<=today:
+        raise ValueError('start needs review')
+    if 'validThrough' in data:
+        limit = date.fromisoformat(data['validThrough'].strip())
+        dates = CLOSE_DATE.findall(text)
+        if (not dates or limit<=today or CLOSING.search(CLOSE_DATE.sub('',text+' '+teaser))
+                or set(dates+CLOSE_DATE.findall(teaser))!={limit.strftime('%d.%m.%Y')}):
+            raise ValueError('closing date not corroborated')
+        return start,limit.isoformat()
+    if not start or days>30 or CLOSING.search(text+' '+teaser):
+        raise ValueError('insufficient activity')
+    return start,''
+
+
 def detail(page,name,recipe,title,teaser,today):
-    if (not daily.clean(title.replace(':',' ')) or page.jobs or page.title.strip()!=title or recipe['imprint'] not in page.links
+    if (not daily.clean(title.replace(':',' ')) or page.title.strip()!=title or recipe['imprint'] not in page.links
             or recipe['board'] not in {normalize(k) for k in page.links}):
         raise ValueError('heading or return link')
-    data = Fields(page.source).values
+    data = metadata(page)
     addr = 'jobLocation.address.'
     city,code = data[addr+'addressLocality'].strip(),data[addr+'postalCode'].strip()
     posted = date.fromisoformat(data['datePosted'].strip())
-    days = (today-posted).days
     text = visible(page.source)
-    starts = set(re.findall(r'\b(?:zum|ab) ('+DATE+r')\b',teaser))
-    start, = starts
-    # With no explicit closing date require a current full list link, recent
-    # publication and independently repeated future start. Never infer a deadline.
+    start,deadline = freshness(data,teaser,text,today,(today-posted).days)
     if (data['title'].strip()!=title or data['hiringOrganization.name'].strip()!=name
             or data['hiringOrganization.sameAs'].strip()!='https://'+public(page.url)+'/'
             or data[addr+'addressCountry'].strip() not in ('Deutschland','DE')
             or code not in daily.land.postal_codes(city).split()
             or not re.search(r'\bin '+re.escape(city.casefold())+r'\b',teaser)
             or not re.search(r'\bin '+re.escape(city.casefold())+r'\b',text)
-            or not 0<=days<=30 or 'validThrough' in data or DENY.search(text+' '+teaser)
-            or datetime.strptime(start,'%d.%m.%Y').date()<=today
-            or set(re.findall(r'\b(?:zum|ab) ('+DATE+r')\b',text))!=starts
-            or not re.search(r'\b(?:suchen|sucht|gesucht)\b',text) or not ROLE.search(title)):
+            or not re.search(r'\b(?:suchen|sucht|gesucht)\b',text)):
         raise ValueError('posting conflict')
     number = sha256(page.url.encode()).hexdigest()
-    return dict(number=number,title=title,city=city,postal=code,posted=posted.isoformat(),start=start,
-                url=page.url,hash=sha256((teaser+'\n'+json.dumps(data,sort_keys=True)).encode()).hexdigest())
+    proof = dict(number=number,title=title,city=city,postal=code,posted=posted.isoformat(),start=start,
+                 url=page.url,hash=sha256((teaser+'\n'+json.dumps(data,sort_keys=True)).encode()).hexdigest())
+    if deadline:
+        proof['deadline'] = deadline
+    return proof
 
 
 def prospective(rows):
@@ -198,16 +272,60 @@ def prospective(rows):
                                      not x[0].casefold().endswith('gmbh'),x[0]))
 
 
-def check(session,seed,today,trace,saved=None,only=None):
+def vacant_board(board):
+    # A separate support/donation appeal is not a vacancy. Ignore prose
+    # there only with one positively empty article and no competing job cues.
+    text = visible(board.source)
+    def absent(value):
+        return re.search(r'\bzur zeit haben wir keine stellenausschreibung\.(?: |$)',value)
+    if not (daily.empty_list(board) or absent(text)):
+        return False
+    if (re.search(r'\b(?:gesucht|bewerbungsfrist|wartung|fehler|suchergebnis|filter aktiv|nächste seite)\b',text)
+            or re.search(r'\([mwd/]+\)',text,re.I) or ROLE.search(text)
+            or any(ROLE.search(label) or re.search(r'\.pdf(?:[#?]|$)|/stellen/|/jobs?/[^#?]+',link,re.I)
+                   for link,label in board.links.items())):
+        return False
+    if re.search(r'\b(?:wir bieten eine stelle|offene positionen|jetzt bewerben|stellenanzeige|jobangebot)\b',text):
+        return False
+    if 'wir suchen' not in text:
+        return True
+    articles = re.findall(r'<article\b[^>]*>(.*?)</article>',board.source,re.S|re.I)
+    appeals = re.findall(r'<aside\b[^>]*>(.*?)</aside>',board.source,re.S|re.I)
+    return (len(articles)==len(appeals)==1 and bool(absent(visible(articles[0])))
+            and 'wir suchen' not in visible(articles[0]) and text.count('wir suchen')==1
+            and 'wir suchen' in visible(appeals[0]) and 'spenden' in visible(appeals[0])
+            and not re.search(r'\b(?:stelle\w*|job\w*|bewerb\w*|fachkraft|teilzeit|vollzeit)\b',visible(appeals[0])))
+
+
+def window(candidates,previous,progress):
+    """Keep two proven SOCIAL identities in view and rotate the remaining slots.
+    SQLite provides hashes/offsets only. Fetch exclusively from today's board.
+    """
+    known = previous.get('inventory',{})
+    preferred = [u for u in candidates if ROLE.search(known.get(
+        sha256(u.encode()).hexdigest(),{}).get('title',''))][:2]
+    rest = [u for u in candidates if u not in preferred]
+    offset = previous.get('offset',0)%len(rest) if rest else 0
+    selected = (rest[offset:]+rest[:offset])[:LIMIT-len(preferred)]
+    progress.update(offset=(offset+len(selected))%len(rest) if rest else 0,
+                    inspected=len(preferred)+len(selected))
+    return preferred+selected
+
+
+def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress=None):
     recipe,board = routes(session,seed,trace,saved)
     links = cards(board)
-    candidates = [u for u,(t,desc) in links.items() if ROLE.search(t) and re.search(DATE,desc)]
+    # Rank SOCIAL first. Other corroborated adverts can establish a
+    # first-party source but cannot enter the SOCIAL shortlist.
+    candidates = sorted(links,key=lambda u:(not ROLE.search(links[u][0]),not re.search(DATE,links[u][1])))
     if only:
-        if only not in candidates:
+        if only not in candidates or not ROLE.search(links[only][0]):
             raise ValueError('not listed')
         candidates = [only]
     elif not saved:
         candidates = daily.rank(candidates[:5],[links[u][0].replace(':',' ') for u in candidates[:5]],trace,'Stellenwahl')+candidates[5:]
+    if not only and progress is not None:
+        candidates = window(candidates,previous or {},progress)
     proofs = {}
     for u in candidates[:LIMIT]:
         page = observe(session,u)
@@ -221,10 +339,10 @@ def check(session,seed,today,trace,saved=None,only=None):
     count = re.fullmatch(r'([1-9]\d*) (?:offene )?Stellenangebote',board.title.strip(),re.I)
     uncertain = bool(re.search(r'''(?i)\brel\s*=\s*["']next|mehr laden|weitere (?:anzeigen|stellen)|'''
                                r'''\bdata-(?:page|offset|load-more)\b''',board.source))
-    empty = (not links and not all_links and not board.jobs and not uncertain and daily.empty_list(board)
-             and not any(ROLE.search(label) for label in board.links.values()))
+    empty = not links and not all_links and not board.jobs and not uncertain and vacant_board(board)
     full = bool(not only and (empty or (count and int(count[1])==len(proofs)==len(links)
-            and set(links)==all_links and not uncertain)))
+            and set(links)==all_links and not uncertain and not board.jobs
+            and not re.search(r"keine (?:offenen )?stellen|filter aktiv|suchergebnis",visible(board.source)))))
     return recipe if proofs or saved else None,proofs,full,len(links)
 
 
@@ -255,6 +373,7 @@ def records(conn):
 def merge(seed,last,stamp,result=None,error='',blocked=False):
     state = dict(last,seed=seed,attempt=stamp,error=error,current={},delta=None,
                  status='rot' if blocked else 'gelb')
+    state.pop('portal_hint',None)
     if result is None or error or blocked:
         return state
     route,observed,complete,seen = result
@@ -281,50 +400,136 @@ def due(states,today):
                    and v['attempt'][:10]<today),key=lambda k:states[k]['attempt'])
 
 
+def domain(seed):
+    return seed[2].removeprefix('https://').removeprefix('www.').rstrip('/')
+
+
+def next_day(state):
+    if state['status']=='rot':
+        return None
+    # Daily for recipes and proven empty lists. Avoid polling inconclusive
+    # unregistered sites every day at the expense of new employers.
+    delay = 1 if state.get('recipe') or state['status']=='grün' else 7
+    return str(date.fromisoformat(state['attempt'][:10])+timedelta(days=delay))
+
+
+def plan(rows,states,day,prior=()):
+    """Persist order only. No stored address or queue id authorizes a request."""
+    from itertools import zip_longest
+    eligible = {key_for(seed):seed for seed in prospective(rows)}
+    held = {domain(s['seed']) for s in states.values() if s['status']=='rot'}
+    fresh = [k for k,v in eligible.items() if k not in states and domain(v) not in held]
+    small = [k for k in fresh if eligible[k][1][6:] in daily.land.SCHAUMBURG]
+    other = sorted(set(fresh)-set(small))
+    order = dict.fromkeys(k for k in prior if k in fresh)
+    order.update((k,None) for pair in zip_longest(small,other) for k in pair if k)
+    known = due(states,day)
+    retry = sorted((k for k,s in states.items() if not s.get('recipe') and k in eligible
+                    and domain(eligible[k]) not in held and next_day(s) and next_day(s)<=day),
+                   key=lambda k:states[k]['attempt'])
+    return eligible,held,list(order),known,retry
+
+
+def backlog(conn,day,status):
+    if not permitted(conn):
+        return 0
+    rows = {(n,p):h for n,p,h in conn.execute("""SELECT employer,place,home FROM directory_hint
+            WHERE checked=(SELECT max(checked) FROM directory_hint)""")}
+    _,_,fresh,known,retry = plan(rows,records(conn),day,status.get('member_queue',()))
+    status['member_queue'] = fresh
+    return len(fresh)+len(known)+len(retry)
+
+
 def refresh(conn,rows,status,*,follow=False):
     if not permitted(conn):
         raise Blocked('not a local preview')
     with conn:
         conn.execute('CREATE TABLE IF NOT EXISTS preview_member(id TEXT PRIMARY KEY,data TEXT NOT NULL)')
     states = records(conn)
-    eligible = {key_for(seed):seed for seed in prospective(rows)}
-    stamp = daily.now()
-    known = due(states,str(stamp.date()))
-    fresh = [k for k in eligible if k not in states]
-    pending = [k for k in eligible if k in states and not states[k].get('recipe')
-               and states[k]['status']!='rot' and states[k]['attempt'][:10]<str(stamp.date())]
-    # A bounded batch of previously confirmed routes and one new public candidate.
-    targets = known[:2]
-    if not follow:
-        if len(targets)<2:
-            targets += (fresh or pending)[:1]
-        status.update(member_eligible=len(eligible),member_fresh=len(fresh))
-    status['member_batch'] = len(targets)
+    day = str(daily.now().date())
+    eligible,held,fresh,known,retry = plan(rows,states,day,status.get('member_queue',()))
+    # One slot for the oldest due recipe, one for discovery. Include a
+    # delayed recheck on every second batch even under sustained arrivals.
+    new = retry[:1]+fresh+retry[1:] if status.get('batches',1)%2==0 else fresh+retry
+    capacity = max(0,8-sum(v['attempt'][:10]==day for v in states.values()))
+    targets = (known[:1]+new[:1]+known[1:]+new[1:])[:min(2,capacity)]
+    status.update(member_eligible=len(eligible),member_queue=fresh,member_batch=len(targets))
     runs = status.setdefault('member_runs',[])
     for k in targets:
         previous = states.get(k,{})
         seed = eligible.get(k)
-        if not seed:
+        if not seed or domain(seed) in held:
             seed = previous['seed']
-            state = merge(seed,previous,daily.now().isoformat(),error='Verzeichniseintrag nicht erneut bestätigt')
+            state = merge(seed,previous,daily.now().isoformat(),error='Verzeichniseintrag nicht erneut bestätigt',
+                          blocked=domain(seed) in held)
             requests = 0
         else:
+            # Reserve before I/O. An interrupted visit must not become a retry loop.
+            reserved = merge(seed,previous,daily.now().isoformat(),error='Prüfung unterbrochen')
+            with conn:
+                conn.execute('INSERT OR REPLACE INTO preview_member VALUES (?,?)',(k,json.dumps(reserved)))
             s = Session()
+            before = len(status['model'])
             try:
-                result = check(s,seed,daily.now().date(),status['model'],previous.get('recipe'))
+                progress = {}
+                result = check(s,seed,daily.now().date(),status['model'],previous.get('recipe'),
+                               previous=previous,progress=progress)
                 state = merge(seed,previous,daily.now().isoformat(),result)
-                status['verified'] += len(result[1])
+                state.update(progress)
+                status['verified'] += sum(bool(ROLE.search(i['title'])) for i in result[1].values())
             except daily.land.ERRORS as exc:
                 restricted = isinstance(exc,Blocked) and str(exc) not in ('time budget','response budget','total byte budget')
                 reason = ('Zugriff oder Seitenidentität gesperrt' if restricted else
                           'Abruf fehlgeschlagen' if isinstance(exc,OSError) else 'Zuordnung nicht bestätigt')
+                reason = {
+                    'policy unclear':'Zugriffsregeln unklar',
+                    'robots disallow':'Automatischer Zugriff untersagt',
+                    'challenge':'Zugangsschranke',
+                    'access restriction':'Zugriff eingeschränkt',
+                    'canonical mismatch':'Seitenidentität nicht bestätigt',
+                    'imprint mismatch':'Impressum und Verzeichnis nicht eindeutig',
+                    'no route':'Kein eindeutiger Karriereweg',
+                    'no unambiguous board':'Keine eindeutige Stellenliste',
+                    'permanent redirect':'Weiterleitung außerhalb des Prüfwegs',
+                }.get(str(exc),reason)
                 state = merge(seed,previous,daily.now().isoformat(),error=reason,blocked=restricted)
+                if isinstance(exc,PortalOnly):
+                    state['portal_hint'] = exc.entry
+                if restricted:
+                    held.add(domain(seed))
+            for step in status['model'][before:]:
+                step['member'] = k
             requests = s.reader.requests
         if state['error']:
             status['errors'].append(seed[0]+' · '+state['error'])
         runs.append(dict(requests=requests,reused=bool(previous.get('recipe')),id=k))
         with conn:
             conn.execute('INSERT OR REPLACE INTO preview_member VALUES (?,?)',(k,json.dumps(state)))
+    status['member_queue'] = [k for k in fresh if k not in targets]
+
+
+def coverage(hints,states,day):
+    latest = max((h['checked'] for h in hints),default='')
+    rows = {(h['employer'],h['place']):h['homepage'] for h in hints if h['checked']==latest}
+    eligible,held,_,_,_ = plan(rows,states,day)
+    totals = dict(unseen=0,open=0,checked=0,blocked=0,registered=0,excluded=0)
+    for h in hints:
+        seed = h['employer'],h['place'],h['homepage']
+        k = key_for(seed)
+        state = states.get(k)
+        if k not in eligible:
+            label = 'excluded'
+        elif domain(seed) in held:
+            label = 'blocked'
+        elif not state:
+            label = 'unseen'
+        elif state.get('recipe'):
+            label = 'registered'
+        else:
+            label = 'checked' if state['status']=='grün' else 'open'
+        totals[label] += 1
+        h.update(stage=label,due=None if label in ('excluded','blocked') else next_day(state) if state else day)
+    return totals
 
 
 def valid_recipe(seed,recipe):
@@ -344,17 +549,26 @@ def valid_recipe(seed,recipe):
 
 def current_item(item,number,recipe,today):
     url = item['url']
+    age = (today-date.fromisoformat(item['posted'])).days
+    start = item['start']
+    valid = (not start or datetime.strptime(start,'%d.%m.%Y').date()>today)
+    fresh = (date.fromisoformat(item['deadline'])>today if item.get('deadline') else bool(start) and age<=30)
     return (recipe.get('version')==1 and normalize(url)==url and candidate(recipe['board'])==public(url)
-            and ROLE.search(item['title']) and item['postal'] in daily.land.postal_codes(item['city']).split()
+            and item['postal'] in daily.land.postal_codes(item['city']).split()
             and number==item['number']==sha256(url.encode()).hexdigest()
-            and 0<=(today-date.fromisoformat(item['posted'])).days<=30
-            and datetime.strptime(item['start'],'%d.%m.%Y').date()>today)
+            and age>=0 and valid and fresh)
 
 
 def project(conn,result,jobs,now):
     used = {j.get('source_url') for j in jobs}
     ids = {j['silver_job_id'] for j in jobs}
-    for key,state in records(conn).items():
+    states = records(conn)
+    hints = result.get('hints',[])
+    result['coverage'] = coverage(hints,states,str(now.date()))
+    bound = {key_for((h['employer'],h['place'],h['homepage'])) for h in hints
+             if h['stage'] not in ('blocked','excluded')}
+    result.pop('member_queue',None)
+    for key,state in states.items():
         seed = state['seed']
         name,place,home = seed
         if key_for(seed)!=key or not ROOT.fullmatch(home):
@@ -365,22 +579,27 @@ def project(conn,result,jobs,now):
         status,error = state['status'],state['error']
         if checked.date()!=now.date() or checked>now:
             active = {}
-            if status!='rot':
+            if status!='rot' and next_day(state)<=str(now.date()):
                 status,error = 'gelb','Prüfung fällig'
+        if hints and key not in bound and status!='rot':
+            active,status,error = {},'gelb','Verzeichniseintrag nicht erneut bestätigt'
         if recipe and not valid_recipe(seed,recipe):
             active,status,error,recipe = {},'rot','Prüfweg ungültig',None
         if active and (not recipe or not all(current_item(v,k,recipe,now.date()) for k,v in active.items())):
             active,status,error = {},'gelb','Erneute Bestätigung erforderlich'
         inventory = state.get('inventory',{})
         result['sources'].append(dict(id=key,version=1,employer=name,attempt=state['attempt'],
-            kind='Verzeichnis',office=recipe['board'] if recipe else home,registered=bool(recipe),
+            kind='Verzeichnis',portal_hint=state.get('portal_hint'),office=recipe['board'] if recipe else home,registered=bool(recipe),
             status=status,error=error,success=state.get('success'),complete_at=state.get('complete_at'),
             count=len(active) if active or status=='grün' else None,previous=len(inventory),
-            seen=state.get('seen'),delta=state['delta'] if status=='grün' else None,
+            social=sum(bool(ROLE.search(i['title'])) for i in active.values()),
+            inspected=state.get('inspected'),seen=state.get('seen'),delta=state['delta'] if status=='grün' else None,
             last_items=[dict(number=k[:10],title=i['title'],city=i['city']) for k,i in inventory.items()
                         if k not in active],
-            due=None if status=='rot' else str(checked.date()+timedelta(days=1))))
+            due=None if status=='rot' else next_day(state)))
         for number,item in active.items():
+            if not ROLE.search(item['title']):
+                continue
             url = item['url']
             row_id = 4_000_000_000+int(number[:12],16)
             if url in used or row_id in ids:
@@ -389,18 +608,19 @@ def project(conn,result,jobs,now):
             ids.add(row_id)
             proof = {'Verzeichnis':DIRECTORY,'Webseite':home,'Impressum':recipe['imprint'],
                      'Karriere':recipe['entry'],'Liste':recipe['board'],'Veröffentlicht':item['posted'],
-                     'Beginn':item['start'],'Frist':'offen','PLZ':item['postal'],
+                     'Beginn':item['start'] or 'offen','Frist':item.get('deadline','offen'),'PLZ':item['postal'],
                      'Anforderungen':'Abschluss und Gleichwertigkeit offen'}
             jobs.append(dict(silver_job_id=row_id,origin='Mitglied',daily_id=key,member_id=number,
                 company_name=name,title=item['title'],city=item['city'],last_checked=state['attempt'],
                 source_url=url,product_readiness_status='exact_match',
                 vacancy_identity=(key,number,url,item['hash']),source_details={'Arbeitgeber':proof},
-                review_reason='Aktuell gelistet · Beginn '+item['start']+' · Bewerbungsfrist offen'))
+                review_reason='Aktuell gelistet · Beginn '+proof['Beginn']+' · Bewerbungsfrist '+proof['Frist']))
 
 
 def reopen(conn,url,key):
     state = records(conn).get(key)
-    if not state or not state.get('recipe'):
+    if (not state or not state.get('recipe') or state.get('status')=='rot'
+            or state['attempt'][:10]!=str(daily.now().date())):
         return
     seed = tuple(state['seed'])
     if key_for(seed)!=key or not valid_recipe(seed,state['recipe']) or not any(item['url']==url for item in state['current'].values()):
@@ -410,5 +630,5 @@ def reopen(conn,url,key):
         return
     session = Session(advisor=False)
     _,proofs,_,_ = check(session,seed,daily.now().date(),[],state['recipe'],url)
-    if len(proofs)==1 and all(state['current'].get(k)==v for k,v in proofs.items()):
+    if len(proofs)==1 and all(ROLE.search(v['title']) and state['current'].get(k)==v for k,v in proofs.items()):
         return session.pages[url].source

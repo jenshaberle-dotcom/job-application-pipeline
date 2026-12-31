@@ -336,7 +336,9 @@ def collect_members(conn, summary, *, catchup=False):
     with conn:
         conn.executemany('INSERT OR REPLACE INTO directory_hint VALUES(?,?,?,?)',
                          [(n,t,u,stamp) for (n,t),u in rows.items()])
-    summary.update(members=len(rows),member_baseline=not previous,new_members=len(rows.keys()-previous) if previous else 0)
+    summary['members'] = len(rows)
+    summary.setdefault('member_baseline',not previous)
+    summary['new_members'] = summary.get('new_members',0)+(len(rows.keys()-previous) if previous else 0)
     from . import social_members
     if social_members.permitted(conn):
         social_members.refresh(conn,rows,summary,follow=catchup)
@@ -363,18 +365,27 @@ def cycle(conn, stop):
     setup(conn)
     day = now().date().isoformat()
     old = conn.execute('SELECT day,summary FROM daily_cycle').fetchone()
-    status = json.loads(old[1]) if old and old[0]==day else {}
+    previous = json.loads(old[1]) if old else {}
+    status = previous if old and old[0]==day else {}
     from . import social_members
     def pending_members():
-        return social_members.due(social_members.records(conn),day)
+        return social_members.backlog(conn,day,status)
+    # A close during a continuation consumes that batch. Resume from
+    # persisted per-source reservations, never restart the whole day.
     follow = bool(status.get('end') or status.get('follow'))
     if follow:
-        if (not status.get('resume_at') or now()<datetime.fromisoformat(status['resume_at'])
+        if (status.get('batches',1)>=4 or not status.get('resume_at') or now()<datetime.fromisoformat(status['resume_at'])
                 or stop.is_set() or not (due_land(conn) or pending_members())):
             return
-        status.update(end=None,follow=True,batches=status.get('batches',1)+1)
+        status.update(end=None,follow=True,batches=status.get('batches',1)+1,
+                      resume_at=(now()+timedelta(minutes=5)).isoformat())
     else:
-        status = dict(start=now().isoformat(),end=None,errors=[],verified=0,model=[],batches=1)
+        if not status:
+            status = dict(start=now().isoformat(),end=None,errors=[],verified=0,model=[],batches=1,
+                          member_queue=previous.get('member_queue',[]))
+        elif status.get('phase') in ('Mitglieder','Land','BA'):
+            status['errors'].append(status['phase']+' · unterbrochen')
+            status['interrupted'] = status['phase']
     def publish():
         with conn:
             conn.execute('INSERT OR REPLACE INTO daily_cycle VALUES(1,?,?)',(day,json.dumps(status)))
@@ -386,7 +397,12 @@ def cycle(conn, stop):
         phases.append(('Land',refresh))
     if not follow:
         phases.append(('BA',market))
+    interrupted = status.pop('interrupted',None)
     for phase,run in phases:
+        if interrupted:
+            if phase==interrupted:
+                interrupted = None
+            continue
         if stop.is_set():
             return
         status['phase'] = phase
@@ -407,7 +423,7 @@ def cycle(conn, stop):
                     conn.execute("""UPDATE daily_source SET status='gelb',error='Index nicht bestätigt',
                         delta=NULL WHERE status='grün' AND (?=0 OR substr(attempted,1,10)<?)""",(follow,day))
     pending = len(due_land(conn))
-    members_left = len(pending_members())
+    members_left = pending_members()
     again = ((pending and not status.get('land_stopped') or members_left and not status.get('member_stopped'))
              and status['batches']<4)
     pending += members_left
