@@ -101,14 +101,12 @@ internal static class SocialDesktop
                                 || url.Length > 4096 || Regex.IsMatch(url, @"[\s\\\x00-\x1f]"))
                                 throw new IOException("Ungültiges Ziel.");
                             if (form.IsDisposed || core.Source != home) return;
-                            if (action is "original" or "ba" or "search" or "wiby" or "portal" or "website")
+                            if (action is "original" or "ba" or "portal" or "website")
                             {
                                 bool safe = action switch
                                 {
                                     "original" => IsOriginalTarget(url, uri),
-                                    "search" => Regex.IsMatch(url, @"\Ahttps://duckduckgo\.com/\?q=[a-zA-Z0-9%+_.~-]+\z"),
                                     "ba" => Regex.IsMatch(url, @"\Ahttps://www\.arbeitsagentur\.de/jobsuche/jobdetail/[0-9]{4,6}-[A-Za-z0-9]{5,40}(?:_[A-Za-z0-9]{1,20})?(?:-[0-9]{1,8})?-S\z"),
-                                    "wiby" => url == "https://wiby.me/",
                                     _ => Regex.IsMatch(url, @"\Ahttps://[a-z0-9.-]+\.de/[a-zA-Z0-9_/-]*\z")
                                 };
                                 if (!safe) throw new IOException("Ziel nicht freigegeben.");

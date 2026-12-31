@@ -31,7 +31,7 @@ INDEX = wire.endpoint(wire.DIRECTORY).hostname
 ONE, TWO = 'qa-wiesenhaus.de', 'qa-torwerk.de'
 NAMES = {ONE: 'Wiesenhaus Testverein e. V.', TWO: 'Torwerk Testzentrum gGmbH'}
 BA = wire.endpoint(discovery.SENSOR+'QA-1').hostname
-SEARCH = wire.endpoint(discovery.WIBY).hostname
+SEARCH = 'search.test'
 WIRE = {BA: 'sensor.test', SEARCH: 'search.test', INDEX: 'directory.test', ONE: 'meadow.test', TWO: 'gate.test'}
 PLACE = '30165 Hannover'
 ROLE = 'Sozialarbeiter (m/w/d)'
@@ -94,7 +94,7 @@ class Portal(BaseHTTPRequestHandler):
         site.requests.append((host, self.path))
         status, body, *location = site.pages.get((host, self.path), (404, ''))
         self.send_response(status)
-        mime = 'application/json' if self.path.startswith('/json/?') else 'text/html'
+        mime = 'text/html'
         self.send_header('Content-Type', 'text/plain' if self.path == '/robots.txt' else mime)
         if location:
             self.send_header('Location', location[0])
@@ -292,6 +292,8 @@ class CareerWire(unittest.TestCase):
         self.assertFalse(any(j.get('member_id') for j in self.payload['job_readiness']))
 
     def search_fixture(self, competing=False):
+        from social_fixture_search import search
+        self.enterContext(patch.object(discovery.Session,'search',search))
         # No homepage, portal or detail in the input signal or BA document.
         ref = 'QA-1'
         name = NAMES[TWO]

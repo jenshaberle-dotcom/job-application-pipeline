@@ -203,6 +203,29 @@ results remain separate. A functioning UI alone is insufficient.
 Do not activate the historical factory or grant new network authority through
 stored data. A partial run cannot establish market completeness or expiry.
 
+### Primary acceptance gate · 2026-12-31
+
+Prioritize the full employer chain over other development. At least 80% of
+independently identified employers in the entire versioned pool must each have
+agentic portal discovery, independent legal or delegated ATS binding, an
+automatically registered reusable recipe and a corroborated current original
+vacancy of any role. Allow at most 20% unresolved. Track complete daily
+rechecks and profile matching separately. The earlier A2 retrieval metric
+does not measure this outcome.
+
+Freeze all integrated sensor and Census observations before evaluation.
+Preserve conflicts, duplicate provenance, empty, unattempted, blocked, stale
+and partial sources. Deduplicate only by reviewed evidence for each lineage.
+Until all lineages are resolved or if inputs are invalid, withhold the overall
+share. Counts of labels, observations, groups or sampled cases cannot replace
+the legal employer denominator. Blocked, empty and partial sources earn no
+success. Four batches and eight member visits limit daily throughput only.
+
+No search engine or new external service is approved. Require prior explicit
+owner agreement and technical review of access, storage, privacy and cost.
+Keep query terms local for manual use. Ordinary human browser use grants no
+permission to automate a search engine. This rule overrides earlier plans.
+
 ### Finding portals before registering a source
 
 The priority is to find an official career portal from a public employer

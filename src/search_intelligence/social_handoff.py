@@ -1,6 +1,5 @@
 """Capability links for explicit user navigation. Destinations never come from the client."""
 from datetime import datetime, timezone
-from urllib.parse import quote_plus
 import re
 
 from . import social_discovery as discovery
@@ -8,9 +7,8 @@ from .social_research import query_field
 from .social_transport import endpoint, public_address
 
 COMPARISONS = ('linked_candidate','employer_url','comparison_url','board_url')
-EXTERNAL = ('portal','website','search','wiby','ba')
+EXTERNAL = ('portal','website','ba')
 BA_REFERENCE = re.compile(r'[0-9]{4,6}-[A-Za-z0-9]{5,40}(?:_[A-Za-z0-9]{1,20})?(?:-[0-9]{1,8})?-S')
-SEARCH = 'https://duckduckgo.com/?q='
 
 
 def current(job):
@@ -37,12 +35,10 @@ def destinations(job):
             actions['ba'] = discovery.SENSOR+ref
         if level in (discovery.PORTAL,discovery.SITE) and job.get('parent_evidence'):
             actions[state['kind']] = job['parent_evidence']['entry']
-        if 'Öffentliche Recherche · Wiby' in job.get('source_details',{}):
-            actions['wiby'] = discovery.WIBY
+        job.pop('public_query',None)
         company, title, city = (query_field(job.get(k)) for k in ('company_name','title','city'))
         if company and city:
             job['public_query'] = ' '.join(filter(None,(company,title,city)))
-            actions['search'] = SEARCH+quote_plus(job['public_query'])
     return actions
 
 

@@ -51,7 +51,7 @@ class Partner(unittest.TestCase):
                 selection = server.selectable(c)[0]['job_readiness'][0]['recheck']
                 self.assertEqual(server.refresh_one(db,selection),'review')
                 job, = hand.issue(server.selectable(c)[0],server.token)['job_readiness']
-                self.assertEqual(set(job['actions']),{'ba','search'})
+                self.assertEqual(set(job['actions']),{'ba'})
                 self.assertNotIn(self.partner,json.dumps(job))
                 path = job['actions']['ba']
                 self.assertEqual(hand.lookup(c,path,server.selectable,server.token),('ba',self.url,None))

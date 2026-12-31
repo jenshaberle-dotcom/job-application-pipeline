@@ -138,10 +138,8 @@ sharing limits across independent rechecks must report that constraint.
 ## Discovery and transport
 
 A ranking over a known employer listing cannot discover an unknown employer.
-Use the public BA posting and its bound organization record first. The
-production discovery loop also has a bounded Wiby adapter and an optional
-local chooser for query selection and ranking. Their coverage and effect
-require separate measurements. The following capabilities remain targets.
+Use the public BA posting and its bound organization record first. The shipped search port is disabled. Only isolated fixtures supply search
+results during tests. The following provider-dependent steps are targets.
 
 Use observed public BA links even when web search fails. For unknown employers
 rank multiple results using public employer, title, town and employer reference
@@ -156,10 +154,24 @@ career links and extract frame sources as data before any child request. Require
 a verified first-party delegation and matching tenant before trusting ATS details.
 Deduplicate candidates without conflating tenants, positions or query identifiers.
 
-[Wiby JSON](https://wiby.me/json/) allows a bounded development probe. Include
-a [Wiby](https://wiby.me/) attribution link with its results. Limited coverage
-requires a user-initiated browser search option with visible public query terms.
-Never scrape browser results or import a user URL as an authorized route.
+No provider is selected. Wiby was never an approved product source.
+No automatic searches, search engine links, silent fallback or external
+transfer. Human search is separate. Before introducing any provider review
+authorization, retention (including derived identifiers), rate, cost and
+terms. Existing permitted first-party navigation remains independently gated.
+
+For private evaluation only, join independently labelled portal and vacancy
+references after retrieval using social_benchmark.field_case. Report missing
+labels and unavailable or truncated observations separately. Measure exact
+portal presence per query, gate reason, provider position and deterministic
+rank on the same candidates before local selection. Record model rank only
+for successful inference. A missing or disabled provider yields unknown
+coverage. No query variant earns a counterfactual result from another query.
+The fixture parser examines up to 50 positions for evaluation, admits only
+the first five for ranking and keeps no raw search labels in the trace.
+An optional local choice can focus a long public title on one of its exact
+occupation terms. No live benefit is established. The full-pool gate uses
+pool_version and pool_report with independent evidence per snapshot.
 
 Use one shared request, time and byte budget across discovery, policy checks,
 redirects and detail verification. Before each hop check exact HTTPS scope,
@@ -293,8 +305,7 @@ The operator can inspect and copy it into a separate web search or optional
 web-capable assistant. No automatic transmission, clipboard read or model
 account is required. A provider response is untrusted data.
 
-Keep the ordinary [DuckDuckGo search interface](https://duckduckgo.com/duckduckgo-help-pages/settings/params)
-behind a separate gesture with visible terms. Do not automate its results.
+Show local copyable terms only.
 The current budget and access constraints rule out relying on
 [Brave's metered API](https://brave.com/search/api/),
 [closed new Google registrations](https://developers.google.com/custom-search/v1/overview)
@@ -319,7 +330,7 @@ host. Never upgrade an HTTP link or construct a URL from a domain. On failure
 keep the prior state. Only attach verified portal evidence with its own check
 time to the same observation. Keep notes and the original BA timestamp intact.
 Revalidate a proven board on selected recheck and manual opening. Withdraw
-the action on a failed recheck. No Wiby or inference fallback on this path.
+the action on a failed recheck. No provider or inference fallback on this path.
 The current return path is narrow and manual. It cannot establish general
 search completeness, automatically discover the board or confirm a vacancy.
 

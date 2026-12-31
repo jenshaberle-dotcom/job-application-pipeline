@@ -496,7 +496,7 @@ def search_agreement(conn,rows,key,state,stamp):
                 continue
             if (proof['kind']!='BA' or proof['sensor']!=discovery.SENSOR+ref
                     or proof['ba_check']!='exact' or proof.get('location_list')
-                    or proof['provider']!=discovery.WIBY or proof['verification'] is not None
+                    or proof.get('provider') is not None or not proof.get('provider_pages') or proof['verification'] is not None
                     or proof['disposition']!=discovery.REVIEW or 'original' in proof
                     or proof['obstacle'] not in ('NO_BOUND_ROUTE','AMBIGUOUS')
                     or proof['search_identity']!=discovery.search_identity(name,title,town)):

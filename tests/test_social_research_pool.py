@@ -68,3 +68,34 @@ class ResearchPoolTests(TestCase):
         self.assertEqual(pool['directory_stages'],{'blocked':1})
         self.assertEqual((pool['registered_recipes'],pool['complete_today']),(0,0))
         self.assertEqual(sum(len(o['evidence']) for g in pool['groups'] for o in g['observations']),3)
+
+    def test_whole_pool_gate_requires_reviewed_deduplication_and_same_employer(self):
+        from src.search_intelligence.social_benchmark import pool_version,pool_report
+        for n in range(6):
+            self.observe(str(n),name=f'Verein Test {n}')
+        pool = self.pool()
+        version,items = pool_version(pool)
+        ids = list(items)
+        labels = {k:dict(version=version,entity=str(i%5),identity_evidence='independent')
+                  for i,k in enumerate(ids)}
+        proof = dict(version=version,agentic_portal='search',independent_binding='legal',
+                     reusable_recipe='recipe',current_original='job',source_state='complete_current')
+        checks = {str(n):proof.copy() for n in range(4)}
+        def measure():
+            return pool_report(pool,version,labels,checks)
+        self.assertEqual(measure()['share'],0.8)
+        self.assertTrue(measure()['meets_target'])
+        self.assertEqual(measure()['stages']['profile_match'],0)
+        self.assertEqual(measure()['unattempted'],1)
+        for state in ('blocked','empty','partial','stale'):
+            checks['3']['source_state'] = state
+            self.assertFalse(measure()['meets_target'])
+        checks['3'] = dict(proof,current_original=True)
+        checks['4'] = dict(proof,agentic_portal=None)
+        self.assertEqual(measure()['successes'],3)
+        del labels[ids[-1]]
+        self.assertIsNone(measure()['share'])
+        self.assertIsNone(measure()['meets_target'])
+        pool['invalid'] += 1
+        with self.assertRaises(ValueError):
+            measure()

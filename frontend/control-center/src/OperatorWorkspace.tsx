@@ -939,11 +939,9 @@ function ResearchActions({job}:{job:Job}) {
     {link("board_url","Stellenmarkt vergleichen")}
     {link("comparison_url","Arbeitgeberkandidat vergleichen")}
     {link("employer_url","Arbeitgeberanzeige vergleichen")}
-    {job.public_query && fresh && <details><summary>Im Browser weitersuchen</summary>
-      <p>Öffentliche Suchbegriffe für DuckDuckGo: {job.public_query}</p>
-      <small>Erst beim Öffnen werden diese Begriffe übermittelt. Ergebnisse werden nicht übernommen.</small>
-      {link("search","Websuche öffnen")}</details>}
-    {link("wiby","Suchquelle Wiby")}
+    {job.public_query && fresh && <details><summary>Suchbegriffe zum Kopieren</summary>
+      <p>{job.public_query}</p>
+      <small>Keine Suchmaschine freigegeben. Die Begriffe bleiben lokal.</small></details>}
   </section>;
 }
 

@@ -10,8 +10,12 @@ from src.search_intelligence.social_research import Signal
 from scripts.social_preview_server import research_selected
 
 
+from social_fixture_search import search as fixture_search
+
+
 class DiscoveryTests(TestCase):
     def setUp(self):
+        self.enterContext(patch.object(d.Session,'search',fixture_search))
         self.local = self.enterContext(patch.object(d.social_research,'HTTPConnection'))
         self.local.side_effect = ConnectionRefusedError
         self.db = sqlite3.connect(':memory:')
@@ -38,7 +42,7 @@ class DiscoveryTests(TestCase):
             self.urls.append(url)
             if asset=='robots':
                 return url,'User-agent: *\nDisallow: '+('/' if url.startswith('https://jobs.example/') else '')
-            if asset=='wiby':
+            if url.startswith('https://search.test/json/'):
                 return url,json.dumps(self.hits)
             return url,'<link rel="canonical" href="'+url+'">'+self.pages[url]
         self.enterContext(patch.object(d.Reader,'read',side_effect=read))
@@ -63,7 +67,7 @@ class DiscoveryTests(TestCase):
                                                   obstacle=d.RESTRICTED,disposition=d.REVIEW,blocked_hop='frame'))
         self.assertIn(self.board,str(row['source_details']))
         self.assertNotIn(self.frame,str(row))
-        self.assertIn(d.WIBY,str(row))
+        self.assertIn('Keine Suchmaschine freigegeben',str(row))
 
     def test_distinct_entity_place_or_competing_site(self):
         for imprint in ('Other GmbH Hannover','Testfreunde GmbH Celle'):
@@ -158,7 +162,7 @@ class DiscoveryTests(TestCase):
              patch.object(social_search,'import_preview',return_value=[]):
             social_search.acquire(self.db,None,lambda event:None,regional=False)
         row,=preview_payload(self.db)['job_readiness']
-        fields=row['source_details']['Öffentliche Recherche · Wiby']
+        fields=row['source_details']['Öffentliche Recherche']
         self.assertEqual(fields['Lokale Modellversuche'],'1')
         self.assertEqual(fields['Anfragen'],'2')
         self.assertEqual(fields['Treffer'],'0')
@@ -220,7 +224,7 @@ class DiscoveryTests(TestCase):
         self.pages[self.legal]='Other GmbH Hannover'
         self.hits=[{'URL':self.board,'Title':'Testfreunde GmbH Hannover Jobs'}]
         ev,_=d.discover(self.signal,'ref')
-        self.assertLess(self.urls.index(self.legal),self.urls.index('https://wiby.me/robots.txt'))
+        self.assertLess(self.urls.index(self.legal),self.urls.index('https://search.test/robots.txt'))
         self.assertEqual(ev['provider_calls'],1)
         self.assertIsNone(ev['verification'])
         self.assertNotIn('entry',ev)
@@ -281,6 +285,74 @@ class DiscoveryTests(TestCase):
                     self.assertNotIn(rival.url,self.urls)
                 else:
                     self.assertIn(self.board,self.urls)
+
+    def test_no_provider_in_runtime(self):
+        signal = self.no_route()
+        with patch.object(d.Session,'search',None):
+            proof = research_selected('ref',signal,[])[2]
+        self.assertEqual(proof['search_error'],'provider_not_approved')
+        self.assertEqual(proof['provider_calls'],0)
+        self.assertEqual(self.urls,['https://www.arbeitsagentur.de/robots.txt',self.ba])
+        self.local.assert_not_called()
+
+    def test_blind_portal_join_distinguishes_provider_filter_and_model(self):
+        from src.search_intelligence.social_benchmark import field_case,field_totals
+        signal = self.no_route()
+        label = signal.employer+' Hannover'
+        self.hits = [dict(URL=self.site,Title=label),dict(URL=self.board,Title=label+' Jobs'),
+                     dict(URL='https://other.de/',Title='Andere GmbH'),
+                     dict(URL='https://bad.de/'),None,dict(URL='https://six.de/',Title=label)]
+        self.reply({'index':0})
+        proof = research_selected('ref',signal,[])[2]
+        def assess(url):
+            return field_case('ref',proof,expected_portal=url)
+        result = assess(self.board)
+        self.assertEqual((result['baseline_rank'],result['model_rank']),(1,2))
+        self.assertEqual(result['rank_model'],'changed')
+        self.assertEqual(result['pages'][0]['positions'],[2])
+        self.assertFalse(result['portal_verified'])
+        self.assertEqual(result['independent_job'],'unlabelled')
+        self.assertEqual(field_totals({'ref':result})['paired'],1)
+        for url,gate in [('https://other.de/','identity'),('https://bad.de/','invalid_label'),
+                         ('https://six.de/','outside_window')]:
+            report = assess(url)
+            self.assertTrue(report['raw_present'])
+            self.assertFalse(report['pages'][0]['passed'])
+            self.assertEqual(report['pages'][0]['gates'],[gate])
+            self.assertNotIn(url,self.urls)
+        self.assertFalse(assess('https://missing.de/')['raw_present'])
+        self.assertNotIn('https:',json.dumps(proof['provider_pages']))
+        with self.assertRaises(ValueError):
+            field_case('other',proof,expected_portal=self.board)
+
+    def test_model_focus_uses_only_observed_profession_with_same_budget(self):
+        signal = self.no_route(title='Beratung Jugendhilfe Sozialarbeit (m/w/d)')
+        self.reply({'index':2})
+        ev = research_selected('ref',signal,[])[2]
+        self.assertEqual(ev['query_steps'],['focus','jobs'])
+        self.assertEqual(ev['provider_calls'],2)
+        self.assertIn('Stadt+Neustadt+jugendhilfe+Jobs+Hannover',str(self.urls))
+        self.assertNotRegex(str(self.urls),'PRIVATE|SECRET|forged')
+        self.assertEqual(self.local.call_count,1)
+
+    def test_incomplete_field_measurements_stay_unknown(self):
+        from src.search_intelligence.social_benchmark import field_case
+        signal = self.no_route()
+        self.local.side_effect = TimeoutError
+        self.hits = [dict(URL='https://other.de/',Title='noise')]*51
+        ev = research_selected('ref',signal,[])[2]
+        row = field_case('ref',ev,expected_portal=self.board)
+        self.assertIsNone(row['raw_present'])
+        self.assertEqual(row['query_model'],'TimeoutError')
+        self.assertEqual(row['rank_model'],'not_reached')
+        self.assertIsNone(row['model_rank'])
+        self.assertEqual(len(ev['provider_pages'][0]['hits']),50)
+        with patch.object(d.Session,'search',side_effect=OSError):
+            ev = research_selected('ref',signal,[],session=d.Session(advisor=False))[2]
+        row = field_case('ref',ev,expected_portal=self.board)
+        self.assertIsNone(row['raw_present'])
+        self.assertEqual(row['query_model'],'disabled')
+        self.assertEqual(row['pages'][0]['status'],'unavailable')
 
     def test_session_budget_and_ambiguity_before_ranking(self):
         signal = self.no_route()
@@ -396,6 +468,13 @@ class DiscoveryTests(TestCase):
 
 
 class TransportTests(TestCase):
+    def test_no_live_provider_or_legacy_transport(self):
+        self.assertIsNone(d.Session().search)
+        with patch('src.search_intelligence.social_transport.PinnedHTTPS') as tls:
+            with self.assertRaises(d.Blocked):
+                d.Reader([]).read('https://search.test/',asset='wiby')
+            tls.assert_not_called()
+
     def test_denials_stop_before_another_get(self):
         for status in (401,403,429):
             with patch('src.search_intelligence.social_transport.PinnedHTTPS') as tls:

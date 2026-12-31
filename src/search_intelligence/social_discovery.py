@@ -16,7 +16,6 @@ from .social_portal import Document
 from .social_routes import SENSOR, visible
 from .social_research import Link, Page, research
 
-WIBY = 'https://wiby.me/'
 CAREER = re.compile(r'/(?:[^/]+/)*(?:jobs|jobs-karriere|karriere|stellenangebote|stellenmarkt|arbeiten-bei-uns)/?$',re.I)
 LEGAL = re.compile(r'/(?:[^/]+/)*(?:impressum|imprint)/?$',re.I)
 PORTAL = 'EMPLOYER_PORTAL_VERIFIED'
@@ -106,6 +105,7 @@ class Session:
         self.observation_only = False
         self.extract_pdf = extract_pdf
         self.advisor = advisor
+        self.advisor_failure = None
         self.model_attempts = 0
         self.queries = set()
         self.parent_only = parent_only
@@ -229,15 +229,28 @@ class Session:
         self.slashes[url] = target
         return doc
 
-    def search(self, query):
-        url = WIBY+'json/?q='+quote_plus(query)
-        self.permit(url)
-        results = json.loads(self.request(url,'wiby'))
+    # No approved search provider. No setting or request field enables one.
+    search = None
+
+    def parse_results(self, results):
+        self.raw_page = dict(hits=[])
         if not isinstance(results,list):
             raise ValueError
-        return [Link(r['URL'],r['Title'][:160]) for r in results[:5]
-                if isinstance(r,dict) and isinstance(r.get('URL'),str)
-                and isinstance(r.get('Title'),str)]
+        # Retain only digests for independent scoring. Never admit a sixth
+        # result to navigation. Report truncation instead of a false miss.
+        hits = []
+        for position,row in enumerate(results[:50],1):
+            url = row.get('URL') if isinstance(row,dict) else None
+            if not isinstance(url,str):
+                continue
+            fact = dict(position=position,route=sha256(url.encode()).hexdigest(),
+                        gate='outside_window' if position>5 else 'invalid_label')
+            self.raw_page['hits'].append(fact)
+            if position<=5 and isinstance(row.get('Title'),str):
+                fact['gate'] = 'pending'
+                hits.append(Link(url,row['Title'][:160]))
+        self.raw_page.update(returned=len(results),truncated=len(results)>50)
+        return hits
 
 
 PROFILE = 'https://web.arbeitsagentur.de/vermittlung/ag-darstellung-ui/anzeigen/'
@@ -634,7 +647,7 @@ def discover(signal, ref, session=None):
         raise ValueError('invalid reference')
     url = SENSOR+ref
     ev = dict(sensor=url,kind='BA',verification=None,obstacle=None,disposition=REVIEW,
-              provider=WIBY, results=None, ranked=0)
+              provider=None, results=None, ranked=0)
     session.blocked = session.failed = False
     try:
         sensor = session.page(url)
@@ -686,8 +699,11 @@ def advise(session, ev, task, signal, choices, default):
     budget = 8 if task == 'query' else 3
     if session.reader.deadline is not None:
         budget = min(budget, session.reader.deadline - monotonic() - 5)
-    if (not session.advisor or session.model_attempts >= 2 or budget < 1
-            or session.reader.stopped or len(set(choices)) < 2):
+    skip = (session.advisor_failure or 'disabled' if not session.advisor else
+            'call_limit' if session.model_attempts>=2 else 'deadline' if budget<1 else
+            'stopped' if session.reader.stopped else 'no_choice' if len(set(choices))<2 else None)
+    if skip:
+        ev.setdefault('skipped',{})[task] = skip
         return default
     session.model_attempts += 1
     start = monotonic()
@@ -701,6 +717,7 @@ def advise(session, ev, task, signal, choices, default):
         return index
     except (ValueError, TypeError, KeyError, OSError, HTTPException, RecursionError) as exc:
         session.advisor = False
+        session.advisor_failure = 'prior_failure'
         record['error'] = type(exc).__name__
         return default
     finally:
@@ -728,6 +745,8 @@ def rank_results(session, safe, options, ev):
                              jobs_term=bool(terms), score=scores[-1],
                              route=sha256(hit.url.encode()).hexdigest()))
     order = sorted(range(len(options)), key=lambda i: -scores[i])
+    for rank,index in enumerate(order,1):
+        evidence[index]['baseline_rank'] = rank
     first = advise(session, ev, 'ranking', safe, summaries, order[0])
     order.remove(first)
     order.insert(0, first)
@@ -737,7 +756,11 @@ def rank_results(session, safe, options, ev):
 
 def unbound_search(session, signal, ev):
     if (session.parent_only or session.reopening or session.reader.stopped or
-            session.reader.requests >= 14 or 'wiby.me' in session.stopped):
+            session.reader.requests >= 14):
+        return []
+    if session.search is None:
+        ev.setdefault('skipped',{})['query'] = 'provider_not_approved'
+        ev['search_error'] = 'provider_not_approved'
         return []
     plan = social_research.public_plan(signal)
     if not plan:
@@ -755,8 +778,24 @@ def unbound_search(session, signal, ev):
     if not available:
         ev['search_error'] = 'duplicate_or_limit'
         return []
-    first = advise(session, ev, 'query', safe, available, 0)
-    available.insert(0,available.pop(first))
+    # Offer the model concise occupation-specific alternatives for long
+    # titles. Only exact public role tokens may be combined with fixed terms.
+    options = list(available)
+    for term in dict.fromkeys(re.findall(r'\w+',safe.title.casefold())):
+        if term not in {'sozialarbeit','sozialarbeiter','sozialpädagoge','sozialpädagogin',
+                        'schulsozialarbeit','jugendhilfe','erzieher','erzieherin','sozialarbeiterin'}:
+            continue
+        query = f'{safe.employer} {term} Jobs {safe.town}'
+        if (term!=safe.title.casefold() and query.casefold() not in session.queries
+                and len(quote_plus(query))<=600 and query.casefold() not in {v.casefold() for v in options}):
+            options.append(query)
+        if len(options)>=4:
+            break
+    first = advise(session, ev, 'query', safe, options, 0)
+    if first>=len(available):
+        available = [options[first],available[-1]]
+    else:
+        available.insert(0,available.pop(first))
     # Two attempts per signal within the existing shared three-query limit.
     # A lone homepage is a lead, not yet a career result. Retain it while
     # using the remaining attempt. Never erase conflicting host observations.
@@ -764,7 +803,7 @@ def unbound_search(session, signal, ev):
     links = {}
     seen_hosts = set()
     for query in available:
-        variant = variants.index(query)
+        variant = variants.index(query) if query in variants else 3
         if reformulate and safe.title and variant == 1:
             alternate = f'{safe.employer} Karriere {safe.town}'
             if alternate.casefold() not in session.queries and len(quote_plus(alternate))<=600:
@@ -773,8 +812,11 @@ def unbound_search(session, signal, ev):
             break
         session.queries.add(query.casefold())
         ev.setdefault('variants',[]).append(variant)
-        step = ('role', 'jobs', 'career')[variant] if safe.title else ('jobs', 'career')[variant]
+        step = ('role', 'jobs', 'career', 'focus')[variant] if safe.title else ('jobs', 'career')[variant]
         ev.setdefault('query_steps', []).append(step)
+        session.raw_page = None
+        page = dict(step=step,query=sha256(query.encode()).hexdigest(),status='unavailable')
+        ev.setdefault('provider_pages',[]).append(page)
         try:
             hints = session.search(query)
         except (OSError, ValueError, RecursionError):
@@ -782,10 +824,19 @@ def unbound_search(session, signal, ev):
             return []
         ev['results'] = (ev['results'] or 0) + len(hints)
         reformulate = bool(hints)
-        for position, hit in enumerate(hints, 1):
+        if session.raw_page is None:  # Alternate search adapter with parsed hits only.
+            page.update(status='parsed_only',hits=[dict(position=i,gate='pending',
+                        route=sha256(h.url.encode()).hexdigest()) for i,h in enumerate(hints,1)])
+        else:
+            page.update(session.raw_page,status='observed')
+        pending = [v for v in page['hits'] if v['gate']=='pending']
+        for fact,hit in zip(pending,hints,strict=True):
+            position = fact['position']
+            fact['gate'] = 'address'
             host = candidate(hit.url)
             if not host or not (endpoint(hit.url).path=='/' or CAREER.fullmatch(endpoint(hit.url).path)):
                 continue
+            fact['gate'] = 'identity'
             text = hit.label.lower()
             fields = (signal.employer, signal.town)
             # Keep the earlier conservative multi-host veto even for weak
@@ -796,6 +847,7 @@ def unbound_search(session, signal, ev):
             if hit.aggregator or not all(re.search(r'(?<![\w-])'+re.escape(x.lower())+r'(?![\w-])', text)
                                          for x in fields):
                 continue
+            fact['gate'] = 'duplicate' if hit.url in links else 'eligible'
             links.setdefault(hit.url, (hit, position, step))
         ev['candidate_hosts'] = len(seen_hosts)
         if len(seen_hosts)>1 or any(CAREER.fullmatch(endpoint(url).path) for url in links):
@@ -847,9 +899,8 @@ def navigate(session, signal, sensor, ev):
     else:
         ev['obstacle'] = 'NO_BOUND_ROUTE'
 
-    start = len(session.attempts)
     additions = unbound_search(session, signal, ev)
-    ev['provider_calls'] = sum(kind=='wiby' for _,kind in session.attempts[start:])
+    ev['provider_calls'] = len(ev.get('provider_pages',()))
     ev['unbound_candidates'] = len(additions)
     if not additions:
         return
@@ -1062,7 +1113,7 @@ def project(row, ref, checked, ev):
     level = ev['verification']
     if level not in (None,SITE,PORTAL):
         raise ValueError
-    fields = {'Suchanbieter': WIBY,'Treffer':str(ev['results']) if ev['results'] is not None else 'offen'}
+    fields = {'Suchanbieter': 'Keine Suchmaschine freigegeben','Treffer':str(ev['results']) if ev['results'] is not None else 'offen'}
     if 'variants' in ev:
         fields['Anfragen'] = str(ev.get('provider_calls',0))
         fields['Suchvarianten'] = str(len(ev['variants']))
@@ -1122,7 +1173,7 @@ def project(row, ref, checked, ev):
         row['research_state']['profile_home_missing'] = True
     if ev.get('blocked_hop')=='frame':
         row['research_state']['blocked_hop'] = 'frame'
-    row['source_details'] = {'Öffentliche Recherche · Wiby':fields}
+    row['source_details'] = {'Öffentliche Recherche':fields}
     if profile_fields:
         if not ev.get('provider_calls'):
             # No search provider supplied this evidence.

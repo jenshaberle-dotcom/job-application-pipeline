@@ -7,7 +7,7 @@ import sqlite3
 
 from scripts.social_preview_server import handoff, selectable, token
 from src.search_intelligence import social_handoff as h
-from src.search_intelligence.social_discovery import discover, PORTAL, SITE, WIBY
+from src.search_intelligence.social_discovery import discover, PORTAL, SITE
 from src.search_intelligence.social_linked import save
 from src.search_intelligence.social_preview import save_review, save_direct
 from src.search_intelligence.social_direct import Evidence
@@ -167,9 +167,9 @@ class HandoffTests(TestCase):
     def test_search_and_attribution(self):
         job=self.seed()
         self.f.urls.clear()
-        self.assertEqual(handoff(self.db,job['actions']['wiby'],self.reader)[1],WIBY)
-        self.assertEqual(handoff(self.db,job['actions']['search'],self.reader)[1],
-                         h.SEARCH+'Testfreunde+GmbH+Beratung+Hannover')
+        self.assertNotIn('wiby',job['actions'])
+        self.assertNotIn('search',job['actions'])
+        self.assertEqual(job['public_query'],'Testfreunde GmbH Beratung Hannover')
         self.assertFalse(self.f.urls)
 
     def test_original_separate_and_revalidated(self):
@@ -228,20 +228,23 @@ class HandoffTests(TestCase):
         for title in ('„Beratung“ | 25,60 € (m/w/d)', 'Beratung (m/w/d)', 'Beratung/Betreuung: m/w/d',
                       'Beratung\t(m/w/d)', 'Beratung\u00a0für Familien'):
             job['title'] = title
-            url = h.destinations(job)['search']
-            self.assertTrue(url.startswith(h.SEARCH+'Hilfe+e.V.+Beratung+'))
-            self.assertNotIn('privat',url)
+            self.assertNotIn('search',h.destinations(job))
+            self.assertTrue(job['public_query'].startswith('Hilfe e.V. Beratung '))
+            self.assertNotIn('privat',job['public_query'])
             self.assertNotIn('/',job['public_query'])
-        self.assertIn('f%C3%BCr',url)
+        self.assertIn('für',job['public_query'])
 
     def test_sensitive_field_omitted_or_search_blocked(self):
         job = self.seed()
         for bad in ('a@b.de','https://example.org','example.org','0511/12 34 56',
                     'A\nB','A\r','A\u202eB','x'*181,'','  ',None):
-            self.assertEqual(h.destinations(dict(job,title=bad))['search'],
-                             h.SEARCH+'Testfreunde+GmbH+Hannover')
+            candidate = dict(job,title=bad)
+            self.assertNotIn('search',h.destinations(candidate))
+            self.assertEqual(candidate['public_query'],'Testfreunde GmbH Hannover')
             for key in ('company_name','city'):
-                self.assertNotIn('search',h.destinations(dict(job,**{key:bad})))
+                candidate = dict(job,**{key:bad})
+                h.destinations(candidate)
+                self.assertNotIn('public_query',candidate)
 
     def test_failed_revalidation_returns_retry_message_without_redirect_or_token(self):
         from http.client import HTTPConnection

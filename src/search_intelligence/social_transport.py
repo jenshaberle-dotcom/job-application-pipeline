@@ -121,14 +121,14 @@ class Reader:
             if (self.allowed != {url} or api_key or not target.hostname.endswith('.de')
                     or not vacancy_path(target) or self.byte_limit is None):
                 raise Blocked('invalid document scope')
-        if asset in ('robots','wiby'):
+        if asset not in (None,'directory','vacancy-pdf','robots','state-index','script','stylesheet'):
+            raise Blocked('unsupported resource')
+        if asset == 'robots':
             target = endpoint(url)
             if api_key or self.allowed != {url}:
                 raise Blocked('invalid scope')
             if asset == 'robots' and (target.path != '/robots.txt' or target.query):
                 raise Blocked('invalid policy route')
-            if asset == 'wiby' and not re.fullmatch(r'https://wiby[.]me/json/[?]q=[a-zA-Z0-9_%+.-]{1,600}',url):
-                raise Blocked('invalid search')
         if asset == "state-index" and (url != STATE_INDEX or self.allowed != {STATE_INDEX} or api_key):
             raise Blocked("invalid index route")
         if api_key and (self.allowed != {url} or not ba_endpoint(url)):
@@ -168,7 +168,7 @@ class Reader:
                         raise PermanentRedirect(locations[0],fact=fact,status=r.status)
                     url = urljoin(url, r.getheader('Location'))
                     continue
-                types = {"directory": ("text/html",), "vacancy-pdf": ("application/pdf",), "robots": ("text/plain",), "wiby": ("application/json",),
+                types = {"directory": ("text/html",), "vacancy-pdf": ("application/pdf",), "robots": ("text/plain",),
                          "script": ("application/javascript", "text/javascript"),
                          "state-index": ("application/json",),
                          "stylesheet": ("text/css",),
