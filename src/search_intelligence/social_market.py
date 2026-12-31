@@ -423,3 +423,115 @@ def employer_plan(conn, jobs, daily, market, now):
                 blocked=sum(g['stage']=='blocked' for g in groups),
                 registered=sum(g['registered'] for g in groups),
                 repeated_inventory=sum(g['stage']=='repeat' for g in groups))
+
+
+def research_pool(conn, daily, now):
+    """Local public observations only. No routes, selection keys or dispatch decisions."""
+    from hashlib import sha256
+    from .social_census import POPULATION
+    from .social_members import key_for, legal_key
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    observations = {}
+    identities = {}
+    invalid = 0
+
+    def add(origin, ref, name, town, postal, stamp, source, state):
+        nonlocal invalid
+        if not all(isinstance(v,str) and v.strip() for v in (ref,name)):
+            invalid += 1
+            return
+        town = town.strip() if isinstance(town,str) else ''
+        label = legal_key(name)
+        if not label:
+            invalid += 1
+            return
+        # A digest identifies an observation lineage, never an employer.
+        token = sha256(json.dumps([origin,ref]).encode()).hexdigest()
+        identity = label,town,postal
+        identities.setdefault(token,set()).add(identity)
+        key = token,identity
+        item = observations.setdefault(key,dict(name=name,
+                                               origin=origin,token=token,evidence=[]))
+        fact = dict(source=source,checked=stamp,state=state,today=_same_day(stamp,now))
+        if fact not in item['evidence']:
+            item['evidence'].append(fact)
+
+    fields = {}
+    if 'ba_fields' in tables:
+        for ref,stamp,raw in conn.execute('SELECT ref,checked,data FROM ba_fields'):
+            try:
+                fields[ref,stamp] = json.loads(raw)
+            except (ValueError,TypeError,RecursionError):
+                continue
+    for table,columns in (
+            ('social_reviews','origin,ref,employer,city,checked,status'),
+            ('social_direct',"'BA',ref,employer,city,checked,'direct'"),
+            ('social_preview_ba',"'BA',sensor_ref,company_name,city,checked,status")):
+        if table not in tables:
+            continue
+        for origin,ref,name,town,stamp,status in conn.execute(f'SELECT {columns} FROM {table}'):
+            if origin not in ('BA','Census','Land'):
+                continue
+            data = fields.get((ref,stamp)) if origin=='BA' else None
+            postal = _placement(data,town,now.date()) if isinstance(town,str) else None
+            add(origin,ref,name,town,postal or '',stamp,table,status)
+
+    if 'social_census' in tables:
+        for key,raw in conn.execute('SELECT company_key,evidence FROM social_census WHERE population=?',(POPULATION,)):
+            try:
+                row = json.loads(raw)
+                if (row['key']!=key or row['population']!=POPULATION or row['origin']!='census'
+                        or ['REGION_HANNOVER','SOCIAL'] not in row['memberships']):
+                    invalid += 1
+                    continue
+                add('CensusOrg',key,row['employer'],'','',row['source_date'],'archive','historical')
+            except (KeyError,ValueError,TypeError,RecursionError):
+                invalid += 1
+    if 'census_health' in tables:
+        for key,name,stamp,state in conn.execute('SELECT company_key,employer,checked,state FROM census_health'):
+            add('CensusOrg',key,name,'','',stamp,'health',state)
+
+    daily = daily or {}
+    sources = {s['id']:s for s in daily.get('sources',[]) if s.get('kind')=='Verzeichnis'}
+    stages = Counter()
+    seen = set()
+    for h in daily.get('hints',[]):
+        name,place = h['employer'],h['place']
+        key = key_for((name,place,h['homepage']))
+        postal,_,town = place.partition(' ')
+        if postal not in postal_codes(town).split():
+            postal,town = '',''
+        stage = h.get('stage','unknown')
+        if stage=='registered':
+            stage = _member_stage(h,sources,now)[0] if _same_day(h['checked'],now) else 'stale'
+        add('Directory',key,name,town,postal,h['checked'],'directory',stage)
+        if key in sources:
+            source = sources[key]
+            add('Directory',key,name,town,postal,source['attempt'],'member_check',source['status'])
+        stages[stage] += 1
+        seen.add(key)
+    for s in daily.get('sources',[]):
+        member = s.get('kind')=='Verzeichnis'
+        if member and s['id'] in seen:
+            continue
+        add('Directory' if member else 'StateOffice',s['id'],s['employer'],'','',
+            s['attempt'],'prior_source' if member else 'office',s['status'])
+
+    groups = {}
+    origins = Counter()
+    for (token,(label,town,postal)),item in observations.items():
+        conflict = len(identities[token])>1
+        # Only complete, non-conflicting locations share a planning bucket.
+        # Preserve every independent observation and its own status inside it.
+        key = label,town,postal,token if conflict or not postal else ''
+        group = groups.setdefault(key,dict(label=label,town=town,postal=postal,observations=[]))
+        item['conflict'] = conflict
+        group['observations'].append(item)
+        origins[item['origin']] += 1
+    ordered = sorted(groups.values(),key=lambda g:(-len(g['observations']),g['label'],g['town'],g['postal']))
+    return dict(groups=ordered,observations=len(observations),by_origin=dict(origins),
+                distinct_labels=len({k[0] for k in groups}),without_postal=sum(not k[1][2] for k in observations),
+                conflicting_refs=sum(len(v)>1 for v in identities.values()),invalid=invalid,
+                today=sum(any(f['today'] for f in x['evidence']) for x in observations.values()),
+                directory_stages=dict(stages),registered_recipes=sum(bool(s.get('registered')) for s in sources.values()),
+                complete_today=stages['baseline']+stages['repeat'],repeat_today=stages['repeat'])

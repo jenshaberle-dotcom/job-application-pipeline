@@ -306,9 +306,11 @@ def preview_payload(connection):
             if daily is not None and {'social_reviews','ba_fields'} <= tables:
                 from .social_market import employer_plan
                 daily['ba_plan'] = employer_plan(connection,jobs,daily,market,social_daily.now())
+    from .social_market import research_pool
+    pool = research_pool(connection,daily,social_daily.now())
     return dict(job_readiness=jobs, daily=daily, ba_market=market, regional_health=regional, census_health=coverage,
                 census_summary=census_summary, top_jobs=[], summary={'top_job_count': 0},
-                source_connector_overview={'summary': {'attention_count': 0}})
+                source_connector_overview={'research_pool':pool,'summary': {'attention_count': 0}})
 
 
 def save_direct(connection, ref, signal, listing, evidence):

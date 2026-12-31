@@ -216,6 +216,12 @@ class CareerWire(unittest.TestCase):
 
     def test_registration_replay_and_complete_diff(self):
         sources = self.day(0)
+        pool = self.payload['source_connector_overview']['research_pool']
+        self.assertEqual(pool['by_origin'], {'BA':2,'Directory':2})
+        self.assertEqual((pool['registered_recipes'],pool['complete_today'],pool['repeat_today']),(2,2,0))
+        self.assertEqual(len(pool['groups']),2)
+        self.assertTrue(all(len(g['observations'])==2 for g in pool['groups']))
+        self.assertNotIn('https:',json.dumps(pool))
         self.assertEqual(self.summary['member_overlap'], 2)
         self.assertEqual(len(sources), 2)
         for item in sources.values():
@@ -236,6 +242,7 @@ class CareerWire(unittest.TestCase):
         self.assertEqual(self.requests, [])  # Reopening on the same day cannot repeat visits.
         recipes = {k:v['recipe'] for k,v in self.states.items()}
         same = self.day(1)
+        self.assertEqual(self.payload['source_connector_overview']['research_pool']['repeat_today'],2)
         self.assertEqual(len(self.summary['member_runs']), 2)
         self.assertTrue(all(r['reused'] for r in self.summary['member_runs']))
         self.assertEqual({k:v['recipe'] for k,v in self.states.items()}, recipes)
@@ -250,6 +257,9 @@ class CareerWire(unittest.TestCase):
         seen = set()
         for offset in (4,5,6):
             partial = self.day(offset)[NAMES[ONE]]
+            pool = self.payload['source_connector_overview']['research_pool']
+            self.assertEqual(pool['directory_stages']['pending'],1)
+            self.assertEqual((pool['registered_recipes'],pool['complete_today']),(2,1))
             self.assertEqual((partial['status'], partial['seen'], partial['inspected']), ('gelb',6,5))
             self.assertIsNone(partial['delta'])
             self.assertEqual(self.states[last['id']]['snapshot'], snapshot)
@@ -378,7 +388,9 @@ class CareerWire(unittest.TestCase):
             self.assertFalse(compare(START+timedelta(days=1)))
             self.assertFalse(compare(current=dict(state,status='gelb')))
             self.assertFalse(compare(current=dict(state,current={})))
-            for wrong in [dict(sensor=discovery.SENSOR+'other'),dict(search_identity='changed'),
+            self.assertFalse(compare(current=dict(state,complete_at=None)))
+            self.assertFalse(compare(current=dict(state,attempt=(START-timedelta(days=1)).isoformat())))
+            for wrong in [dict(ba_until='2026-12-31'),dict(ba_until='invalid'),dict(sensor=discovery.SENSOR+'other'),dict(search_identity='changed'),
                           dict(search_order=[dict(route='other')]),dict(location_list=True),
                           dict(ba_check='employer'),dict(search_order=[None])]:
                 social_linked.save(db,ref,START.isoformat(),dict(proof,**wrong))

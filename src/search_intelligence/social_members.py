@@ -473,7 +473,10 @@ def search_agreement(conn,rows,key,state,stamp):
     scheduler decision, vacancy proof, or connector recipe.
     """
     from . import social_discovery as discovery
+    from .social_market import _same_day
     if (state['status']!='grün' or not state['current']
+            or not _same_day(state.get('attempt'),stamp) or state.get('complete_at')!=state['attempt']
+            or key_for(state['seed'])!=key or not valid_recipe(state['seed'],state['recipe'])
             or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='linked_routes'").fetchone()):
         return []
     recipe = state['recipe']
@@ -488,6 +491,9 @@ def search_agreement(conn,rows,key,state,stamp):
             continue
         try:
             proof = json.loads(row[0])
+            if (not _same_day(checked,stamp) or
+                    (proof['ba_until'] is not None and datetime.fromisoformat(proof['ba_until']).date()<=stamp.date())):
+                continue
             if (proof['kind']!='BA' or proof['sensor']!=discovery.SENSOR+ref
                     or proof['ba_check']!='exact' or proof.get('location_list')
                     or proof['provider']!=discovery.WIBY or proof['verification'] is not None

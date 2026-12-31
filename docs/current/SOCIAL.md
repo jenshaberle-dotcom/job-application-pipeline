@@ -246,6 +246,26 @@ A role outside SOCIAL may prove an employer route only. Keep it out of matching
 and ranking. A positively empty board alone cannot register a route. Neither a
 partial window nor an aging advert establishes a disappearance.
 
+### Read-only employer research pool
+
+Expose public observations under `source_connector_overview.research_pool`
+in the local product API. Retain BA, Census, regional, state office and
+directory evidence even when the vacancy was excluded, the source was
+empty or the observation is old. Show the observation time and status
+per source. A check today is independent of an advert's current validity.
+
+Combine matching references only within the same origin and placement.
+Keep conflicting observations and missing postcodes separate. Exact legal
+labels, towns and workplace postcodes may share a planning group. Never
+transfer registration, access, vacancy identity or fit between group members.
+Report registered recipes, complete checks and successful repeats separately.
+A recipe may survive a blocked or partial check. No count estimates market share.
+
+A search rank can be compared only with a valid recipe from an independent
+same-day complete check of that exact directory seed. Reject expired BA
+evidence and stale or partial source observations. Comparison supplies no
+dispatch authority. Keep existing quotas, scheduling and entry gates intact.
+
 ### BA and directory provenance
 
 Run the public BA sensor before member selection. Prioritize fresh directory
