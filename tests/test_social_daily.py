@@ -43,7 +43,7 @@ class DailyTests(TestCase):
         return d.inspect(self.s,self.data,OFFICE,NAME,[],STAMP.date(),True)
 
     def save(self,proofs):
-        d.save(self.db,OFFICE,NAME,proofs,STAMP.isoformat())
+        d.save(self.db,OFFICE,NAME,proofs,STAMP.isoformat(),complete=bool(proofs))
 
     def test_exact_identity_and_no_unbound_navigation(self):
         self.assertEqual(self.proofs()['1234']['title'],TITLE)
@@ -138,7 +138,7 @@ class DailyTests(TestCase):
 
     def test_discovery_and_reuse_share_bounded_rotation(self):
         for n in range(4):
-            d.save(self.db,OFFICE.replace('muster',f'muster{n}'),NAME,self.proofs(),STAMP.isoformat())
+            d.save(self.db,OFFICE.replace('muster',f'muster{n}'),NAME,self.proofs(),(STAMP-timedelta(days=1)).isoformat(),complete=True)
         summary=dict(model=[],verified=0,errors=[])
         session=SimpleNamespace(reader=SimpleNamespace(stopped=False,requests=3,deadline=None))
         with patch.object(d,'index',return_value=self.data),patch.object(d,'inspect',return_value=self.proofs()) as inspect:
@@ -147,6 +147,34 @@ class DailyTests(TestCase):
         self.assertEqual(summary['reused'],3)
         self.assertEqual(summary['deferred'],1)
         self.assertIn(OFFICE,[call.args[2] for call in inspect.call_args_list])
+
+    def test_partial_observation_cannot_replace_full_inventory(self):
+        first=self.proofs()
+        b=dict(first['1234'],number='4567',url=URL.replace('1234','4567'))
+        original={**first,'4567':b}
+        self.save(original)
+        d.save(self.db,OFFICE,NAME,first,(STAMP+timedelta(minutes=1)).isoformat(),complete=False)
+        stamp,color,raw,delta=self.db.execute('SELECT success,status,jobs,delta FROM daily_source').fetchone()
+        self.assertEqual((stamp,color,json.loads(raw),delta),(STAMP.isoformat(),'gelb',original,None))
+        self.save(first)
+        self.assertEqual(d.project(self.db,[])['sources'][0]['delta']['missing'],1)
+
+    def test_fifth_source_due_after_cycle_and_restart(self):
+        for n in range(5):
+            d.save(self.db,OFFICE.replace('muster',f'muster{n}'),NAME,self.proofs(),
+                   (STAMP-timedelta(days=1)).isoformat(),complete=True)
+        session=SimpleNamespace(reader=SimpleNamespace(stopped=False,requests=3,deadline=None))
+        with patch.object(d,'Session',return_value=session),patch.object(d,'index',return_value={}),patch.object(
+                d,'inspect',return_value=self.proofs()) as inspect,patch.object(d,'market') as ba,patch.object(d,'collect_members'):
+            status=d.cycle(self.db,Event())
+            self.assertEqual((status['pending'],inspect.call_count),(1,4))
+            self.assertIsNone(d.cycle(self.db,Event()))
+            with patch.object(d,'now',return_value=STAMP+timedelta(minutes=6)):
+                status=d.cycle(self.db,Event())
+                self.assertEqual((status['pending'],status['resume_at'],inspect.call_count),(0,None,5))
+                self.assertEqual(len({x.args[2] for x in inspect.call_args_list}),5)
+                self.assertIsNone(d.cycle(self.db,Event()))
+            ba.assert_called_once()
 
     def test_index_failure_does_not_mark_missing(self):
         self.save(self.proofs())

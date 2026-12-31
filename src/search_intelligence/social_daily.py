@@ -246,7 +246,7 @@ def setup(conn):
 def save(conn, office, name, proofs, stamp, error='', restricted=False, *, complete=False):
     key = identity(office,name)
     with conn:
-        if proofs is None or error or (not proofs and not complete):
+        if complete is not True or not isinstance(proofs,dict) or error or restricted:
             # No error, missing feed or empty index can erase an older snapshot.
             conn.execute("""INSERT INTO daily_source VALUES(?,?,?,?,NULL,?,?,'{}',NULL)
               ON CONFLICT(id) DO UPDATE SET attempted=excluded.attempted,
@@ -263,12 +263,17 @@ def save(conn, office, name, proofs, stamp, error='', restricted=False, *, compl
                      (key,name,office,stamp,stamp,'grün','',json.dumps(proofs),json.dumps(delta)))
 
 
-def refresh(conn, summary, session=None):
+def due_land(conn):
+    return conn.execute('''SELECT office,employer FROM daily_source WHERE success IS NOT NULL
+        AND status!='rot' AND substr(attempted,1,10)<? ORDER BY attempted,id''',
+        (now().date().isoformat(),)).fetchall()
+
+
+def refresh(conn, summary, session=None, *, catchup=False):
     from .social_state import OFFICE
     s = session or Session()
     trace = summary['model']
-    known = conn.execute('''SELECT office,employer FROM daily_source WHERE success IS NOT NULL
-                         ORDER BY attempted,id LIMIT 4''').fetchall()
+    known = due_land(conn)
     data = index(s)
     candidates = options(data)
     tried = {o for o, in conn.execute('SELECT office FROM daily_source')}
@@ -277,15 +282,16 @@ def refresh(conn, summary, session=None):
         available = [o for o,n in conn.execute('''SELECT office,employer FROM daily_source
                         WHERE success IS NULL AND status='gelb' ORDER BY attempted,id''')
                      if o in candidates and o!=OFFICE and candidates[o][0]==n]
+    if catchup:
+        available = []
     fresh = available[:5]
     summary['portal_candidates'] = len(available)
     order = rank(fresh,[candidates[o][1] for o in fresh],trace,'Portal') if fresh else []
     # Oldest verified routes rotate. Keep one discovery opportunity even at capacity.
     new = [(o,candidates[o][0]) for o in order]
     targets = list(known[:2])+new[:1]+list(known[2:])+new[1:]
-    summary['deferred'] = len(available)+conn.execute(
-        'SELECT count(*) FROM daily_source WHERE success IS NOT NULL').fetchone()[0]
-    summary['reused'] = 0
+    summary['deferred'] = len(available)+len(known)
+    summary.setdefault('reused',0)
     for office,name in targets[:4]:
         required = 1 + sum(isinstance(r,dict) and r.get('departmentLink')==endpoint(office).path
                            and social_role(str(r.get('kurzbezeichnung')))
@@ -306,11 +312,12 @@ def refresh(conn, summary, session=None):
             save(conn,office,name,None,now().isoformat(),reason,restricted)
             summary['errors'].append(name+' · '+reason)
             if s.blocked or s.failed or isinstance(exc,Blocked):
+                summary['land_stopped'] = True
                 break
             continue
         save(conn,office,name,proofs,now().isoformat(),complete=True)
         summary['verified'] += len(proofs)
-    summary['http'] = s.reader.requests
+    summary['http'] = summary.get('http',0)+s.reader.requests
 
 
 def collect_members(conn, summary):
@@ -346,26 +353,40 @@ def cycle(conn, stop):
     setup(conn)
     day = now().date().isoformat()
     old = conn.execute('SELECT day,summary FROM daily_cycle').fetchone()
-    if old and old[0]==day and json.loads(old[1]).get('end'):
-        return
-    status = dict(start=now().isoformat(),end=None,errors=[],verified=0,model=[])
+    status = json.loads(old[1]) if old and old[0]==day else {}
+    follow = bool(status.get('end') or status.get('follow'))
+    if follow:
+        if (not status.get('resume_at') or now()<datetime.fromisoformat(status['resume_at'])
+                or stop.is_set() or not due_land(conn)):
+            return
+        status.update(end=None,follow=True,batches=status.get('batches',1)+1)
+    else:
+        status = dict(start=now().isoformat(),end=None,errors=[],verified=0,model=[],batches=1)
     def publish():
         with conn:
             conn.execute('INSERT OR REPLACE INTO daily_cycle VALUES(1,?,?)',(day,json.dumps(status)))
-    for phase,run in [('Land',refresh),('Mitglieder',collect_members),('BA',market)]:
+    phases = [('Land',refresh)] if follow else [('Land',refresh),('Mitglieder',collect_members),('BA',market)]
+    for phase,run in phases:
         if stop.is_set():
             return
         status['phase'] = phase
         publish()
         try:
-            run(conn,status)
+            if follow:
+                run(conn,status,catchup=True)
+            else:
+                run(conn,status)
         except land.ERRORS as exc:
             status['errors'].append(phase+' · '+('Zugriff eingeschränkt' if isinstance(exc,Blocked)
                                                   else 'Abruf oder Prüfung fehlgeschlagen'))
             if phase=='Land':
+                status['land_stopped'] = True
                 with conn:
-                    conn.execute("UPDATE daily_source SET status='gelb',error='Index nicht bestätigt',delta=NULL WHERE status='grün'")
-    status.update(end=now().isoformat(),phase='Ende')
+                    conn.execute("UPDATE daily_source SET status='gelb',error='Index nicht bestätigt',delta=NULL WHERE status='grün' AND substr(attempted,1,10)<?",(day if follow else '9999-12-31',))
+    pending = len(due_land(conn))
+    again = pending and not status.get('land_stopped') and status['batches']<4
+    status.update(end=now().isoformat(),phase='Ende',pending=pending,
+                  resume_at=(now()+timedelta(minutes=5)).isoformat() if again else None)
     publish()
     return status
 
