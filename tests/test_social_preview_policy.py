@@ -509,3 +509,227 @@ Disallow: /verein/
         sources.extend(root/'scripts'/x for x in ('package_social.py','social_desktop.py','social_preview_server.py'))
         for src in sources:
             self.assertNotIn('preview_policy_pilot',src.read_text(encoding='utf-8'))
+
+
+class MemberWireBoundary(TestCase):
+    """Exercise the daily entry point down to HTTP bytes. No network or model."""
+    def setUp(self):
+        import socket
+        from threading import Event
+        from src.search_intelligence import social_transport as transport
+        from src.search_intelligence import social_daily as daily
+        self.transport=transport
+        self.stop=Event()
+        self.clock=self.enterContext(patch.object(daily,'now'))
+        self.enterContext(patch.object(daily,'market'))
+        self.enterContext(patch.object(daily,'refresh'))
+        self.enterContext(patch.object(daily.research,'choose_local',side_effect=AssertionError('no model')))
+        self.enterContext(patch.object(transport.time,'sleep'))
+        self.enterContext(patch.object(socket.socket,'connect',side_effect=AssertionError('no socket')))
+        self.enterContext(patch.object(socket.socket,'connect_ex',side_effect=AssertionError('no socket')))
+        self.dns=self.enterContext(patch.object(socket,'getaddrinfo',side_effect=self.lookup))
+        self.connect=self.enterContext(patch.object(socket,'create_connection'))
+        self.wrap=self.enterContext(patch('ssl.SSLContext.wrap_socket',autospec=True,side_effect=self.secure))
+        self.ip='93.184.216.34'
+        self.directory_host=transport.endpoint(transport.DIRECTORY).hostname
+        self.fail_tls=False
+        self.extra_dns=[]
+        self.urls=[]
+        self.framing={}
+
+    def lookup(self,host,port,**options):
+        self.assertIn(host,(HOST,self.directory_host))
+        self.assertEqual(port,443)
+        return [(2,1,6,'',(ip,port)) for ip in [self.ip,*self.extra_dns]]
+
+    def secure(self,context,raw,*,server_hostname):
+        from io import BytesIO
+        from unittest.mock import Mock
+        import ssl
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode,ssl.CERT_REQUIRED)
+        self.assertEqual(self.connect.call_args.args[0],(self.ip,443))
+        self.assertEqual(self.dns.call_args.args[0],server_hostname)
+        if self.fail_tls and server_hostname==HOST:
+            raise ssl.SSLCertVerificationError('fixture')
+        sock=Mock()
+        def send(wire):
+            method,path,http=wire.split(b'\r\n',1)[0].decode('ascii').split()
+            self.assertEqual(method,'GET')
+            self.assertIn(b'Host: '+server_hostname.encode()+b'\r\n',wire)
+            self.assertNotIn(b'Authorization:',wire)
+            self.assertNotIn(b'Cookie:',wire)
+            url='https://'+server_hostname+path
+            self.assertIn(url,self.pages)
+            self.urls.append(url)
+            reply=self.pages[url]
+            head=[f'HTTP/1.1 {reply.status} Fixture',f'Content-Type: {reply.mime}',
+                  'Content-Length: '+str(len(reply.body)+int(not reply.complete))]
+            head.extend('Location: '+u for u in reply.locations)
+            head.extend(f'{k}: {v}' for k,v in reply.controls)
+            body=reply.body
+            if url in self.framing:
+                headers,body=self.framing[url]
+                head=head[:2]+headers
+            sock.makefile.return_value=BytesIO(('\r\n'.join(head)+'\r\n\r\n').encode()+body)
+        sock.sendall.side_effect=send
+        return sock
+
+    def fixture(self,*,base=False):
+        data=inventory()
+        data[POLICY]=response(b'User-agent: *\nDisallow: /privat/',mime='text/plain')
+        if not base:
+            data[HOME]=response(document())
+        directory=self.transport.DIRECTORY
+        body=(f'<div class="memberOrg-art-info-name"><li>{NAME}</li><li>{PLACE}</li></div>'
+              f'<div class="memberOrg-art-info-web"><a href="{HOME}">Web</a></div>')
+        data[directory]=response(document(directory,body=body))
+        data['https://'+self.directory_host+'/robots.txt']=data[POLICY]
+        return data
+
+    def run_day(self,data,*,offset=0,db=None,trial=False):
+        self.urls.clear()
+        self.pages=data
+        day=DAY+timedelta(days=offset)
+        self.clock.return_value=members.datetime(day.year,day.month,day.day,11).astimezone()
+        if db is None:
+            root=self.enterContext(TemporaryDirectory(prefix='JAP-Social-QA-'))
+            db=self.enterContext(closing(sqlite3.connect(Path(root)/'fixture.sqlite3')))
+        # The only proposed parser substitution exists inside this test. The
+        # transport, policy checks, URL selection and inventory remain intact.
+        adapter=patch.object(members,'BoardPage',lab.PilotPage) if trial else nullcontext()
+        with adapter:
+            status=members.daily.cycle(db,self.stop)
+            jobs=[]
+            view=members.daily.project(db,jobs)
+        source,=view['sources']
+        self.assertEqual(status['member_batch'],1)
+        self.assertEqual(status['model'],[])
+        self.assertEqual(self.urls[1],self.transport.DIRECTORY)
+        return db,source,jobs
+
+    def test_wire_control_and_inert_base_are_distinct(self):
+        _,source,jobs=self.run_day(self.fixture())
+        self.assertEqual((source['status'],len(jobs)),('grün',1))
+        self.assertEqual(self.urls[2:],[POLICY,HOME,LEGAL,BOARD,JOB])
+        data=self.fixture(base=True)
+        _,source,jobs=self.run_day(data)
+        self.assertEqual((source['stop']['code'],jobs),('HTML_SELF_BASE',[]))
+        self.assertEqual(self.urls[2:],[POLICY,HOME])
+        db,source,jobs=self.run_day(data,trial=True)
+        self.assertEqual([j['source_url'] for j in jobs],[JOB])
+        self.assertTrue(source['delta']['baseline'])
+        _,source,jobs=self.run_day(data,db=db,offset=1,trial=True)
+        self.assertEqual(self.urls[2:],[POLICY,HOME,LEGAL,BOARD,JOB])
+        self.assertEqual(source['delta'],dict(baseline=False,added=0,changed=0,missing=0))
+        self.assertEqual(len(jobs),1)
+        self.assertEqual(members.BoardPage.__module__,'src.search_intelligence.social_documents')
+
+    def test_conflicting_allow_never_suppresses_veto_on_wire(self):
+        for raw,stop in [('User-agent: *\nAllow: /\nDisallow: /',HOME),
+                         ('User-agent: JAP-Classic\nAllow: /\n\nUser-agent: JAP-Classic\nDisallow: /impressum/',LEGAL),
+                         ('User-agent: *\nAllow: /\nDisallow: /%73tellen/',JOB),
+                         ('User-agent: *\nDisallow: /privat/*',HOME),
+                         ('User-agent: *\nCrawl-delay: 10',HOME),
+                         ('User-agent: *\nDisallow /',HOME)]:
+            with self.subTest(policy=raw):
+                data=self.fixture()
+                data[POLICY]=response(raw.encode(),mime='text/plain')
+                _,source,jobs=self.run_day(data)
+                self.assertNotIn(stop,self.urls)
+                self.assertEqual((source['status'],source['registered'],jobs),('rot',False,[]))
+
+    def test_response_controls_and_truncated_body_are_not_permission(self):
+        for url in (POLICY,HOME,JOB):
+            for header in ('Retry-After','WWW-Authenticate','X-Robots-Tag','Refresh',None):
+                with self.subTest(target=url,header=header):
+                    data=self.fixture()
+                    data[url]=replace(data[url],controls=((header,'1'),) if header else (),complete=bool(header))
+                    _,source,jobs=self.run_day(data)
+                    self.assertEqual(self.urls[-1],url)
+                    self.assertEqual((source['status'],source['registered'],jobs),('rot',False,[]))
+
+    def test_missing_policy_denials_and_redirects_stop_at_first_response(self):
+        for code in (404,410,401,403,429,500,503,301,308):
+            for url in (POLICY,HOME):
+                with self.subTest(code=code,target=url):
+                    data=self.fixture()
+                    data[url]=replace(data[url],status=code,locations=('/de/',))
+                    _,source,jobs=self.run_day(data,trial=True)
+                    self.assertEqual(self.urls[-1],url)
+                    self.assertEqual((source['status'],jobs),('rot',[]))
+
+    def test_tls_failure_and_mixed_dns_stop_before_employer_request(self):
+        self.fail_tls=True
+        _,source,jobs=self.run_day(self.fixture(),trial=True)
+        self.assertEqual((len(self.urls),jobs,source['registered']),(2,[],False))
+        self.fail_tls=False
+        original=self.lookup
+        def mixed(host,port,**kwargs):
+            self.extra_dns=['127.0.0.1'] if host==HOST else []
+            return original(host,port,**kwargs)
+        self.dns.side_effect=mixed
+        _,source,jobs=self.run_day(self.fixture(),trial=True)
+        self.assertEqual((len(self.urls),jobs,source['registered']),(2,[],False))
+
+
+    def test_only_literal_self_base_in_isolated_parser_trial(self):
+        for extra in (BASE,'<iframe src="/jobs/"></iframe>','<meta http-equiv="refresh" content="0">',
+                      '<link rel="canonical" href="/other/">','<form action="/login"></form>',
+                      '<span>CAPTCHA</span>','<base target="_blank">'):
+            with self.subTest(extra=extra):
+                data=self.fixture(base=True)
+                data[HOME]=response(document(header=BASE+extra))
+                _,source,jobs=self.run_day(data,trial=True)
+                self.assertEqual(self.urls[2:],[POLICY,HOME])
+                self.assertEqual((source['status'],jobs),('rot',[]))
+
+    def test_live_guard_is_only_a_veto_and_checks_cached_policy_on_reopen(self):
+        data=self.fixture()
+        db,source,jobs=self.run_day(data)
+        self.assertEqual(len(jobs),1)
+        self.urls.clear()
+        data[POLICY]=response(b'User-agent: *\nAllow: /\nDisallow: /stellen/',mime='text/plain')
+        with self.assertRaises(Blocked):
+            members.reopen(db,JOB,source['id'])
+        self.assertEqual(self.urls[2:],[POLICY,HOME,LEGAL,BOARD])
+        self.assertNotIn(JOB,self.urls)
+
+    def test_partial_windows_never_form_a_complete_inventory_across_days(self):
+        db,first,_=self.run_day(self.fixture())
+        self.assertEqual(first['count'],1)
+        data=self.fixture()
+        old=data.pop(JOB)
+        paths=[HOME+'stellen/erzieher-gruppe-'+letter+'/' for letter in 'abcdef']
+        for u in paths:
+            data[u]=response(old.body.replace(JOB.encode(),u.encode()))
+        cards=''.join(f'<a href="{u}">Erzieher (m/w/d)</a><p>In Hannover</p>' for u in paths)
+        data[BOARD]=response(document(BOARD,body='<h1>6 Stellenangebote</h1>'+
+            LINKS.replace('href="impressum/','href="/impressum/')+cards))
+        union=set()
+        for offset in (1,2):
+            _,source,jobs=self.run_day(data,db=db,offset=offset)
+            visited=set(self.urls).intersection(paths)
+            self.assertEqual((len(visited),source['seen'],source['inspected']),(5,6,5))
+            self.assertEqual((source['status'],source['delta'],source['complete_at']),
+                             ('gelb',None,first['complete_at']))
+            self.assertEqual({j['source_url'] for j in jobs},visited)
+            state=members.records(db)[first['id']]
+            self.assertEqual([i['url'] for i in state['snapshot'].values()],[JOB])
+            union.update(visited)
+        self.assertEqual(union,set(paths))
+
+    def test_only_unambiguous_response_framing_reaches_navigation(self):
+        data=self.fixture()
+        body=data[POLICY].body
+        length='Content-Length: '+str(len(body))
+        chunk=b'%x\r\n'%len(body)+body+b'\r\n0\r\n\r\n'
+        transfer='Transfer-Encoding: chunked'
+        for headers in ([],[length,length],[length,transfer],[transfer,'Trailer: X-Robots-Tag']):
+            self.framing[POLICY]=(headers,chunk if transfer in headers else body)
+            _,source,jobs=self.run_day(data)
+            self.assertEqual(self.urls[2:],[POLICY])
+            self.assertEqual((source['status'],jobs),('rot',[]))
+        self.framing[POLICY]=([transfer],chunk)
+        _,source,jobs=self.run_day(data)
+        self.assertEqual((source['status'],len(jobs)),('grün',1))

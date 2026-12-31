@@ -46,3 +46,18 @@ Verify canonical and relative links there, then require the same legal entity,
 location and delegated board. Rebuild this evidence for each replay. Keep the
 unchanged runtime reader separate. Multiple observations of one ATS tenant
 cannot justify adopting a provider parser or creating a feed address.
+
+### Directory transport · distinction between veto and permission
+
+The standard first-match robots parser can accept an early Allow while missing
+a later applicable Disallow. Keep its decision as a prerequisite and add a
+conservative veto for directory employers. Check repeated groups and literal
+prefixes on every requested path including cached policy reuse. Reject
+ambiguous response controls and incomplete HTTP framing before parsing content.
+These checks can only reduce access. Keep other research routes unchanged.
+
+The self-base candidate may replace the page parser inside an isolated test
+with simulated DNS, TLS and HTTP only. Neither passing that comparison nor
+permission to run tests constitutes a live security review or site consent.
+The pilot remains outside the package. Independent authorization, remaining
+capacity and a separate observed end-to-end run are required before release.

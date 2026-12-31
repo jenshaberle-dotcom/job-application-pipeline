@@ -549,6 +549,8 @@ def backlog(conn,day,status):
 # Descriptive facts never authorize another request. Store closed vocabulary
 # only, with no raw headers, redirect targets, snippets or exception text.
 STOP_LABELS = {
+    'RESPONSE_CONTROL':'Zusätzliche Antwortvorgaben oder uneindeutige Header',
+    'POLICY_UNCERTAIN':'Unklare Zugriffsregeln',
     'POLICY_NO_AGENT':'Keine auswertbare User-Agent-Gruppe',
     'POLICY_PATTERN':'Disallow-Muster nicht sicher auswertbar',
     'POLICY_DELAY':'Crawl-Delay wird nicht unterstützt',
@@ -654,7 +656,7 @@ def refresh(conn,rows,status,*,follow=False):
             reserved.update(visit=visit,ba_refs=refs)
             with conn:
                 conn.execute('INSERT OR REPLACE INTO preview_member VALUES (?,?)',(k,json.dumps(reserved)))
-            s = Session()
+            s = Session(member_guard=True)
             before = len(status['model'])
             try:
                 progress = {}
@@ -807,11 +809,11 @@ def reopen(conn,url,key):
     seed = tuple(state['seed'])
     if key_for(seed)!=key or not valid_recipe(seed,state['recipe']) or not any(item['url']==url for item in state['current'].values()):
         return
-    rows = daily.members(daily.directory(Session(advisor=False)))
+    rows = daily.members(daily.directory(Session(advisor=False,member_guard=True)))
     eligible,held,_,_,_ = plan(rows,states,str(daily.now().date()))
     if eligible.get(key)!=seed or domain(seed) in held:
         return
-    session = Session(advisor=False)
+    session = Session(advisor=False,member_guard=True)
     _,proofs,_,_ = check(session,seed,daily.now().date(),[],state['recipe'],url)
     if len(proofs)==1 and all(ROLE.search(v['title']) and state['current'].get(k)==v for k,v in proofs.items()):
         return session.pages[url].source

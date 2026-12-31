@@ -86,8 +86,24 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
 
 
+def _member_length(headers):
+    """Additional stops for directory research. No response grants a route."""
+    lengths = headers.get_all('Content-Length') or []
+    transfers = headers.get_all('Transfer-Encoding') or []
+    if (headers.defects or len(headers.get_all('Content-Type') or []) != 1
+            or any(field in headers for field in ('Content-Encoding','Retry-After',
+                   'WWW-Authenticate','Proxy-Authenticate','X-Robots-Tag','Refresh','Location','Trailer'))):
+        raise Blocked('member response controls',fact='RESPONSE_CONTROL')
+    if not lengths and len(transfers)==1 and transfers[0].lower()=='chunked':
+        return None
+    if transfers or len(lengths)!=1 or not re.fullmatch('[0-9]{1,7}',lengths[0]):
+        raise Blocked('uncertain framing',fact='RESPONSE_INVALID')
+    return int(lengths[0])
+
+
 class Reader:
-    def __init__(self, allowed, *, report_redirects=False):
+    def __init__(self, allowed, *, report_redirects=False, member_guard=False):
+        self.member_guard = member_guard
         self.report_redirects = report_redirects
         self.allowed = frozenset(allowed)
         self.stopped = False
@@ -165,6 +181,7 @@ class Reader:
                             or len(lengths)>1 or lengths and (r.getheader('Transfer-Encoding')
                             or not re.fullmatch('[0-9]{1,7}',lengths[0]) or int(lengths[0])>1_000_000)):
                         raise Blocked('ambiguous document')
+                expected = _member_length(r.headers) if self.member_guard else None
                 data = bytearray()
                 while chunk := r.read1(16384):
                     data.extend(chunk)
@@ -175,6 +192,8 @@ class Reader:
                         raise Blocked('policy too large')
                     if len(data) > (3_900_000 if asset=="directory" else 1_000_000) or time.monotonic() > self.deadline:
                         raise Blocked("response budget")
+                if expected is not None and len(data)!=expected:
+                    raise Blocked('incomplete response',fact='RESPONSE_INVALID')
                 if asset=='vacancy-pdf':
                     if ((lengths and int(lengths[0])!=len(data))
                             or not data.startswith(b'%PDF-') or not data.rstrip().endswith(b'%%EOF')

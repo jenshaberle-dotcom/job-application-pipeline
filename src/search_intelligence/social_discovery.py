@@ -50,8 +50,58 @@ def candidate(url):
         return None
 
 
+def _member_vetoes(raw):
+    """Only add stops. A first-match allowance must not hide a later veto.
+
+    Member navigation has simple ASCII paths. Retain the live pattern stop
+    and withhold ambiguous rules until a separate reader review.
+    """
+    paths = set()
+    agents = set()
+    seen_rule = False
+    for raw_line in raw.splitlines():
+        line = raw_line.partition('#')[0].strip(' \t')
+        if not line:
+            continue
+        name,sep,value = line.partition(':')
+        name,value = name.strip(' \t').lower(),value.strip(' \t')
+        if not sep:
+            raise ValueError
+        if name=='user-agent':
+            if seen_rule:
+                agents.clear()
+                seen_rule = False
+            if not re.fullmatch(r'\*|[a-zA-Z_-]+',value):
+                raise ValueError
+            agents.add(value.lower())
+        elif name in ('allow','disallow'):
+            if not agents:
+                raise ValueError
+            seen_rule = True
+            if not value:
+                continue
+            if (not value.startswith('/') or re.search(r'[\x00-\x20\x7f\\]|%(?![a-fA-F0-9]{2})',value)):
+                raise ValueError
+            if name=='disallow' and any(a=='*' or a in 'jap-classic' for a in agents):
+                if '*' in value or '$' in value:
+                    raise ValueError
+                path = unquote(value,errors='strict')
+                if re.search(r'[\x00-\x20\x7f\\%]',path):
+                    raise ValueError
+                paths.add(path)
+        elif name=='sitemap' and re.fullmatch(r'https?://[^\s\x00-\x1f\x7f]+',value):
+            continue
+        elif name=='crawl-delay' and value in ('0','1') and agents:
+            continue
+        else:
+            raise ValueError
+    if not agents:
+        raise ValueError
+    return tuple(sorted(paths))
+
+
 class Session:
-    def __init__(self, *, parent_only=False, advisor=True, public_boards=None, extract_pdf=None):
+    def __init__(self, *, parent_only=False, advisor=True, public_boards=None, extract_pdf=None, member_guard=False):
         self.public_boards = dict(public_boards or {})
         self.observation_only = False
         self.extract_pdf = extract_pdf
@@ -60,7 +110,8 @@ class Session:
         self.queries = set()
         self.parent_only = parent_only
         self.reopening = False
-        self.reader = Reader([],report_redirects=True)
+        self.member_vetoes = {} if member_guard else None
+        self.reader = Reader([],report_redirects=True,member_guard=member_guard)
         self.reader.byte_limit = 4000000
         self.rules = {}
         self.pages = {}
@@ -115,11 +166,18 @@ class Session:
                 fact = 'POLICY_DELAY'
             elif rules.request_rate('JAP-Classic'):
                 fact = 'POLICY_RATE'
+            if not fact and self.member_vetoes is not None:
+                try:
+                    self.member_vetoes[host] = _member_vetoes(raw)
+                except ValueError:
+                    fact = 'POLICY_UNCERTAIN'
             if fact:
                 self.stopped.add(host)
                 raise Blocked('policy unclear',fact=fact)
             self.rules[host] = rules
-        if not self.rules[host].can_fetch('JAP-Classic',url):
+        if (not self.rules[host].can_fetch('JAP-Classic',url)
+                or self.member_vetoes is not None and
+                endpoint(url).path.startswith(self.member_vetoes[host])):
             self.blocked = True
             self.denied.add(host)
             self.stopped.add(host)

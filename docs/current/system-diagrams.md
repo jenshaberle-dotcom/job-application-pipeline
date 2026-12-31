@@ -308,3 +308,24 @@ flowchart TD
 
 The local plan schedules no requests. An employer inventory is separate from
 the evidence needed to confirm one of its vacancies against a BA reference.
+
+## Directory employer · independent stops
+
+```mermaid
+flowchart TD
+    Bound[Current directory identity] --> Policy{Existing rules permit this path?}
+    Policy -->|No or unknown| Stop[Stop and retain prior inventory]
+    Policy -->|Yes| Veto{Additional local veto?}
+    Veto -->|Yes or ambiguous| Stop
+    Veto -->|No| Read[Existing pinned HTTPS request and budgets]
+    Read --> Check{Complete response without restrictions?}
+    Check -->|No| Stop
+    Check -->|Yes| Parse[Strict page and identity checks]
+    Parse -->|Unresolved or blocked| Stop
+    Parse -->|Verified| Inventory{Full comparable inventory in one observation?}
+    Inventory -->|No| Partial[Keep baseline and suppress delta]
+    Inventory -->|Yes| Diff[First snapshot or complete comparison]
+```
+
+The offline self-base comparison uses synthetic HTTP responses only. It adds
+no route to the runtime graph.

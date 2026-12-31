@@ -328,7 +328,7 @@ def refresh(conn, summary, session=None, *, catchup=False):
 
 
 def collect_members(conn, summary, *, catchup=False):
-    rows = members(directory(Session(advisor=False)))
+    rows = members(directory(Session(advisor=False,member_guard=True)))
     if not rows:
         raise ValueError('no members')
     stamp = now().isoformat()

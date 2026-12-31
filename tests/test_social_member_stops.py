@@ -23,6 +23,7 @@ POLICY = 'User-agent: *\n'
 def reply(status=200, body='', *locations, mime='text/html'):
     headers = Message()
     headers['Content-Type'] = mime
+    headers['Content-Length'] = str(len(body.encode()))
     for url in locations:
         headers['Location'] = url
     response = Mock(status=status, headers=headers)

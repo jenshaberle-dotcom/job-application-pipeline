@@ -320,3 +320,21 @@ separately. Even a matching title requires independent verification of the exact
 job. Selecting a group filters local rows by identity and observation. Only the
 existing explicit single-row action can request a review from this view. Keep
 notes, fit, rankings, scheduled work and request limits independent of the plan.
+
+### Directory reader · protective checks and release evidence
+
+Apply the existing access decision first. In directory employer sessions, a
+matching literal Disallow must still stop the request even when an earlier Allow
+or a repeated user-agent group masks it. Withhold ambiguous rules. Do not lift
+the existing pattern, redirect, missing-policy or HTML-base stops. Reject
+restrictive or ambiguous response headers, missing or conflicting framing and
+incomplete transfers on the directory and member paths, including manual
+reopening. Do not infer permission from a successful HTTP response.
+
+Exercise the daily entry point using controlled HTTP bytes. Compare the default
+HTML parser with an isolated single-root self-base candidate. Require unchanged
+link resolution and full verification on each observation. Across two partial
+windows of five out of six jobs, the union must never produce a green state,
+a disappearance, or a new complete snapshot. A live trial requires independent
+technical review, current applicable access evidence and available capacity on
+a new local day. No fallback permission exists for HTTP 404 or 410.
