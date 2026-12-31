@@ -355,6 +355,31 @@ class Rotation(TestCase):
         self.assertEqual(self.m.schedule(['due'],order,[],links,2,(8,7)),['due',order[0]])
         self.assertEqual(self.m.schedule([],order,[],links,1,(1,7)),[order[-2]])
 
+    def test_distinct_volume_respects_stable_ties_due_and_delayed_retries(self):
+        fresh=['single','left','right','many']
+        links={'single':['x']*7,'left':['a','b'],'right':['c','d'],'many':['e','f','g']}
+        schedule=self.m.schedule
+        self.assertEqual(schedule([],fresh,[],links,1,(8,8)),['many','left'])
+        self.assertEqual(schedule([],fresh[:-1],[],links,1,(8,8)),['left','right'])
+        self.assertEqual(schedule(['due'],fresh,[],links,1,(8,8)),['due','many'])
+        self.assertEqual(schedule(['d1','d2'],fresh,[],links,1,(8,8)),['d1','d2'])
+        self.assertEqual(schedule([],fresh,['retry'],links,3,(8,8)),['retry','many'])
+        self.assertEqual(schedule([],fresh+['ordinary'],['retry'],links,3,(8,8)),['retry','ordinary'])
+        self.assertEqual(schedule([],fresh,[],links,1,(0,8)),[])
+        self.assertEqual(fresh,['single','left','right','many'])
+
+    def test_ranked_blocked_first_visit_is_not_replayed_on_reopen(self):
+        eligible,_,order,_,_=self.m.plan(self.rows,{},str(self.clock.return_value.date()))
+        links={order[1]:['x'],order[-2]:['a','b'],order[-1]:['c','d','e']}
+        with patch.object(self.m,'sensor_links',return_value=links):
+            first=self.batch()
+            self.assertEqual(self.called,[eligible[order[-1]],eligible[order[0]]])
+            self.assertEqual(first['member_queue'],order[1:-1])
+            self.assertEqual([r['ba_refs'] for r in first['member_runs']],[['c','d','e'],[]])
+            self.batch(6)
+            self.assertEqual(self.called[2:],[eligible[order[2]],eligible[order[-2]]])
+            self.assertEqual(self.called.count(eligible[order[-1]]),1)
+
     def test_robots_status_is_distinct_from_content_type(self):
         codes=iter(('404','200'))
         def read(s,seed,*args,**kwargs):
@@ -580,6 +605,28 @@ class EmployerEvidence(TestCase):
         self.assertFalse(eligible or fresh)
         self.assertFalse(self.m.plan({('Anderer Verein e. V.',PLACE):HOME},
                                      {self.m.key_for(SEED):last},str(TODAY))[2])
+
+    def test_only_fresh_consistent_refs_influence_the_actual_linked_slot(self):
+        from threading import Event
+        rows={('Test '+str(i)+' e. V.',PLACE):'https://test-'+str(i)+'.de/' for i in range(6)}
+        eligible,_,order,_,_=self.m.plan(rows,{},str(TODAY))
+        first,frequent=eligible[order[0]],eligible[order[-1]]
+        def market(*args):
+            for _ in range(3):
+                self.lead('once',name=first[0])
+            self.lead('old',name=first[0],when=self.stamp-self.m.timedelta(days=1))
+            self.lead('other',name=first[0],extra={'Sensorabgleich':'Widerspruch'})
+            self.lead('wrong',name=first[0],place='30159')
+            for ref in ('two','three'):
+                self.lead(ref,name=frequent[0])
+        with patch.object(daily,'market',side_effect=market),patch.object(daily,'refresh'),patch.object(
+                daily,'members',return_value=rows),patch.object(daily,'directory'),patch.object(
+                self.m,'check',return_value=(None,{},False,0)) as check:
+            result=daily.cycle(self.db,Event())
+        self.assertEqual([c.args[1] for c in check.call_args_list],[frequent,eligible[order[1]]])
+        self.assertEqual((result['member_overlap'],result['member_refs']),(2,3))
+        self.assertEqual([r['ba_refs'] for r in result['member_runs']],[['three','two'],[]])
+        self.assertEqual(result['member_queue'][0],order[0])
 
     def test_observed_signal_changes_priority_but_is_never_a_vacancy_or_url(self):
         rows={('Test '+str(i)+' e. V.',PLACE):'https://test-'+str(i)+'.de/' for i in range(6)}

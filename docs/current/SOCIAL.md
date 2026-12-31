@@ -235,6 +235,12 @@ An ambiguous reference, unobserved address or conflicting legal form gives no
 priority. The match is at employer level only. It cannot authorize network access,
 a recipe, a vacancy merge or a positive fit. Source restrictions continue to apply.
 
+Within existing BA-linked discovery slots, select the fresh directory employer
+with the most distinct qualifying references first. Preserve persisted queue
+order on ties. Keep this ranking transient. Do not use local name groups or
+change due recipe precedence, delayed retries, blocked sources, reservations,
+directory diversity or visit limits. The count never proves a job match.
+
 Where two discovery slots and both lead types are available, reserve one slot
 for a directory-only employer. Retain a turn for delayed retries. After four
 consecutive blocked first visits, an unused local model choice may reorder

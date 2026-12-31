@@ -476,7 +476,9 @@ def schedule(known,fresh,retry,links,batch,limits):
     # Otherwise mix both provenances before any I/O, so a blocked BA lead
     # cannot consume the second slot as well. Rotate the first slot when
     # a due recipe leaves only one place for discovery.
-    linked = [k for k in fresh if k in links]
+    # Rank only existing sensor_links matches. Stable ties keep queue age.
+    linked = sorted((k for k in fresh if k in links),
+                    key=lambda k: -len(set(links[k])))
     ordinary = [k for k in fresh if k not in links]
     if batch==3 or batch%2==0 and not linked:
         ranked = retry[:1]+ordinary+linked+retry[1:]
@@ -484,7 +486,7 @@ def schedule(known,fresh,retry,links,batch,limits):
         pair = [linked[0],ordinary[0]]
         ranked = (pair if batch%2 else pair[::-1])+linked[1:]+ordinary[1:]+retry
     else:
-        ranked = fresh+retry
+        ranked = linked+ordinary+retry
     due_now = known[:rechecks]
     additions = ranked[:discovery]
     # Both slots go to due recipes before any discovery. A third source
