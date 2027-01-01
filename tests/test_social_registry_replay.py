@@ -103,6 +103,35 @@ class ReplayTests(unittest.TestCase):
             self.db.execute("UPDATE registry_overture SET url='https://other.de/'")
         self.assertEqual(plan(),{'different_root':1})
 
+    def test_ba_publisher_selection_is_read_only_stratified_and_reproducible(self):
+        from scripts import social_ba_publisher as publisher
+        from src.search_intelligence import social_linked, social_preview
+        from datetime import timedelta
+        now = self.stamp+timedelta(hours=1)
+        for i in range(11):
+            name = ('Testzentrum GmbH' if i==0 else 'Doppel GmbH' if i in (1,2) else f'Beispiel {i} GmbH')
+            city,postal = ('Barsinghausen','30890') if i==3 else ('Hannover','30165')
+            stamp = (self.stamp-timedelta(days=3 if i==4 else 0)).isoformat()
+            signal = market.Signal(name,'Beratung',city,
+                                    sensor_fields=(('Angebot','Arbeit'),('Arbeitsort-PLZ',postal)))
+            ref = f'12345-1234567{i}-S'
+            social_preview.save_review(self.db,'BA',ref,signal,stamp,market.PENDING)
+            social_preview.save_ba_fields(self.db,ref,stamp,signal)
+            if i==5:
+                social_linked.save(self.db,ref,stamp,{})
+        pool = market.research_pool(self.db,daily.project(self.db,[]),now)
+        self.assertRaises(ValueError,publisher.select,self.db,pool,set(),now)
+        self.db.execute('PRAGMA query_only=ON')
+        self.db.execute('BEGIN')
+        before = self.db.total_changes
+        hints,buckets = publisher.select(self.db,pool,{'beispiel 6 gmbh'},now)
+        self.assertEqual(len(hints),5)
+        self.assertEqual(len({h.signal.employer for h in hints}),5)
+        self.assertEqual(buckets,dict(city_single=4,region_single=1,city_multiple=1))
+        self.assertEqual({h.bucket for h in hints[:3]},set(buckets))
+        self.assertEqual((hints,buckets),publisher.select(self.db,pool,{'beispiel 6 gmbh'},now))
+        self.assertEqual(before,self.db.total_changes)
+
     def test_source_channels_do_not_prove_independence(self):
         with self.db:
             self.db.execute("""UPDATE registry_osm SET url='https://testzentrum.de/',

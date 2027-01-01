@@ -116,6 +116,12 @@ may repeat the first observation. A shared domain may represent another
 tenant. Preserve both conflicts. A future live decision must establish
 trusted evidence issuers, resource permissions and available shared capacity.
 
+Use evidence roles instead of requiring a fixed pair of datasets. A BA
+job and its reciprocal company profile together provide at most one
+publisher observation. Require independent ancestry and separate legal
+review. An imprint can corroborate identity only after separate permission
+to read that exact resource. No publisher observation can open the site.
+
 Separate daily source integrity from reproducibility of the entire audit.
 Seal new observations at the member check and retain the original global
 comparison. Neither a version change elsewhere nor a local fingerprint

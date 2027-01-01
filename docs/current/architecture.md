@@ -207,18 +207,24 @@ before shared domains, then check every other registered origin. Matching
 channel labels and matching addresses establish no independent provenance.
 
 The unshipped `scripts/social_identity_replay.py` rebuilds the full fixture
-pool in a read transaction. It requires two same-day exact observations from
-the reviewed Overture and OSM layouts. The trial receives independent mock
-attestations for their row fingerprints, disjoint upstream histories, legal
-name, register entry, town and postcode. Unknown ancestry fails closed.
-The evidence fingerprint covers the pool, placement lineage, literal root,
-identity and both histories. It is a consistency check. Production would need
-independent trusted issuers of complete lineage and review evidence. The
-current minimized register contains neither. Wikidata links, audit labels
-and BA references cannot fill those gaps.
+pool in a read transaction. It requires at least two independently traced
+same-day exact observations. Eligible evidence types are reviewed Overture
+places, OSM organizations and an individually bound BA organization profile.
+Only profile records that pass the existing registry joins can contribute.
+Multiple BA references for that profile constitute one publisher. Restricted
+or inconsistent profile records cannot supply a witness. A linked Wikidata
+entry, an audit label or a job reference alone cannot supply another origin.
 
-A separate, current fixture review covers that fingerprint and the purpose
-and rights for each resource. Only in-memory replies can enter the trial.
+The trial receives independent mock attestations for row fingerprints,
+disjoint upstream histories, employer name, town and postcode. Unknown
+ancestry fails closed. The versioned evidence fingerprint covers the pool,
+placement lineage, literal root, names and reviewed histories. It checks
+consistency only. A separate current fixture review binds that fingerprint
+to a legal register record and the purpose and rights for each resource.
+No register identifier is inferred from a dataset or a BA profile. The
+observed imprint must match that distinct record before board evaluation.
+Live use would require trusted issuers of complete lineage and review
+evidence. The current minimized register contains neither. Only in-memory replies can enter the trial.
 The transport evidence is simulated. The existing member robots veto,
 canonical checks, page parser, observed links, recipe validation and current
 posting checks still apply. This narrow trial accepts one employer heading,

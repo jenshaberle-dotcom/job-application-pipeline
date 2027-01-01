@@ -53,6 +53,55 @@ class ProfileTests(TestCase):
         self.urls.clear()
         return d.discover(self.signal,'12345-12345678-S',session)[0]
 
+    def publisher_case(self, extra=''):
+        from scripts import social_ba_publisher as pilot
+        self.place['address'].update(postalCode='30165',addressCountry='DE')
+        self.pages[self.ba]='<script type="application/ld+json">'+json.dumps(self.job)+'</script>'+extra
+        return pilot.Hint(0,'12345-12345678-S',self.signal,'30165','city_single')
+
+    def test_publisher_only_profile_and_no_untrusted_links(self):
+        from scripts import social_ba_publisher as pilot
+        item = self.publisher_case('<a href="'+self.site+'">Jobs</a><iframe src="https://ats.example.de/"></iframe>')
+        with patch.object(d,'follow',side_effect=AssertionError('not an employer session')):
+            result = pilot.measure((item,))
+        self.assertEqual(self.urls,['https://www.arbeitsagentur.de/robots.txt',self.ba,
+                                    'https://web.arbeitsagentur.de/robots.txt',self.profile])
+        self.assertEqual(result['calls'],{'policy':2,'job':1,'profile':1})
+        self.assertEqual(result['stages'],{'profile_candidate':1})
+        self.assertEqual((result['distinct_homes'],result['direct_link_hints']),(1,1))
+        self.assertNotIn('https:',json.dumps(result))
+        self.assertRaises(d.Blocked,pilot._Publisher().request,self.site)
+        self.assertEqual(self.urls[-1],self.profile)
+
+    def test_publisher_wrong_location_and_partner_cannot_enable_profile(self):
+        from scripts import social_ba_publisher as pilot
+        from dataclasses import replace
+        item = self.publisher_case()
+        self.assertEqual(pilot.measure((replace(item,postal='30159'),))['stages'],{'placement_mismatch':1})
+        self.job['url'] = self.site+'job'
+        self.assertEqual(pilot.measure((self.publisher_case(),))['stages'],{'posting_url':1})
+        self.assertEqual(set(self.urls),{self.ba,'https://www.arbeitsagentur.de/robots.txt'})
+        self.assertRaises(ValueError,pilot.measure,(item,item))
+        self.assertRaises(ValueError,pilot.measure,(replace(item,ref='../abc'),))
+
+    def test_publisher_stops_batch_at_barrier(self):
+        from scripts import social_ba_publisher as pilot
+        item = self.publisher_case()
+        other = pilot.Hint(1,'12345-12345679-S',Signal('Anderes Zentrum','Test','Hannover'),'30165','city_single')
+        self.policy = 'User-agent: *\nDisallow: /'
+        result = pilot.measure((item,other))
+        self.assertEqual((result['attempted'],result['stop']),(1,'access_stop'))
+        self.assertNotIn(self.profile,self.urls)
+        self.policy = 'User-agent: *\nDisallow:'
+        self.redirect = True
+        result = pilot.measure((item,other))
+        self.assertEqual(result['attempted'],1)
+        self.assertTrue(result['stop'])
+        self.assertNotIn(d.SENSOR+other.ref,self.urls)
+        with patch.object(d.Reader,'read',side_effect=d.Blocked('rate',status=429)) as get:
+            result = pilot.measure((item,other))
+            self.assertEqual((result['stop'],get.call_count),('http_429',1))
+
     def profile_database(self):
         import sqlite3
         from contextlib import closing

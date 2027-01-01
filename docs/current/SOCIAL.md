@@ -306,7 +306,9 @@ when the directory and multiple licensed datasets report it. Only additional
 groups extend the hypothetical planning union. Leave the pinned register
 counts, scheduler, signed actions, connector registration and reader scope
 unchanged. No profile observation supplies an independent legal or ATS
-delegation. A different activation path requires separate authorization.
+delegation. The isolated K3-R trial can count an exact BA organization
+profile as one publisher observation, subject to separate ancestry review.
+Board ownership, access rights and legal register evidence remain distinct. A different activation path requires separate authorization.
 
 ### Read-only employer research pool
 

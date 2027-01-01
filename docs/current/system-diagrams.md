@@ -361,7 +361,10 @@ flowchart LR
 ```mermaid
 flowchart TD
     Pool[Full read-only fixture pool] --> Identity[Exact legal identity and unique site]
+    BA[Reciprocal BA profile, one publisher] --> History
+    Places[Observed public organization records] --> History
     History[Reviewed disjoint origin histories] --> Identity
+    Record[Separate legal record] --> Terms
     Identity --> Terms[Separate technical and per-resource review]
     Terms --> Fixture[Only controlled replies with existing member checks]
     Fixture --> Legal[Observed imprint and registration identity]

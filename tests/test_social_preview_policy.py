@@ -818,8 +818,9 @@ class AlternativeIdentity(TestCase):
         stamp = (self.now-timedelta(minutes=1)).isoformat()
         signal = market.Signal(NAME,'Handwerk','Hannover',
                                sensor_fields=(('Angebot','Arbeit'),('Arbeitsort-PLZ','30165')))
-        save_review(db,'BA','QA-0',signal,stamp,market.PENDING)
-        save_ba_fields(db,'QA-0',stamp,signal)
+        self.ref = '12345-12345678-S'
+        save_review(db,'BA',self.ref,signal,stamp,market.PENDING)
+        save_ba_fields(db,self.ref,stamp,signal)
         self.pool = market.research_pool(db,{},self.now)
         g, = self.pool['groups']
         self.target = reg.lineage(g)
@@ -834,7 +835,7 @@ class AlternativeIdentity(TestCase):
             if role:
                 row = db.execute('SELECT * FROM registry_'+ch).fetchone()
                 self.witnesses += (trial.Witness(ch,trial.fingerprint(ch,row),(reg.digest(ch+'-upstream'),),
-                                                 self.identifier,NAME,PLACE),)
+                                                 NAME,PLACE),)
         db.commit()
         self.read_only()
         self.data = inventory()
@@ -843,7 +844,7 @@ class AlternativeIdentity(TestCase):
         self.data[LEGAL] = response(document(LEGAL,body=f'<h1>Impressum</h1><address>{NAME} · {PLACE}</address>'
                                              f'<p>{self.identifier}</p>'))
         self.claim = trial.qualify(db,self.pool,self.target,self.witnesses,self.now)
-        self.access = trial.Review(self.claim.evidence,self.now,'offline-public-vacancy-read-v1',
+        self.access = trial.Review(trial.review_subject(self.claim,self.identifier),self.identifier,self.now,'offline-public-vacancy-read-v1',
                                    tuple(review(u) for u in self.data))
 
     def read_only(self):
@@ -874,10 +875,11 @@ class AlternativeIdentity(TestCase):
             for w in ((),(a,),(a,a),(a,replace(b,observation=a.observation)),
                       (a,replace(b,ancestry=(a.observation,))),
                       (a,replace(b,ancestry=())),(a,replace(b,ancestry=b.ancestry+a.ancestry)),
-                      (a,replace(b,legal_id=a.legal_id+'1')),(a,replace(b,name='Fremd e. V.')),
+                      (a,replace(b,channel='wikidata')),(a,replace(b,name='Fremd e. V.')),
                       (a,replace(b,place='30159 Hannover'))):
                 self.assertRaises(Blocked,self.run_trial,witnesses=w)
-            for rev in (None,replace(self.access,evidence='b'*64),replace(self.access,purpose='anything'),
+            for rev in (None,replace(self.access,legal_id=self.identifier+'1'),
+                        replace(self.access,legal_id=''),replace(self.access,evidence='b'*64),replace(self.access,purpose='anything'),
                         replace(self.access,reviewed_at=self.now-timedelta(minutes=2)),
                         replace(self.access,reviewed_at=self.now-timedelta(days=1)),
                         replace(self.access,terms=tuple(t for t in self.access.terms if t.url!=HOME))):
@@ -885,6 +887,74 @@ class AlternativeIdentity(TestCase):
             self.assertRaises(Blocked,self.run_trial,target='c'*64)
             self.assertRaises(Blocked,self.run_trial,now=self.now+timedelta(days=1))
             self.assertRaises(Blocked,self.run_trial,pool=dict(self.pool,invalid=1))
+
+    def with_ba_profile(self):
+        from urllib.parse import quote
+        from src.search_intelligence import social_discovery as d, social_linked, social_registry as reg
+        from src.search_intelligence.social_research import Signal
+        key = 'A'*43+'='
+        sensor,profile = d.SENSOR+self.ref,d.PROFILE+key
+        job = dict(url=sensor, title='Handwerk', identifier=dict(name=NAME,value=self.ref),
+                   hiringOrganization={'@type':'Organization','name':NAME,'sameAs':profile,'logo':d.LOGO+key},
+                   jobLocation=dict(address=dict(postalCode='30165',addressCountry='DE',addressLocality='Hannover')),
+                   **{'@context':'https://schema.org','@type':'JobPosting'})
+        pages = {sensor:document(sensor,body='<script type="application/ld+json">'+json.dumps(job)+'</script>').decode(),
+                 profile:f'<h1 id="agdarstellung-heading">Unternehmensdarstellung: {NAME}</h1>'
+                         f'<a href="{d.BACK}{key}__del__{quote(NAME)}">Jobs</a>'
+                         f'<a id="agdarstellung-websitelink-0" href="{HOME}">Homepage</a>'}
+        session = d.Session(advisor=False)
+        session.observation_only = True
+        with patch.object(d.Reader,'read',side_effect=lambda u,asset=None:
+                          (u,'User-agent: *\nDisallow:' if asset=='robots' else pages[u])):
+            ev,_ = d.discover(Signal(NAME,'Handwerk','Hannover'),self.ref,session)
+        self.assertEqual(ev['profile_status'],'candidate')
+        self.assertIsNone(ev['verification'])
+        stamp = (self.now-timedelta(minutes=1)).isoformat()
+        self.db.rollback()
+        self.db.execute('PRAGMA query_only=OFF')
+        self.db.execute('DELETE FROM registry_overture')
+        social_linked.save(self.db,self.ref,stamp,ev)
+        self.read_only()
+        record = social_linked.profile_record(self.ref,stamp,ev['profile_lineage'])
+        return self.trial.Witness('ba_profile',self.trial.fingerprint('ba_profile',[(record,stamp)]),
+                                  (reg.digest('independent-fixture-issuer'),),NAME,PLACE)
+
+    def test_one_publisher_plus_independent_operator_requires_separate_legal_review(self):
+        ba = self.with_ba_profile()
+        operator = self.witnesses[1]
+        witnesses = ba,operator
+        claim = self.trial.qualify(self.db,self.pool,self.target,witnesses,self.now)
+        self.assertEqual(claim.seed,SEED)
+        self.assertFalse(hasattr(claim,'legal_id'))
+        self.assertNotEqual(claim.evidence,self.claim.evidence)
+        with patch.object(lab.FixtureReader,'_read',side_effect=AssertionError('no document')):
+            self.assertRaises(Blocked,self.run_trial,witnesses=witnesses)
+            self.assertRaises(Blocked,self.run_trial,witnesses=(ba,ba))
+            self.assertRaises(Blocked,self.run_trial,witnesses=(ba,replace(operator,ancestry=ba.ancestry)))
+            self.assertRaises(Blocked,self.run_trial,witnesses=(ba,replace(operator,channel='wikidata')))
+        review = replace(self.access,evidence=self.trial.review_subject(claim,self.identifier))
+        result = self.run_trial(witnesses=witnesses,review=review)
+        self.assertEqual((result['observed'],result['fixture_reads']),(1,5))
+        self.assertFalse(result['live_access'] or result['registered'])
+        bad = replace(review,legal_id=self.identifier+'9',
+                      evidence=self.trial.review_subject(claim,self.identifier+'9'))
+        self.assertRaisesRegex(Blocked,'legal block',self.run_trial,witnesses=witnesses,review=bad)
+
+    def test_ba_profile_cannot_override_prior_block_or_mutated_evidence(self):
+        ba = self.with_ba_profile()
+        witnesses = ba,self.witnesses[1]
+        claim = self.trial.qualify(self.db,self.pool,self.target,witnesses,self.now)
+        review = replace(self.access,evidence=self.trial.review_subject(claim,self.identifier))
+        old = json.loads(self.db.execute('SELECT data FROM linked_routes').fetchone()[0])
+        for change in (dict(obstacle='ACCESS_RESTRICTED'),dict(profile_record='1'*64),
+                       dict(profile_proof=dict(old['profile_proof'],home='https://fremd.de/'))):
+            self.db.rollback()
+            self.db.execute('PRAGMA query_only=OFF')
+            with self.db:
+                self.db.execute('UPDATE linked_routes SET data=?',(json.dumps(dict(old,**change)),))
+            self.read_only()
+            with patch.object(lab.FixtureReader,'_read',side_effect=AssertionError('no document')):
+                self.assertRaises(Blocked,self.run_trial,witnesses=witnesses,review=review)
 
     def test_changed_registry_rows_and_shared_domains_stop_before_reader(self):
         self.db.rollback()

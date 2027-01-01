@@ -104,6 +104,27 @@ and recheck its exact public parent destination. Never pass a client URL to a
 shell. Do not load the restricted frame in the automatic reader. Mark the manual
 handoff clearly and keep it out of successful original counts.
 
+### Publisher-only observation QA
+
+The unshipped `scripts/social_ba_publisher.py` nominates up to five distinct
+employer labels from pending BA records in a read-only transaction. Require
+an exact frozen observation, single place with postal code and matching
+public fields no older than two days. Exclude known regression employers,
+previously linked references, directory names and known literal addresses.
+Stratify by area and number of references. Freeze selection before any read.
+An earlier observation can nominate a case but cannot demonstrate currency.
+
+Only after separate permission and budget review, use one existing BA
+discovery session. The narrower QA transport admits the exact selected
+posting and a single observed BA profile with a reciprocal organization
+identifier. Retain policy checks on both BA hosts. Allow at most twelve
+requests including policy reads, ten pages, four million bytes and the
+shared forty-second reader budget. Stop on restrictions, transport errors,
+redirects and uncertain policy. Never visit logos, partner pages, external
+destinations or frames. No market search, model, credential, signed action,
+scheduled activation or write to the Preview. Keep only private input
+indices and aggregates. A missing or unsafe homepage remains unresolved.
+
 ## Generic BA identity precheck
 
 Require one structured posting at the observed canonical BA URL with the
