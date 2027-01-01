@@ -573,6 +573,25 @@ open a page, extend visit budgets or change the release pin. Report fresh
 navigation, independent identity, current jobs, registration and complete
 repeats separately. A matching hostname does not establish portal recall.
 
+### Offline domain retrieval
+
+Use the offline `PublisherIndex` in `scripts/social_domain_retrieval.py`
+with separately authorized, observed organization records. Preserve the
+original row and source outside the index. Evaluate distinct domains
+against a frozen, independently published reference. Exclude known cases,
+overlapping identities, shared hosts and conflicts before scoring. Report
+the fraction present in the inventory, top-one, top-five and top-ten
+retrieval, wrong first choices and abstentions. Compare domain-only,
+organization-name and location scores on the same records.
+
+A review position requires one matching row with the full organization
+name, town, postal code and a unique placement in the source. Ranking
+cannot combine fields across records. Hostname similarity, a functional
+mail domain or a historical fingerprint match cannot grant access or
+verify a legal entity, career page, vacancy or connector. Do not append
+an unobserved scheme or path. Keep the evaluation out of the Preview
+runtime and keep all corpus rows and evaluation outputs private.
+
 ### Separate identity evidence and operational status · 2027-01-01
 
 K3-R direct employer trial. Exercise the alternative identity chain in
