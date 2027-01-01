@@ -306,6 +306,7 @@ def projection(conn, pool, daily, now):
         fresh = False
         row = dict(lineage=group_id,quality=sorted(quality),relations=sorted(relations),
                    prior_sources=sorted(prior[group_id]-origins),prior_addresses=len(past_roots[group_id]),
+                   historical_digest_only=bool(prior[group_id] and not past_roots[group_id]),
                    origins=sorted(origins),domains=len(domains),addresses=len(urls),
                    audit_portal=bool(audit),flags=sorted(flags),registered=False,
                    current_jobs=0,complete=False,repeat=False,directory_stage='unassessed',audit_same_host=False,
@@ -366,6 +367,8 @@ def projection(conn, pool, daily, now):
                 with_address=sum(bool(r['addresses']) for r in reports),
                 digest_only=sum(bool(r['domains']) and not r['addresses'] for r in reports),
                 historical_pending=sum(bool(r['prior_addresses']) for r in reports),
+                historical_digest_only=sum(r['historical_digest_only'] for r in reports),
+                address_union=sum(bool(r['addresses'] or r['prior_addresses']) for r in reports),
                 with_current_job=sum(bool(r['current_jobs']) for r in reports),
                 complete_repeat=sum(r['repeat'] for r in reports),legal_denominator=None)
 

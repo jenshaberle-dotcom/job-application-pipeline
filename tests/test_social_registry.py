@@ -145,6 +145,8 @@ class RegisterTests(TestCase):
             self.db.execute("UPDATE directory_hint SET employer='Other GmbH' WHERE place='30165 Hannover'")
         report = self.read()['registry']
         self.assertEqual(report['historical_pending'],1)
+        self.assertEqual(report['address_union'],2)
+        self.assertEqual(report['historical_digest_only'],0)
         self.assertEqual(report['with_current_job'],0)
         with self.db:
             self.db.execute("UPDATE directory_hint SET home='https://moved.de/' WHERE place='30159 Hannover'")
@@ -202,3 +204,13 @@ class RegisterTests(TestCase):
         self.assertFalse(report['groups'][0]['registered'])
         self.assertEqual(report['with_current_job'],0)
         self.assertFalse(members.records(self.db))
+
+    def test_prior_fingerprint_is_visible_but_never_an_address(self):
+        atlas.import_atlas(self.db,self.pool,self.atlas,{})
+        with self.db:
+            self.db.execute("UPDATE directory_hint SET employer='Other GmbH' WHERE place='30165 Hannover'")
+        report = self.read()['registry']
+        self.assertEqual(report['historical_digest_only'],1)
+        self.assertEqual(report['historical_pending'],0)
+        self.assertEqual(report['address_union'],report['with_address'])
+        self.assertEqual(report['with_current_job'],0)
