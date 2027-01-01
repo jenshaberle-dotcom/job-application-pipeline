@@ -340,6 +340,80 @@ class CareerWire(unittest.TestCase):
         self.assertIsNone(again['last_gaps'])
         self.assertTrue(again['delta']['baseline'])
 
+    def review(self,**extra):
+        guard = dict(directory=lambda body:True, target=lambda key,kind:True,
+                     before=lambda url:True, after=lambda url,body:True)
+        with closing(sqlite3.connect(self.db)) as db:
+            return daily.cycle(db,Event(),member_review=SimpleNamespace(**{**guard,**extra}))
+
+    def test_review_uses_ordinary_reservation_and_stops_at_imprint(self):
+        self.day(0)
+        self.requests.clear()
+        self.clock.return_value = START+timedelta(days=1)
+        roles = []
+        def target(key,role):
+            roles.append(role)
+            return len(roles)==1
+        checked = []
+        def before(url):
+            with closing(sqlite3.connect(self.db)) as observer:
+                self.assertEqual(members.usage(members.records(observer),'2027-01-01')['reserved'],1)
+            checked.append(url)
+            return True
+        with patch.object(daily,'refresh') as land:
+            result = self.review(target=target,before=before,after=lambda url,body: not url.endswith('/impressum/'))
+            land.assert_not_called()
+        self.assertEqual(roles,['recheck','recheck'])
+        self.assertEqual(len(checked),2)
+        self.assertEqual([p for h,p in self.requests if h!=WIRE[INDEX]],['/robots.txt','/','/impressum/'])
+        self.assertEqual(result['member_usage']['reserved'],1)
+        self.assertEqual((result['member_batch'],result['batches'],result['member_due']),(1,1,1))
+        self.assertTrue(result['ba_withheld'])
+        self.assertEqual(len(result['member_runs']),1)
+        with closing(sqlite3.connect(self.db)) as db:
+            state = members.records(db)[result['member_runs'][0]['id']]
+            self.assertTrue(state['recipe'])
+            self.assertTrue(state['snapshot'])
+            self.assertFalse(state['current'])
+            self.assertIsNone(state['delta'])
+            self.assertEqual(state['stop']['code'],'REVIEW_WITHHELD')
+        self.requests.clear()
+        self.assertIsNone(self.review())
+        self.assertFalse(self.requests)
+
+    def test_review_allows_no_override_of_robots_or_reordering(self):
+        for domain in (ONE,TWO):
+            self.pages[WIRE[domain],'/robots.txt'] = (200,'User-agent: *\nDisallow: /')
+        result = self.review()
+        self.assertEqual(result['member_usage']['reserved'],2)
+        self.assertEqual(result['verified'],0)
+        self.assertEqual([p for h,p in self.requests if h!=WIRE[INDEX]],['/robots.txt']*2)
+        self.assertIsNone(self.review())
+
+    def test_review_directory_veto_costs_no_member_or_retry(self):
+        result = self.review(directory=lambda body:None)
+        self.assertTrue(result['member_stopped'])
+        self.assertEqual(result['member_usage']['reserved'],0)
+        self.assertEqual(len(self.requests),2)
+        self.assertIsNone(self.review())
+        self.assertEqual(len(self.requests),2)
+
+    def test_review_positive_truncates_only_from_end(self):
+        first = []
+        def target(key,role):
+            first.append(key)
+            return len(first)==1
+        result = self.review(target=target)
+        self.assertEqual([r['id'] for r in result['member_runs']],first[:1])
+        self.assertEqual(result['member_queue'],first[1:])
+        self.assertEqual(result['member_usage']['reserved'],1)
+        with closing(sqlite3.connect(self.db)) as db:
+            state, = members.records(db).values()
+            self.assertTrue(state['recipe'])
+            self.assertTrue(state['current'])
+            self.assertTrue(state['delta']['baseline'])
+            self.assertTrue(state['operational_binding'])
+
     def test_board_census_is_not_a_daily_inventory(self):
         jobs = {f'k{i:03}':ROLE for i in range(52)}
         host = WIRE[ONE]

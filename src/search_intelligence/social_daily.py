@@ -329,8 +329,11 @@ def refresh(conn, summary, session=None, *, catchup=False):
     summary['http'] = summary.get('http',0)+s.reader.requests
 
 
-def collect_members(conn, summary, *, catchup=False):
-    rows = members(directory(Session(advisor=False,member_guard=True)))
+def collect_members(conn, summary, *, catchup=False, member_review=None):
+    doc = directory(Session(advisor=False,member_guard=True))
+    if member_review is not None and member_review.directory(doc.source) is not True:
+        raise Blocked('directory review withheld')
+    rows = members(doc)
     if not rows:
         raise ValueError('no members')
     stamp = now().isoformat()
@@ -343,7 +346,10 @@ def collect_members(conn, summary, *, catchup=False):
     summary['new_members'] = summary.get('new_members',0)+(len(rows.keys()-previous) if previous else 0)
     from . import social_members
     if social_members.permitted(conn):
-        social_members.refresh(conn,rows,summary,follow=catchup)
+        if member_review is None:
+            social_members.refresh(conn,rows,summary,follow=catchup)
+        else:
+            social_members.refresh(conn,rows,summary,member_review=member_review)
 
 
 def market(conn, summary):
@@ -364,10 +370,20 @@ def market(conn, summary):
         summary['errors'].append('BA · Teilabruf')
 
 
-def cycle(conn, stop):
+def cycle(conn, stop, *, member_review=None):
+    # Internal one-shot review may only shorten the first normal batch.
+    # No URL input, forced target, continuation or second budget.
+    if member_review is not None:
+        from . import social_members
+        if (not social_members.permitted(conn) or social_transport.ba_authorized()
+                or conn.in_transaction or stop.is_set()):
+            return
     setup(conn)
     day = now().date().isoformat()
     old = conn.execute('SELECT day,summary FROM daily_cycle').fetchone()
+    if member_review is not None and (
+            (old and old[0]>=day) or social_members.usage(social_members.records(conn),day)['reserved']):
+        return
     previous = json.loads(old[1]) if old else {}
     status = previous if old and old[0]==day else {}
     from . import social_members
@@ -406,7 +422,7 @@ def cycle(conn, stop):
     phases = [] if follow or status['ba_withheld'] else [('BA',market)]
     if not follow or member_work():
         phases.append(('Mitglieder',collect_members))
-    if not follow or status['batches']<=4 and due_land(conn) and not status.get('land_stopped'):
+    if member_review is None and (not follow or status['batches']<=4 and due_land(conn) and not status.get('land_stopped')):
         phases.append(('Land',refresh))
     interrupted = status.pop('interrupted',None)
     # A shutdown in the former first phase must not skip both independent phases.
@@ -422,7 +438,11 @@ def cycle(conn, stop):
         status['phase'] = phase
         publish()
         try:
-            if follow:
+            if member_review is not None:
+                if phase!='Mitglieder':
+                    raise Blocked('members only')
+                run(conn,status,member_review=member_review)
+            elif follow:
                 run(conn,status,catchup=True)
             else:
                 run(conn,status)

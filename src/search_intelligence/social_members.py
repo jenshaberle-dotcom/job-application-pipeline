@@ -34,13 +34,24 @@ def normalize(link):
 
 def observe(s,url):
     public(url)
+    review = vars(s).get('member_review')
+    if review is not None and review.before(url) is not True:
+        raise ReviewStop()
     page = s.page(url)
     parsed = BoardPage(url,page.source)
     if parsed.challenge or parsed.frames or parsed.canonical_refs!=[url] or parsed.og not in ([],[url],[url.rstrip('/')]):
         fact = ('CHALLENGE' if parsed.challenge else 'EMBEDDED_FRAME' if parsed.frames else
                 'CANONICAL_MARKUP' if parsed.canonical_refs!=[url] else 'OG_CONFLICT')
         raise Blocked('ambiguous page',fact=fact)
+    if review is not None and review.after(url,parsed.source) is not True:
+        raise ReviewStop()
     return parsed
+
+
+class ReviewStop(ValueError):
+    def __init__(self):
+        super().__init__('additional review withheld')
+        self.fact = 'REVIEW_WITHHELD'
 
 
 class PortalOnly(ValueError):
@@ -984,6 +995,7 @@ STOP_LABELS = {
     'IMPRINT_MISMATCH':'Impressum und Verzeichnis nicht eindeutig',
     'NO_ROUTE':'Kein eindeutiger Karriereweg',
     'NO_BOARD':'Keine eindeutige Stellenliste',
+    'REVIEW_WITHHELD':'Weitere Nutzung nicht freigegeben',
     'POLICY_SIZE':'Zugriffsregeln zu umfangreich',
     'RESPONSE_INVALID':'Antwort nicht lesbar',
     'BUDGET':'Abrufgrenze erreicht',
@@ -1032,7 +1044,7 @@ def stop_report(exc,attempts):
     return stop,' · '.join(parts)
 
 
-def refresh(conn,rows,status,*,follow=False):
+def refresh(conn,rows,status,*,follow=False,member_review=None):
     if not permitted(conn):
         raise Blocked('not a local preview')
     with conn:
@@ -1054,6 +1066,8 @@ def refresh(conn,rows,status,*,follow=False):
     status['member_refs'] = sum(map(len,links.values()))
     status.update(member_eligible=len(eligible),member_queue=fresh,member_batch=len(targets))
     runs = status.setdefault('member_runs',[])
+    if member_review is not None:
+        status['member_batch'] = 0
     for k in targets:
         previous = states.get(k,{})
         visit = 'recheck' if previous.get('recipe') else 'discovery'
@@ -1061,6 +1075,11 @@ def refresh(conn,rows,status,*,follow=False):
         seed = eligible.get(k)
         if str(daily.now().date())!=day:
             break
+        if member_review is not None:
+            # Stop, never skip ahead to a different identity on a veto.
+            if not seed or member_review.target(k,visit) is not True:
+                break
+            status['member_batch'] += 1
         if seed and domain(seed) in visited:
             continue
         if not seed or domain(seed) in held:
@@ -1076,6 +1095,8 @@ def refresh(conn,rows,status,*,follow=False):
             with conn:
                 conn.execute('INSERT OR REPLACE INTO preview_member VALUES (?,?)',(k,json.dumps(reserved)))
             s = Session(member_guard=True)
+            if member_review is not None:
+                s.member_review = member_review
             before = len(status['model'])
             try:
                 progress = {}
@@ -1114,6 +1135,8 @@ def refresh(conn,rows,status,*,follow=False):
             runs[-1]['portal_comparison'] = agreement
         with conn:
             conn.execute('INSERT OR REPLACE INTO preview_member VALUES (?,?)',(k,json.dumps(state)))
+    if member_review is not None:
+        targets = {run['id'] for run in runs}
     status['member_queue'] = [k for k in fresh if k not in targets]
 
 

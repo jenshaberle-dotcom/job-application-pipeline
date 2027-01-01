@@ -584,6 +584,15 @@ The offline comparison separates the installed day from independently checked
 directory evidence. Report availability of shared capacity as unknown until
 all other authorized activity is reconciled. No local count grants permission.
 
+An internal one-shot member review may only restrict the first ordinary
+batch. It requires an unused day in the same Preview ledger, a separately
+verified shared budget and the BA hold. Exclude Land and desktop startup
+from that single invocation. A reviewer can veto the fresh directory,
+stop the ordered batch before a reservation, or stop a reserved visit before
+or after a page. A positive review never substitutes for any reader check.
+No target input, second ledger, manual reservation edits, repeat or public
+API switch. Respect later due work and keep the offline desktop restriction.
+
 ### Inverse source discovery
 
 Run the offline registry replay with `--inspect-preview`. Its `source_graph`
