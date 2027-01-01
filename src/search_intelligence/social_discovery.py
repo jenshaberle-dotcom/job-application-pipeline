@@ -862,6 +862,12 @@ def unbound_search(session, signal, ev):
     return rank_results(session, safe, eligible[:5], ev)
 
 
+def profile_lineage(sensor,name,title,town,postal,until,proof):
+    """Local join checksum only. Neither authentication nor a navigation grant."""
+    return sha256(json.dumps(['ba-profile-v1',sensor,name,title,town,postal,until,proof],
+                             sort_keys=True).encode()).hexdigest()
+
+
 def navigate(session, signal, sensor, ev):
     employer, town = signal.employer, signal.town
     entries = [Link(u,label) for u,label in sensor.links.items() if candidate(u)
@@ -870,7 +876,15 @@ def navigate(session, signal, sensor, ev):
     if session.observation_only and entries:
         return  # An external suggestion must not displace an observed HTTPS route.
     if not entries:
-        entries = profile_entry(session, sensor.jobs[0]['hiringOrganization'], ev)
+        job = sensor.jobs[0]
+        entries = profile_entry(session, job['hiringOrganization'], ev)
+        if entries and ev.get('ba_check')=='exact' and isinstance(job.get('jobLocation'),dict):
+            address = job['jobLocation']['address']
+            postal = address.get('postalCode')
+            if (address.get('addressCountry')=='DE' and address.get('addressLocality')==town
+                    and isinstance(postal,str) and re.fullmatch('[0-9]{5}',postal)):
+                ev['profile_lineage'] = profile_lineage(sensor.url,employer,signal.title,town,
+                                                        postal,ev['ba_until'],ev['profile_proof'])
     if not entries and ev.get('profile_status')=='unsafe':
         # A public observation supplied locally is not an HTTP request field.
         # Only an exact BA ref with a separately validated directory may use it.

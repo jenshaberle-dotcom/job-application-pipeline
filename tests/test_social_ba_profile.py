@@ -53,6 +53,118 @@ class ProfileTests(TestCase):
         self.urls.clear()
         return d.discover(self.signal,'12345-12345678-S',session)[0]
 
+    def profile_database(self):
+        import sqlite3
+        from contextlib import closing
+        from src.search_intelligence import social_linked, social_preview, social_daily
+        db = self.enterContext(closing(sqlite3.connect(':memory:')))
+        stamp = social_daily.now().isoformat()
+        self.site = 'https://qa-beispielzentrum.de/'
+        self.pages[self.profile] = self.body.replace('https://arbeit.example.de/',self.site)
+        self.place['address'].update(postalCode='30165',addressCountry='DE')
+        session = d.Session()
+        session.observation_only = True
+        ev = self.run_case(session)
+        self.assertEqual(self.urls[-1],self.profile)
+        self.assertNotIn(self.site,self.urls)
+        self.assertIn('profile_lineage',ev)
+        ref = '12345-12345678-S'
+        signal = Signal(self.signal.employer,self.signal.title,self.signal.town,
+                        sensor_fields=(('Angebot','Arbeit'),('Arbeitsort-PLZ','30165')))
+        social_preview.save_review(db,'BA',ref,signal,stamp,'offen')
+        social_preview.save_ba_fields(db,ref,stamp,signal)
+        social_linked.save(db,ref,stamp,ev)
+        self.enterContext(patch.object(d.Reader,'read',side_effect=AssertionError('network')))
+        return db,stamp
+
+    def profile_result(self,db):
+        from src.search_intelligence.social_preview import preview_payload
+        before = db.total_changes
+        result = preview_payload(db)['source_connector_overview']['registry']
+        self.assertEqual(before,db.total_changes)
+        self.assertNotIn(self.site,json.dumps(result))
+        self.assertEqual(result['with_current_job'],0)
+        self.assertFalse(any(row['registered'] for row in result['groups']))
+        return result['ba_profiles']
+
+    def test_profile_planning_only_and_existing_root_overlap(self):
+        from src.search_intelligence import social_daily
+        db,stamp = self.profile_database()
+        self.assertEqual(self.profile_result(db),dict(observed=1,groups=1,refs=1,rejected=0,
+                                                       conflicts=0,additional=1,overlap=0))
+        social_daily.setup(db)
+        db.execute('INSERT INTO directory_hint VALUES(?,?,?,?)',
+                   (self.signal.employer,'30165 Hannover',self.site,stamp))
+        self.assertEqual(self.profile_result(db)['overlap'],1)
+        self.assertEqual(self.profile_result(db)['additional'],0)
+        db.execute("UPDATE directory_hint SET employer='Fremde GmbH'")
+        self.assertEqual(self.profile_result(db)['conflicts'],1)
+        db.execute("UPDATE directory_hint SET employer=?,home='https://andere.de/'",(self.signal.employer,))
+        self.assertEqual(self.profile_result(db)['conflicts'],1)
+
+    def test_atlas_home_is_one_overlap_not_a_second_address(self):
+        from src.search_intelligence import social_market, social_registry as reg, social_daily
+        db,stamp = self.profile_database()
+        pool = social_market.research_pool(db,None,social_daily.now())
+        group, = pool['groups']
+        version = reg.pool_version(pool)[0]
+        db.execute('BEGIN')
+        for source,role in [('overture','place'),('osm','name')]:
+            address = 'https://example.de/'
+            # The proof and imported root must be exactly the same observed host.
+            self.assertNotEqual(reg.host_key(address),reg.host_key(self.site))
+            reg.persist(db,source,[(version,reg.atlas_key(group),reg.lineage(group),
+                reg.host_key(self.site),self.site,'literal_local',role,*reg.SOURCES[source],stamp)])
+        self.assertEqual(self.profile_result(db)['overlap'],1)
+        self.assertEqual(self.profile_result(db)['additional'],0)
+        db.execute('DELETE FROM ba_fields')
+        self.assertEqual(self.profile_result(db)['groups'],0)
+
+    def test_two_ba_observations_one_group_and_no_cross_profile_merge(self):
+        from src.search_intelligence import social_linked, social_preview
+        db,stamp = self.profile_database()
+        ref = '12345-22222222-S'
+        signal = Signal(self.signal.employer,self.signal.title,self.signal.town,
+                        sensor_fields=(('Angebot','Arbeit'),('Arbeitsort-PLZ','30165')))
+        social_preview.save_review(db,'BA',ref,signal,stamp,'offen')
+        social_preview.save_ba_fields(db,ref,stamp,signal)
+        ev = json.loads(db.execute('SELECT data FROM linked_routes').fetchone()[0])
+        ev['sensor'] = d.SENSOR+ref
+        for conflict in (False,True):
+            if conflict:
+                ev['profile_proof']['binding']='b'*64
+            ev['profile_lineage']=d.profile_lineage(ev['sensor'],signal.employer,signal.title,
+                signal.town,'30165',ev['ba_until'],ev['profile_proof'])
+            social_linked.save(db,ref,stamp,ev)
+            report = self.profile_result(db)
+            self.assertEqual((report['observed'],report['groups'],report['refs'],report['conflicts']),
+                             (2,0,0,2) if conflict else (2,1,2,0))
+
+    def test_profile_requires_original_facts_and_unmodified_proof(self):
+        db,stamp = self.profile_database()
+        for sql in ["UPDATE social_reviews SET employer='Beispielzentrum Nordwest'",
+                    "UPDATE social_reviews SET city='Celle'",
+                    "UPDATE social_reviews SET status='excluded'",
+                    "UPDATE linked_routes SET ref='12345-00000-S'",
+                    "UPDATE ba_fields SET data=replace(data,'30165','30167')",
+                    "UPDATE linked_routes SET checked='2020-01-01T01:00:00+01:00'"]:
+            db.execute('SAVEPOINT before_change')
+            db.execute(sql)
+            self.assertEqual(self.profile_result(db)['groups'],0,sql)
+            db.execute('ROLLBACK TO before_change')
+            db.execute('RELEASE before_change')
+        raw, = db.execute('SELECT data FROM linked_routes').fetchone()
+        for field,value in [('home','https://andere.de/'),('home','https://127.0.0.1/'),
+                            ('binding','b'*64),('binding',None)]:
+            ev = json.loads(raw)
+            ev['profile_proof'][field] = value
+            db.execute('UPDATE linked_routes SET data=?',(json.dumps(ev),))
+            self.assertEqual(self.profile_result(db)['groups'],0)
+        ev = json.loads(raw)
+        del ev['profile_lineage']
+        db.execute('UPDATE linked_routes SET data=?',(json.dumps(ev),))
+        self.assertEqual(self.profile_result(db)['groups'],0)
+
     def test_label_free_organization_only_via_observed_profile(self):
         self.assertIsNone(public_plan(self.signal))
         session = d.Session()

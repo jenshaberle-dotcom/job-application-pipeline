@@ -195,6 +195,84 @@ def audit_checks(portals, linked, fresh, flags):
     return sorted(stops)
 
 
+def profile_candidates(conn,tables,pool,reports,domains,now):
+    """Separate planning overlay. No mutation of the pinned source sets or reader choices."""
+    from . import social_discovery as discovery, social_linked
+    from .social_market import _placement, _same_day
+    stats = dict(observed=0,rejected=0,conflicts=0,refs=0,groups=0,additional=0,overlap=0)
+    if not {'linked_routes','social_reviews','ba_fields'} <= tables:
+        return stats
+    by_token = {}
+    for g,row in zip(pool['groups'],reports,strict=True):
+        for item in g['observations']:
+            if item['origin']=='BA' and not item['conflict']:
+                by_token[item['token']] = g,row,item
+    query = """SELECT l.ref,l.checked,l.data,r.employer,r.title,r.city,b.data
+               FROM linked_routes l LEFT JOIN social_reviews r
+               ON r.ref=l.ref AND r.checked=l.checked AND r.origin='BA' AND r.status='review'
+               LEFT JOIN ba_fields b ON b.ref=r.ref AND b.checked=r.checked
+               WHERE length(l.data)<=65536 AND instr(l.data,'"profile_proof"')>0"""
+    candidates = defaultdict(list)
+    owners = defaultdict(set)
+    def unique(pairs):
+        fields = dict(pairs)
+        if len(fields)!=len(pairs):
+            raise ValueError('duplicate field')
+        return fields
+    for ref,stamp,raw,name,title,town,fields in conn.execute(query):
+        stats['observed'] += 1
+        try:
+            ev = json.loads(raw,object_pairs_hook=unique)
+            proof = ev['profile_proof']
+            home = proof['home']
+            host = candidate(home)
+            g,row,item = by_token[observation_token('BA',ref)]
+            postal = _placement(json.loads(fields,object_pairs_hook=unique),town,now.date())
+            until = ev['ba_until']
+            token = discovery.profile_lineage(ev['sensor'],name,title,town,postal,until,proof)
+            if (not _same_day(stamp,now) or not re.fullmatch(r'[0-9]{4,6}-[a-zA-Z0-9_-]+-S',ref)
+                    or not postal or location(g)!=[members.legal_key(name),town,postal]
+                    or item['name']!=name or not any(f['source']=='social_reviews' and f['checked']==stamp
+                        and f['today'] and f['state']=='review' for f in item['evidence'])
+                    or ev['sensor']!=discovery.SENSOR+ref or ev['ba_check']!='exact'
+                    or ev.get('location_list') or ev.get('partner') or ev.get('profile_gap') in ('entity','location')
+                    or ev['profile_status']!='candidate' or ev['disposition'] not in (discovery.REVIEW,discovery.ORIGINAL)
+                    or ev['obstacle'] not in (None,discovery.RESTRICTED,'INCOMPLETE','UNCONFIRMED','TENANT_UNPROVEN','NO_BOUND_ROUTE')
+                    or ev['kind']!={None:'BA',discovery.SITE:'website',discovery.PORTAL:'portal'}[ev['verification']]
+                    or (until is not None and datetime.fromisoformat(until).date()<=now.date())
+                    or set(proof)!={'binding','home'} or not HEX.fullmatch(proof['binding'])
+                    or not host or home!='https://'+host+'/' or host=='arbeitsagentur.de'
+                    or (ev['verification'] and not ev.get('entry'))
+                    or any(candidate(ev[k])!=host for k in ('entry','legal') if k in ev)
+                    or ev['profile_lineage']!=token
+                    or ev['profile_record']!=social_linked.profile_record(ref,stamp,token)):
+                raise ValueError
+            key = row['lineage']
+            domain = host_key(home)
+            candidates[key].append((ref,home,domain,proof['binding'],row))
+            for value in (domain,proof['binding']):
+                owners[value].add(key)
+        except (ValueError,KeyError,AttributeError,TypeError,RecursionError,OverflowError):
+            stats['rejected'] += 1
+    shared = defaultdict(set)
+    for lineage_id,values in domains.items():
+        for value in values:
+            shared[value].add(lineage_id)
+    for key,observations in candidates.items():
+        _,_,domain,binding,row = observations[0]
+        if (len({(o[1],o[3]) for o in observations})!=1
+                or any(len(owners[v])!=1 for v in (domain,binding))
+                or shared[domain]-{key}
+                or domains[key]-{domain} or set(row['flags']) & {'invalid','conflict','competing','shared_domain'}):
+            stats['conflicts'] += len(observations)
+            continue
+        row['ba_profile_refs'] = len({o[0] for o in observations})
+        stats['refs'] += row['ba_profile_refs']
+        stats['groups'] += 1
+        stats['overlap' if row['addresses'] or row['prior_addresses'] else 'additional'] += 1
+    return stats
+
+
 def projection(conn, pool, daily, now):
     """Read-only planning facts. No API URLs, user data or positive access bit."""
     from .social_market import _same_day
@@ -251,6 +329,7 @@ def projection(conn, pool, daily, now):
     counts = Counter()
     reports = []
     domain_groups = defaultdict(list)
+    profile_domains = {}
     for g in pool['groups']:
         domains,urls,origins = set(),set(),set()
         flags = set()
@@ -351,6 +430,7 @@ def projection(conn, pool, daily, now):
             row['audit_checks'] = audit_checks(audit,linked,fresh,flags)
         counts.update(origins)
         reports.append(row)
+        profile_domains[group_id] = domains | {host_key(u) for u in past_roots[group_id]}
         for domain in domains:
             domain_groups[domain].append(row)
     for shared in domain_groups.values():
@@ -360,7 +440,8 @@ def projection(conn, pool, daily, now):
                     row['flags'].append('shared_domain')
                 if row['root_comparison']=='same_directory_root':
                     row['root_comparison'] = 'review'
-    return dict(root_comparisons=dict(Counter(r['root_comparison'] for r in reports)),
+    profiles = profile_candidates(conn,tables,pool,reports,profile_domains,now)
+    return dict(ba_profiles=profiles,root_comparisons=dict(Counter(r['root_comparison'] for r in reports)),
                 version=version,groups=reports,by_source=dict(counts),historical_rows=dict(historical),
                 ambiguous_rows=dict(ambiguous),
                 with_domain=sum(bool(r['domains']) for r in reports),

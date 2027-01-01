@@ -107,7 +107,14 @@ def discover(signal, ref, cache, *, read_page=None):
     return evidence, 'Arbeitgeberkandidat · Titel, Text und Frist stimmen überein. Stellenkennung offen.'
 
 
+def profile_record(ref, checked, lineage):
+    from hashlib import sha256
+    return sha256(json.dumps(['profile-record-v1',ref,checked,lineage]).encode()).hexdigest()
+
+
 def save(conn, ref, checked, evidence):
+    if 'profile_lineage' in evidence:
+        evidence = dict(evidence,profile_record=profile_record(ref,checked,evidence['profile_lineage']))
     with conn:
         conn.execute('CREATE TABLE IF NOT EXISTS linked_routes(ref TEXT PRIMARY KEY,checked TEXT,data TEXT)')
         conn.execute('INSERT OR REPLACE INTO linked_routes VALUES (?,?,?)',(ref,checked,json.dumps(evidence)))

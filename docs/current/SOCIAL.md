@@ -290,6 +290,24 @@ moved route, changed label, duplicate identity, expired detail, partial list
 and failed transfer. No union across dates and no extra requests or model
 calls. Above 256 entries leave list completeness open.
 
+### BA profile observations in the local register
+
+Show a separate planning overlay in `source_connector_overview.registry.ba_profiles`.
+A qualifying link requires the existing BA job and organisation profile checks,
+one exact German workplace with postcode, and a matching current BA review,
+fields and linked record. Bind the observation to its reference, timestamp,
+employer, title, town, postcode, validity, profile fingerprint and literal
+homepage. Checksums detect inconsistent joins. They cannot authenticate a
+site or grant access. Do not reconstruct old or missing fields.
+
+Count distinct references per current pool lineage. Reject conflicts and
+shared hosts. Count an overlap with an existing literal address once, even
+when the directory and multiple licensed datasets report it. Only additional
+groups extend the hypothetical planning union. Leave the pinned register
+counts, scheduler, signed actions, connector registration and reader scope
+unchanged. No profile observation supplies an independent legal or ATS
+delegation. A different activation path requires separate authorization.
+
 ### Read-only employer research pool
 
 Expose public observations under `source_connector_overview.research_pool`
