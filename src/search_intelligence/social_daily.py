@@ -125,8 +125,10 @@ def rank(values, labels, trace, stage):
     trace.append(step)
     start = monotonic()
     try:
-        pos = research.choose_local(research.Signal('Öffentlicher Stellenmarkt',
-            'Sozialarbeit Sozialpädagogik Beratung', 'Region Hannover und Schaumburg'), labels, task='navigation')
+        goal = ('Aktuelle Stellenliste des Arbeitgebers vor allgemeiner Karriereübersicht'
+                if stage=='Karriere' else 'Sozialarbeit Sozialpädagogik Beratung')
+        pos = research.choose_local(research.Signal('Öffentlicher Stellenmarkt',goal,
+            'Region Hannover und Schaumburg'), labels, task='navigation')
         if type(pos)==int and 0<=pos<len(values):
             step.update(choice=pos,changed=pos!=0)
             return [values[pos],*values[:pos],*values[pos+1:]]
@@ -390,6 +392,7 @@ def cycle(conn, stop):
         with conn:
             conn.execute('INSERT OR REPLACE INTO daily_cycle VALUES(1,?,?)',(day,json.dumps(status)))
     status['member_batch'] = 0
+    first_run = len(status.get('member_runs',[]))
     phases = [] if follow else [('BA',market)]
     if not follow or pending_members() and not status.get('member_stopped'):
         phases.append(('Mitglieder',collect_members))
@@ -420,6 +423,8 @@ def cycle(conn, stop):
                 with conn:
                     conn.execute("""UPDATE daily_source SET status='gelb',error='Index nicht bestätigt',
                         delta=NULL WHERE status='grün' AND (?=0 OR substr(attempted,1,10)<?)""",(follow,day))
+    from .social_registry import bind_run
+    bind_run(conn,status.get('member_runs',[])[first_run:])
     pending = len(due_land(conn))
     members_left = pending_members()
     again = ((pending and not status.get('land_stopped') or members_left and not status.get('member_stopped'))

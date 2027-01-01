@@ -72,3 +72,18 @@ exact, single-entity imprint control and preserve the original bytes. Unsupporte
 markup stays unconfirmed. The fixed test envelope is intentionally narrow and
 does not establish compatibility with real sites. Keep the experiment outside
 the release pending separate review of the exact integration and its provenance.
+
+### Decision on the local source register · 2027-01-01
+
+Use the existing Preview store and the same pool version function as independent
+evaluation. A placement digest alone cannot identify a legal entity or restore
+an address. A fresh directory entry, exact legal and location evidence and
+verified first-party links remain mandatory for member registration. Record
+the version, member, recipe and checked job set together. Their digest detects
+mixing and supplies no authentication or new network authority.
+
+Keep [Overture attribution](https://docs.overturemaps.org/attribution/) and
+upstream CDLA Permissive 2.0 and Foursquare Apache 2.0 provenance. Separate
+[OpenStreetMap contributors, ODbL 1.0](https://www.openstreetmap.org/copyright)
+from [Wikidata CC0](https://www.wikidata.org/wiki/Wikidata:Licensing).
+A linked identifier is dependent evidence. No raw dataset belongs in a release.

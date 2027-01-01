@@ -90,7 +90,14 @@ def routes(s,seed,trace,saved):
         if entry not in choices:
             raise ValueError('route changed')
     else:
-        entry = daily.rank(list(choices),list(choices.values()),trace,'Karriere')[0]
+        # The advisor sees a closed vocabulary derived from allowed anchors.
+        # A shared label such as "Jobs" may describe two very different paths.
+        labels = []
+        for url,label in choices.items():
+            kind = 'Stellenliste' if BOARD.fullmatch(endpoint(url).path) else 'Karrierebereich'
+            scope = 'Hauptseite' if public(url)==root else 'Unterdomain'
+            labels.append(f"{label.replace('&','und')} / {kind} / {scope}")
+        entry = daily.rank(list(choices),labels,trace,'Karriere')[0]
     page = observe(s,entry)
     if imprint not in page.links:
         raise ValueError('missing delegation')
@@ -208,6 +215,14 @@ def metadata(page):
             raise ValueError('conflicting structured description')
     result = {'hiringOrganization.name':org['name'],'hiringOrganization.sameAs':org['sameAs'],
               'title':job['title'],'datePosted':job['datePosted'],'validThrough':job['validThrough']}
+    if 'identifier' in job:
+        value = job['identifier']
+        if isinstance(value,dict):
+            if (value.get('@type')!='PropertyValue' or set(value)-{'@type','name','value'}
+                    or value.get('name',org['name'])!=org['name']):
+                raise ValueError('ambiguous identifier issuer')
+            value = value['value']
+        result['identifier'] = value
     result.update({'jobLocation.address.'+k:addr[k] for k in ('addressCountry','addressLocality','postalCode')})
     if any(not isinstance(v,str) or not v.strip() for v in result.values()):
         raise ValueError('invalid structured values')
@@ -241,6 +256,20 @@ def freshness(data,teaser,text,today,days):
     return start,''
 
 
+def id_digest(identifier):
+    if (not isinstance(identifier,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}',identifier)
+            or not re.search('[0-9]',identifier)):
+        raise ValueError('ambiguous posting identifier')
+    return sha256(identifier.encode()).hexdigest()
+
+
+def scoped_number(member,recipe,identifier):
+    if not isinstance(identifier,str) or not re.fullmatch('[a-f0-9]{64}',identifier):
+        raise ValueError('invalid source digest')
+    scope = ['posting-v1',member,recipe['imprint'],recipe['board'],identifier]
+    return sha256(json.dumps(scope).encode()).hexdigest()
+
+
 def detail(page,name,recipe,title,teaser,today):
     if (not daily.clean(title.replace(':',' ')) or page.title.strip()!=title or recipe['imprint'] not in page.links
             or recipe['board'] not in {normalize(k) for k in page.links}):
@@ -262,6 +291,8 @@ def detail(page,name,recipe,title,teaser,today):
     number = sha256(page.url.encode()).hexdigest()
     proof = dict(number=number,title=title,city=city,postal=code,posted=posted.isoformat(),start=start,
                  url=page.url,hash=sha256((teaser+'\n'+json.dumps(data,sort_keys=True)).encode()).hexdigest())
+    if 'identifier' in data:
+        proof['source_id'] = id_digest(data['identifier'])
     if deadline:
         proof['deadline'] = deadline
     return proof
@@ -307,8 +338,9 @@ def window(candidates,previous,progress):
     SQLite provides hashes/offsets only. Fetch exclusively from today's board.
     """
     known = previous.get('inventory',{})
-    preferred = [u for u in candidates if ROLE.search(known.get(
-        sha256(u.encode()).hexdigest(),{}).get('title',''))][:2]
+    seen = {item.get('url') for item in known.values() if ROLE.search(item.get('title',''))}
+    preferred = [u for u in candidates if u in seen or ROLE.search(
+        known.get(sha256(u.encode()).hexdigest(),{}).get('title',''))][:2]
     rest = [u for u in candidates if u not in preferred]
     offset = previous.get('offset',0)%len(rest) if rest else 0
     selected = (rest[offset:]+rest[:offset])[:LIMIT-len(preferred)]
@@ -338,6 +370,11 @@ def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress
             proof = detail(page,seed[0],recipe,*links[u],today)
         except (ValueError,KeyError,TypeError,AttributeError):
             continue
+        proof['member_key'] = key_for(seed)
+        if 'source_id' in proof:
+            proof['number'] = scoped_number(proof['member_key'],recipe,proof['source_id'])
+        if proof['number'] in proofs:
+            raise ValueError('duplicate source posting')
         proofs[proof['number']] = proof
     # A partial list can prove an individual posting, never absence or a delta.
     all_links = {normalize(k) for k,v in board.links.items() if re.search(r'\([mwd/]+\)',v,re.I)}
@@ -378,6 +415,8 @@ def records(conn):
 def merge(seed,last,stamp,result=None,error='',blocked=False):
     state = dict(last,seed=seed,attempt=stamp,error=error,current={},delta=None,
                  status='rot' if blocked else 'gelb')
+    state.pop('binding',None)
+    state.pop('pool_version',None)
     state.pop('portal_hint',None)
     state.pop('stop',None)
     if result is None or error or blocked:
@@ -388,12 +427,23 @@ def merge(seed,last,stamp,result=None,error='',blocked=False):
         if not valid_recipe(seed,route) or (last.get('recipe') and last['recipe']!=route):
             raise ValueError('invalid recipe')
         state.update(recipe=route,success=stamp,current=observed)
+    old = last.get('snapshot')
+    if complete is True and old is not None:
+        gone = old.keys()-observed.keys()
+        new = observed.keys()-old.keys()
+        # Simultaneous unmatched changes with locator-only keys can be a
+        # move, not a closing. Keep the last comparable snapshot intact.
+        if gone and new and (any(not old[k].get('source_id') for k in gone)
+                             or any(not observed[k].get('source_id') for k in new)):
+            state.update(error='Stellenkennung oder Adresswechsel ungeklärt',
+                         inventory={**last.get('inventory',{}),**observed})
+            return state
     if complete is True:
-        old = last.get('snapshot')
         delta = dict(baseline=old is None,added=0,changed=0,missing=0)
         if old is not None:
             delta.update(added=len(observed.keys()-old.keys()),missing=len(old.keys()-observed.keys()),
-                changed=sum(old[i]!=observed[i] for i in observed.keys() & old.keys()))
+                changed=sum({**old[i],'member_key':key_for(seed)}!={**observed[i],'member_key':key_for(seed)}
+                            for i in observed.keys() & old.keys()))
         state.update(snapshot=observed,complete_at=stamp,delta=delta,inventory=observed,status='grün')
     else:
         state.update(error='Teilprüfung · kein vollständiger Bestandsvergleich',
@@ -783,13 +833,19 @@ def valid_recipe(seed,recipe):
 
 def current_item(item,number,recipe,today):
     url = item['url']
+    expected = sha256(url.encode()).hexdigest()
+    if 'source_id' in item:
+        try:
+            expected = scoped_number(item['member_key'],recipe,item['source_id'])
+        except (ValueError,KeyError,TypeError):
+            return False
     age = (today-date.fromisoformat(item['posted'])).days
     start = item['start']
     valid = (not start or datetime.strptime(start,'%d.%m.%Y').date()>today)
     fresh = (date.fromisoformat(item['deadline'])>today if item.get('deadline') else bool(start) and age<=30)
     return (recipe.get('version')==1 and normalize(url)==url and candidate(recipe['board'])==public(url)
             and item['postal'] in daily.land.postal_codes(item['city']).split()
-            and number==item['number']==sha256(url.encode()).hexdigest()
+            and number==item['number']==expected
             and age>=0 and valid and fresh)
 
 
@@ -824,7 +880,8 @@ def project(conn,result,jobs,now):
             active,status,error = {},'gelb','Verzeichniseintrag nicht erneut bestätigt'
         if recipe and not valid_recipe(seed,recipe):
             active,status,error,recipe = {},'rot','Prüfweg ungültig',None
-        if active and (not recipe or not all(current_item(v,k,recipe,now.date()) for k,v in active.items())):
+        if active and (not recipe or not all(v.get('member_key',key)==key and
+                current_item(v,k,recipe,now.date()) for k,v in active.items())):
             active,status,error = {},'gelb','Erneute Bestätigung erforderlich'
         inventory = state.get('inventory',{})
         result['sources'].append(dict(id=key,version=1,employer=name,attempt=state['attempt'],

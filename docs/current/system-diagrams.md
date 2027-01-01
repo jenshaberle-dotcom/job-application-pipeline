@@ -329,3 +329,21 @@ flowchart TD
 
 The offline self-base comparison uses synthetic HTTP responses only. It adds
 no route to the runtime graph.
+
+### Registry observation and verification boundaries
+
+```mermaid
+flowchart LR
+    Atlas[Regional organization observations] --> Import[Offline licence-separated import]
+    Import --> Registry[Local evidence register]
+    Sensors[BA, Census and directory observations] --> Pool[Versioned placement and lineage]
+    Pool --> Registry
+    Directory[Fresh directory and existing visit budget] --> Gate[Reader policy and legal identity]
+    Gate --> Choices[Observed allowed links]
+    Choices --> Model[Local index selection or fallback]
+    Model --> Verify[Verify portal and vacancy]
+    Verify --> Recipe[Member recipe and inventory]
+    Recipe --> Compare[Compare proof to version and prior observations]
+    Registry --> Compare
+    Compare --> Classic[Classic API]
+```

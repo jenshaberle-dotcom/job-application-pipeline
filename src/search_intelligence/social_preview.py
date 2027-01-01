@@ -307,10 +307,13 @@ def preview_payload(connection):
                 from .social_market import employer_plan
                 daily['ba_plan'] = employer_plan(connection,jobs,daily,market,social_daily.now())
     from .social_market import research_pool
-    pool = research_pool(connection,daily,social_daily.now())
+    from .social_registry import projection
+    stamp = social_daily.now()
+    pool = research_pool(connection,daily,stamp)
+    registry = projection(connection,pool,daily,stamp)
     return dict(job_readiness=jobs, daily=daily, ba_market=market, regional_health=regional, census_health=coverage,
                 census_summary=census_summary, top_jobs=[], summary={'top_job_count': 0},
-                source_connector_overview={'research_pool':pool,'summary': {'attention_count': 0}})
+                source_connector_overview={'research_pool':pool,'registry':registry,'summary': {'attention_count': 0}})
 
 
 def save_direct(connection, ref, signal, listing, evidence):

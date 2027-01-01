@@ -88,3 +88,20 @@ and reuses the repository compiler. JAP owns evidence and extraction; RCC owns
 execution. See the [arc42 supplement](urlfinder-factory-arc42.md) and
 [exact source review](URLFINDER-SOURCE-INTEGRATION.md). This is not deployment
 or daily delivery acceptance; Classic GUI changes are outside this integration.
+
+## Versioned source register
+
+The offline adapter accepts the reviewed regional manifest and exact observed
+HTTPS roots. Separate local SQLite tables retain Overture, OpenStreetMap,
+Wikidata and independent audit provenance. Keep source releases and licences
+with rows. No raw corpora, search responses, profiles or application records
+enter this import. Only explicit local preparation can supply it. There is no
+HTTP import or automatic dataset download.
+
+The Classic API joins these facts to the existing public research pool by
+placement and observation lineage. It returns counts and closed status fields
+under `source_connector_overview.registry`, without candidate URLs. Clock or
+evidence changes can change the version. Earlier observations remain historical.
+A comparison with an older audit requires the same lineage and fresh verification.
+Only the existing guarded member reader chooses destinations. The register is
+never an allowlist.

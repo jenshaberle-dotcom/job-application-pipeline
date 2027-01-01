@@ -4,6 +4,7 @@ from time import monotonic
 
 from .product_e2e_origin_url_bridge import build_origin_url_bridge_plan
 from .social_research import Result
+from .social_registry import pool_version
 
 
 @dataclass(frozen=True)
@@ -125,26 +126,6 @@ def field_totals(cases):
                 job_labels=sum(r['independent_job']!='unlabelled' for r in rows),
                 originals=sum(r['independent_job']=='correct' for r in rows),
                 false_confirmations=sum(r['independent_job']=='false_confirmation' for r in rows))
-
-
-def pool_version(pool):
-    """Freeze every lineage, including unresolved groups, separately from labels."""
-    import json
-    from hashlib import sha256
-    def digest(value):
-        return sha256(json.dumps(value, sort_keys=True, separators=(',',':')).encode()).hexdigest()
-    members = {}
-    for group in pool['groups']:
-        placement = digest([group['label'],group['town'],group['postal']])
-        for item in group['observations']:
-            key = digest([placement,item['token']])
-            if key in members:
-                raise ValueError('duplicate lineage')
-            members[key] = dict(placement=placement,origin=item['origin'],conflict=item['conflict'],
-                                facts=sorted(digest(f) for f in item['evidence']))
-    if len(members)!=pool['observations']:
-        raise ValueError('incomplete projection')
-    return digest(['pool-v1',members,pool['invalid']]),members
 
 
 def pool_report(pool, version, assignments, checks):

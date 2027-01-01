@@ -1,0 +1,123 @@
+"""No real source, profile, user database, or model required."""
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+import json
+import sqlite3
+import tempfile
+from unittest import TestCase
+from unittest.mock import patch
+
+from src.search_intelligence import social_atlas as atlas, social_registry as registry
+from src.search_intelligence import social_daily as daily, social_members as members
+from src.search_intelligence.social_preview import preview_payload
+
+
+class RegisterTests(TestCase):
+    def setUp(self):
+        root = self.enterContext(tempfile.TemporaryDirectory(prefix='JAP-Social-QA-'))
+        self.path = Path(root)/'fixture.sqlite3'
+        self.db = self.enterContext(closing(sqlite3.connect(self.path)))
+        self.now = datetime(2026,1,2,11,tzinfo=timezone.utc)
+        self.enterContext(patch.object(daily,'now',return_value=self.now))
+        daily.setup(self.db)
+        with self.db:
+            for zip_code,host in [('30165','one'),('30159','two')]:
+                self.db.execute('INSERT INTO directory_hint VALUES(?,?,?,?)',
+                    ('Testwerk GmbH',zip_code+' Hannover','https://'+host+'.de/',self.now.isoformat()))
+        self.pool = self.read()['research_pool']
+        self.url = 'https://two.de/'
+        host = registry.host_key(self.url)
+        self.atlas = dict(overture={'release':'2026-12-16.0'},
+            osm={'source':'https://download.geofabrik.de/europe/germany/niedersachsen/niedersachsen-261231.osm.pbf'},pool_version=registry.pool_version(self.pool)[0],
+            created_at=self.now.isoformat(),independent_audit=dict(observed_at=self.now.isoformat(),
+            results=[dict(group_index=0,portal_url=self.url+'jobs/',independent_portal=True)]),
+            group_summary=[dict(index=i,group_sha256=registry.atlas_key(g),
+                independent_portal_proof=self.url+'jobs/' if i==0 else None,
+                overture_domain_hashes=[host] if i==0 else [],
+                osm_domain_hashes=[registry.host_key('https://other.de/')] if i==0 else [],
+                wikidata_domain_hashes=[host] if i==0 else [])
+                for i,g in enumerate(self.pool['groups'])])
+
+    def read(self):
+        return preview_payload(self.db)['source_connector_overview']
+
+    def load(self,url=None):
+        return atlas.import_atlas(self.db,self.pool,self.atlas,
+            {'overture':[(0,url or self.url,'literal_local','place')]})
+
+    def test_sources_stay_separate_after_restart_no_dispatch(self):
+        self.assertEqual(self.load(),dict(overture=1,osm=1,wikidata=1,audit=1))
+        changes = self.db.total_changes
+        self.load()
+        self.assertEqual(self.db.total_changes,changes)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('pragma query_only=on')
+            overview = preview_payload(db)['source_connector_overview']['registry']
+            self.assertEqual(db.execute('SELECT url FROM registry_osm').fetchone(),('',))
+            self.assertIn('ODbL',db.execute('SELECT licence FROM registry_osm').fetchone()[0])
+            self.assertEqual(db.execute('SELECT url FROM registry_overture').fetchone(),(self.url,))
+        first,second = overview['groups']
+        self.assertTrue(first['audit_portal'] and first['audit_same_host'])
+        self.assertIn('competing',first['flags'])
+        self.assertFalse(second['audit_portal'])
+        self.assertEqual(second['origins'],['directory'])
+        self.assertNotIn('https:',json.dumps(overview))
+        self.assertEqual(overview['with_current_job'],0)
+        self.assertFalse(members.records(self.db))
+
+    def test_same_host_does_not_merge_organizations_or_authorize_visits(self):
+        with self.db:
+            self.db.execute("UPDATE directory_hint SET employer='Separate GmbH',home='https://two.de/' "
+                            "WHERE place='30165 Hannover'")
+        rows = self.read()['registry']['groups']
+        self.assertEqual(len(rows),2)
+        self.assertTrue(all('shared_domain' in r['flags'] and not r['registered'] for r in rows))
+        self.assertNotEqual(rows[0]['lineage'],rows[1]['lineage'])
+        shared = {('Testwerk GmbH','30159 Hannover'):'https://two.de/',
+                  ('Separate GmbH','30165 Hannover'):'https://two.de/'}
+        self.assertFalse(members.prospective(shared))
+        board = dict(imprint='https://two.de/impressum/',board='https://two.de/jobs/')
+        fingerprint = members.id_digest('42')
+        ids = {members.scoped_number(members.key_for((*k,v)),board,fingerprint) for k,v in shared.items()}
+        self.assertEqual(len(ids),2)
+        changed = dict(board,board='https://two.de/stellenangebote/')
+        self.assertNotIn(members.scoped_number(members.key_for((*next(iter(shared)),'https://two.de/')),
+                                               changed,fingerprint),ids)
+
+    def test_bare_root_retained_literally_and_delegation_not_guessed(self):
+        self.assertEqual(registry.observed_host('https://branch.two.de'),'branch.two.de')
+        self.load('https://two.de')
+        self.assertEqual(self.db.execute('SELECT url FROM registry_overture').fetchone(),('https://two.de',))
+        self.assertEqual(self.read()['registry']['with_current_job'],0)
+        checks = registry.audit_checks(['https://www.two.de/jobs/'],
+            [('key',('Testwerk GmbH','30159 Hannover','https://two.de'),dict(stage='unseen'))],True,set())
+        self.assertEqual(checks,['needs_independent_delegation'])
+
+    def test_wrong_snapshot_or_changed_group_cannot_inherit(self):
+        self.load()
+        with self.db:
+            self.db.execute("UPDATE directory_hint SET employer='Other GmbH'")
+        report = self.read()['registry']
+        self.assertEqual(sum(report['historical_rows'].values()),4)
+        self.assertTrue(all(row['origins']==['directory'] for row in report['groups']))
+        self.atlas['pool_version'] = '0'*64
+        self.assertRaises(ValueError,self.load)
+
+    def test_failed_import_is_atomic(self):
+        self.atlas['group_summary'][0]['osm_domain_hashes'] = ['bad']
+        self.assertRaises(ValueError,self.load)
+        self.assertFalse(self.db.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'registry_%'").fetchall())
+
+    def test_no_private_host_query_application_or_portal_substitution(self):
+        for url in ('http://two.de/','https://two.de/?secret','https://127.0.0.1/',
+                    'https://user@two.de/','https://two.de/apply','https://other-company.de/'):
+            self.assertRaises(ValueError,self.load,url)
+        for portal in ('https://two.de/login','https://two.de/#x','https://other-company.de/jobs/'):
+            self.atlas['group_summary'][0]['independent_portal_proof'] = portal
+            self.atlas['independent_audit']['results'][0]['portal_url'] = portal
+            self.assertRaises(ValueError,self.load)
+
+    def test_no_unapproved_channel(self):
+        with closing(sqlite3.connect(':memory:')) as db:
+            self.assertRaises(ValueError,atlas.import_atlas,db,self.pool,self.atlas,{})

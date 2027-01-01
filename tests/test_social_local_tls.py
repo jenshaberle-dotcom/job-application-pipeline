@@ -170,7 +170,7 @@ class CareerWire(unittest.TestCase):
 
         return Loopback(WIRE[logical], timeout=timeout, context=self.client)
 
-    def listing(self, domain, jobs, *, deadline='2027-01-31'):
+    def listing(self, domain, jobs, *, deadline='2027-01-31', identifier=None):
         name, host = NAMES[domain], WIRE[domain]
         base = 'https://'+domain
         board = '/stellenangebote/' if domain == ONE else '/jobs/stellenmarkt/'
@@ -194,6 +194,8 @@ class CareerWire(unittest.TestCase):
                            jobLocation={'@type':'Place', 'address':{'@type':'PostalAddress', 'postalCode':'30165',
                                         'addressLocality':'Hannover', 'addressCountry':'DE'}},
                            **{'@context':'https://schema.org', '@type':'JobPosting'})
+            if identifier is not None:
+                posting['identifier'] = identifier
             page(path, f'<h1>{title}</h1>'+legal+back+
                  '<script type="application/ld+json">'+json.dumps(posting)+'</script>'+
                  'Wir suchen in Hannover. Bewerbungsfrist: '+datetime.fromisoformat(deadline).strftime('%d.%m.%Y')+'.')
@@ -217,6 +219,10 @@ class CareerWire(unittest.TestCase):
     def test_registration_replay_and_complete_diff(self):
         sources = self.day(0)
         pool = self.payload['source_connector_overview']['research_pool']
+        register = self.payload['source_connector_overview']['registry']
+        self.assertEqual(register['with_current_job'],2)
+        self.assertTrue(all(row['complete'] for row in register['groups']))
+        self.assertEqual({s['pool_version'] for s in self.states.values()},{register['version']})
         self.assertEqual(pool['by_origin'], {'BA':2,'Directory':2})
         self.assertEqual((pool['registered_recipes'],pool['complete_today'],pool['repeat_today']),(2,2,0))
         self.assertEqual(len(pool['groups']),2)
@@ -243,6 +249,7 @@ class CareerWire(unittest.TestCase):
         recipes = {k:v['recipe'] for k,v in self.states.items()}
         same = self.day(1)
         self.assertEqual(self.payload['source_connector_overview']['research_pool']['repeat_today'],2)
+        self.assertEqual(self.payload['source_connector_overview']['registry']['complete_repeat'],2)
         self.assertEqual(len(self.summary['member_runs']), 2)
         self.assertTrue(all(r['reused'] for r in self.summary['member_runs']))
         self.assertEqual({k:v['recipe'] for k,v in self.states.items()}, recipes)
@@ -258,6 +265,8 @@ class CareerWire(unittest.TestCase):
         for offset in (4,5,6):
             partial = self.day(offset)[NAMES[ONE]]
             pool = self.payload['source_connector_overview']['research_pool']
+            register = self.payload['source_connector_overview']['registry']
+            self.assertEqual(sum(row['complete'] for row in register['groups']),1)
             self.assertEqual(pool['directory_stages']['pending'],1)
             self.assertEqual((pool['registered_recipes'],pool['complete_today']),(2,1))
             self.assertEqual((partial['status'], partial['seen'], partial['inspected']), ('gelb',6,5))
@@ -272,10 +281,107 @@ class CareerWire(unittest.TestCase):
         self.assertEqual(self.states[last['id']]['snapshot'], snapshot)
         self.assertEqual([p for h,p in self.requests if h==WIRE[ONE]], ['/robots.txt'])
 
+    def test_scoped_posting_id_moves_without_moving_notes(self):
+        from src.search_intelligence.social_fit import store, FACTS
+        code = {'@type':'PropertyValue','name':NAMES[ONE],'value':'S-142'}
+        self.listing(ONE,{'a':ROLE},identifier=code)
+        self.listing(TWO,{'b':OTHER},identifier='S-142')
+        first = self.day(0)
+        keys = [next(iter(s['snapshot'])) for s in self.states.values()]
+        self.assertEqual(len(set(keys)),2)
+        self.assertNotIn('S-142',json.dumps(self.states))
+        job, = [j for j in self.payload['job_readiness'] if j.get('member_id')]
+        with closing(sqlite3.connect(self.db)) as db:
+            store(db,dict(key=job['local_key'],values=dict(FACTS,review='unsure',note='fixture')))
+            db.commit()
+        self.listing(ONE,{'moved':ROLE},identifier=code)
+        again = self.day(1)
+        self.assertEqual(again[NAMES[ONE]]['delta'],dict(baseline=False,added=0,changed=1,missing=0))
+        moved, = [j for j in self.payload['job_readiness'] if j.get('member_id')]
+        self.assertEqual(moved['member_id'],job['member_id'])
+        self.assertNotEqual(moved['source_url'],job['source_url'])
+        self.assertFalse(moved['local_facts']['note'])
+        self.listing(ONE,{'wrong':ROLE},identifier=dict(code,name=NAMES[TWO]))
+        self.assertIsNone(self.day(2)[NAMES[ONE]]['delta'])
+        self.assertIn(job['member_id'],self.states[first[NAMES[ONE]]['id']]['snapshot'])
+
+    def test_duplicate_posting_id_or_no_proven_alias_preserves_snapshot(self):
+        before = self.day(0)[NAMES[ONE]]
+        old = self.states[before['id']]['snapshot']
+        self.listing(ONE,{'moved':ROLE})
+        after = self.day(1)[NAMES[ONE]]
+        self.assertEqual(after['status'],'gelb')
+        self.assertIsNone(after['delta'])
+        self.assertEqual(old,self.states[before['id']]['snapshot'])
+        self.listing(ONE,{'c':ROLE,'d':ROLE},identifier='X-99')
+        self.assertIsNone(self.day(2)[NAMES[ONE]]['delta'])
+        self.assertEqual(old,self.states[before['id']]['snapshot'])
+
+    def test_prior_audit_compared_only_after_fresh_recheck(self):
+        from src.search_intelligence import social_registry as registry, social_atlas as atlas
+        self.day(0)
+        pool = self.payload['source_connector_overview']['research_pool']
+        version = registry.pool_version(pool)[0]
+        manifest = []
+        audits = []
+        for index,g in enumerate(pool['groups']):
+            one = g['label']==members.legal_key(NAMES[ONE])
+            # The second audit is a plausible wrong route. It must never
+            # become a navigation target, even on the very same domain.
+            url = 'https://'+(ONE+'/stellenangebote/' if one else TWO+'/jobs/')
+            audits.append(dict(group_index=index,independent_portal=True,portal_url=url))
+            manifest.append(dict(index=index,group_sha256=registry.atlas_key(g),
+                independent_portal_proof=url,osm_domain_hashes=[],wikidata_domain_hashes=[],
+                overture_domain_hashes=[registry.host_key(url)]))
+        stamp = (START-timedelta(days=60)).isoformat()
+        report = dict(pool_version=version,created_at=stamp,group_summary=manifest,
+            overture={'release':'2026-12-16.0'},
+            osm={'source':'https://download.geofabrik.de/europe/germany/niedersachsen/niedersachsen-261231.osm.pbf'},
+            independent_audit=dict(results=audits,observed_at=stamp))
+        with closing(sqlite3.connect(self.db)) as db:
+            atlas.import_atlas(db,pool,report,{})
+        self.day(1)
+        registry_rows = self.payload['source_connector_overview']['registry']['groups']
+        self.assertEqual(sum(row['prior_portal_reobserved'] for row in registry_rows),1)
+        self.assertFalse(any(row['audit_portal'] for row in registry_rows))
+        self.assertNotIn((WIRE[TWO],'/jobs/'),self.requests)
+        self.assertTrue(all(row['repeat'] for row in registry_rows))
+        self.pages[WIRE[ONE],'/robots.txt'] = (200,'User-agent: *\nDisallow: /')
+        self.day(2)
+        self.assertFalse(any(row['prior_portal_reobserved']
+            for row in self.payload['source_connector_overview']['registry']['groups']))
+
+    def test_rank_observed_navigation_only(self):
+        self.advisor.return_value = 1
+        status,page = self.pages[WIRE[ONE],'/']
+        self.pages[WIRE[ONE],'/'] = status,page.replace(
+            '<a href="/stellenangebote/">Stellenangebote</a>',
+            '<a href="/karriere/">Jobs</a><a href="/stellenangebote/">Jobs</a>')
+        self.day(0)
+        self.assertEqual(self.advisor.call_count,1)
+        self.assertEqual(self.advisor.call_args.args[1],
+            ['Jobs / Karrierebereich / Hauptseite','Jobs / Stellenliste / Hauptseite'])
+        self.assertNotIn((WIRE[ONE],'/karriere/'),self.requests)
+        self.assertEqual(self.payload['source_connector_overview']['registry']['with_current_job'],2)
+
+    def test_swapped_member_proofs_do_not_bind(self):
+        from src.search_intelligence import social_registry as registry
+        self.day(0)
+        overview = self.payload['source_connector_overview']
+        first,second = self.states.values()
+        seed = first['seed']
+        group, = [g for g in overview['research_pool']['groups'] if g['label']==members.legal_key(seed[0])]
+        version = overview['registry']['version']
+        self.assertEqual(registry.member_binding(seed,first,version,group),first['binding'])
+        self.assertNotEqual(registry.member_binding(seed,first,'0'*64,group),first['binding'])
+        self.assertIsNone(registry.member_binding(seed,dict(first,current=second['current']),version,group))
+        self.assertIsNone(registry.member_binding(seed,dict(first,recipe=second['recipe']),version,group))
+
     def test_failed_board_preserves_last_job(self):
         first = self.day(0)[NAMES[TWO]]
         self.pages[WIRE[TWO], '/jobs/stellenmarkt/'] = (500, '')
         failed = self.day(1)[NAMES[TWO]]
+        self.assertEqual(self.payload['source_connector_overview']['registry']['with_current_job'],1)
         self.assertIsNone(failed['delta'])
         self.assertEqual((failed['previous'], failed['complete_at']), (1, first['complete_at']))
         self.assertNotEqual(failed['status'], 'grün')
@@ -285,6 +391,9 @@ class CareerWire(unittest.TestCase):
         self.pages[WIRE[ONE], '/impressum/'] = (200, html('https://'+ONE+'/impressum/',
             f'<h1>Impressum</h1><address>{NAMES[TWO]} · {PLACE}</address>'))
         sources = self.day(0)
+        registry = self.payload['source_connector_overview']['registry']
+        self.assertEqual(registry['with_current_job'],0)
+        self.assertEqual(sum(row['complete'] for row in registry['groups']),1)
         empty = sources[NAMES[TWO]]
         self.assertEqual((empty['registered'],empty['status'],empty['count']), (False,'grün',0))
         self.assertFalse(sources[NAMES[ONE]]['registered'])

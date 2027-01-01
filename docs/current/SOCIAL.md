@@ -441,3 +441,28 @@ again before using any board link. A second tenant or a changed imprint stops
 the comparison and preserves the complete inventory. These checks use synthetic
 pages in the offline experiment. The standard reader continues to stop on base
 elements. This comparison grants no live access or additional visit.
+
+### Local employer register · 2027-01-01
+
+Preserve the complete pool and each observation lineage. A branch, a legal
+employer, an operator and a delegated ATS are different assertions. Count
+domain fingerprints, observed addresses, externally reviewed portals, current
+originals and successful full repeats separately. Keep unresolved locations and
+competing domains visible. An organization with no suitable vacancy remains a
+prospect. No registry entry confers permission to contact a site.
+
+| Gate | Additional acceptance evidence |
+| --- | --- |
+| K2-R | Reconcile all sensor groups against the exact input version. Import source-separated, licensed public observations twice without duplication. Reject misbound addresses, alternate snapshots and unapproved channels. Withhold ambiguous placements. |
+| K3-R | Compare the independently audited portals with fresh directory observations. Verify observed navigation through the existing reader and local model, including an incorrect portal on the same host. Record each access stop. |
+| K4-R | Bind the checked recipe and current details to the same member, location and version. Demonstrate an unrelated role, a failed recheck and a full repeat. Separate controlled TLS evidence from live market proof. |
+
+The directory exception and four batches of two member visits remain unchanged.
+A separate audit or temporary database never supplies additional visit capacity.
+Closed or unresolved policy gates remain closed. The live pilot flag stays false.
+
+Keep explicit posting identifiers scoped to the directory member, imprint and
+board. A locator move with the same scoped ID is a change. Never move private
+decisions to another URL. Duplicate IDs, conflicting issuers or simultaneous
+unmatched removals and additions without stable IDs keep the last comparable
+snapshot. Shared hosts remain separate observations and grant no new access.

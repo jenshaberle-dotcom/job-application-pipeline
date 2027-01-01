@@ -47,3 +47,11 @@ No duplicate tasks. NOVI verifies the privacy-reviewed branch backup and timing.
 The [core chain gates](SOCIAL.md) K1–K5 supersede parallel backlog work.
 Check the desktop entry point, public sensor provenance, real model participation,
 connector snapshot integrity and the local formal-fit counterexample first.
+
+For K2-R through K4-R, verify the frozen pool digest and source releases before
+replaying local imports. Report observed addresses separately from unresolved
+domain hashes. Check fresh directory eligibility, site-specific access, prior
+visits across all diagnostics and remaining shared capacity before any live
+attempt. Keep independent portal labels outside navigation. Run the registry
+and local TLS tests and compare actual API evidence with the last complete
+inventory. A controlled replay cannot establish market acceptance.
