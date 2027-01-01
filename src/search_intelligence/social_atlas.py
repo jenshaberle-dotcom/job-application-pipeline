@@ -57,3 +57,91 @@ def import_atlas(conn, pool, atlas, extracted):
         return {source:registry.ingest(conn,pool,version,source,
                 atlas['independent_audit']['observed_at'] if source=='audit' else atlas['created_at'],rows)
                 for source,rows in batches.items()}
+
+
+def prepare(conn, pool, folder):
+    """One-shot offline export from reviewed staging tables. No original sensor data."""
+    import json
+    from hashlib import sha256
+    version = registry.pool_version(pool)[0]
+    index = registry.group_index(pool)
+    manifest = dict(schema=1,version=version,files={})
+    folder.mkdir()
+    for source,(release,licence) in registry.SOURCES.items():
+        rows = conn.execute(f"""SELECT placement,lineage,domain,url,grade,relation,observed
+            FROM registry_{source} WHERE version=? AND release=? AND licence=?
+            ORDER BY placement,lineage,domain,url,grade,relation""",(version,release,licence)).fetchall()
+        for key,identity,*_ in rows:
+            groups = index[key]
+            if identity!=(registry.lineage(groups[0]) if len(groups)==1 else ''):
+                raise ValueError('incorrect lineage')
+        raw = json.dumps(rows,separators=(',',':')).encode()
+        (folder/(source+'.json')).write_bytes(raw)
+        manifest['files'][source] = [release,licence,len(rows),sha256(raw).hexdigest()]
+    raw = json.dumps(manifest,sort_keys=True).encode()
+    (folder/'manifest.json').write_bytes(raw)
+    return sha256(raw).hexdigest()
+
+
+# Release integrity anchor only. The data and all per-source hashes stay local.
+MANIFEST = '787c6ac7abe4222ede160e6c2b7b04d7561e2bef21f2d9f5eec150d7b32d2c3b'
+
+
+def _read(path, expected, limit):
+    import json
+    import os
+    import stat
+    from hashlib import sha256
+    for part in (path,*path.parents):
+        st = part.lstat()
+        if stat.S_ISLNK(st.st_mode) or getattr(st,'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError('redirect')
+    before = path.lstat()
+    if (path.resolve()!=path or not stat.S_ISREG(before.st_mode)
+            or before.st_nlink!=1 or before.st_size>limit):
+        raise ValueError('unsafe path')
+    with path.open('rb') as f:
+        if not os.path.samestat(before,os.fstat(f.fileno())):
+            raise ValueError('changed file')
+        data = f.read(limit+1)
+    if len(data)>limit or sha256(data).hexdigest()!=expected:
+        raise ValueError('integrity')
+    return json.loads(data)
+
+
+def startup(conn):
+    """Native startup only. Never infer access or re-stamp imported evidence."""
+    from pathlib import Path
+    import sqlite3
+    try:
+        if not registry.members.permitted(conn) or conn.in_transaction:
+            return 'unavailable'
+        folder = Path(conn.execute('PRAGMA database_list').fetchone()[2]).parent/'Registry-v1'
+        manifest = _read(folder/'manifest.json',MANIFEST,4096)
+        version = manifest['version']
+        if (manifest['schema']!=1 or not registry.HEX.fullmatch(version)
+                or set(manifest['files'])!=set(registry.SOURCES)):
+            raise ValueError('schema')
+        with conn:
+            conn.execute('BEGIN')
+            for source,meta in registry.SOURCES.items():
+                release,licence,count,checksum = manifest['files'][source]
+                if (release,licence)!=meta or not 0<count<=10000:
+                    raise ValueError('release')
+                rows = _read(folder/(source+'.json'),checksum,1048576)
+                if len(rows)!=count:
+                    raise ValueError('length')
+                items = set()
+                for key,identity,domain,url,grade,role,stamp in rows:
+                    if not registry.HEX.fullmatch(key) or identity!='' and not registry.HEX.fullmatch(identity):
+                        raise ValueError('placement')
+                    registry.validate(source,domain,url,grade,role,stamp)
+                    items.add((version,key,identity,domain,url,grade,role,release,licence,stamp))
+                if len(items)!=count:
+                    raise ValueError('duplicate')
+                registry.persist(conn,source,items)
+        return 'loaded'
+    except FileNotFoundError:
+        return 'missing'
+    except (ValueError,OSError,sqlite3.Error,KeyError,TypeError,OverflowError,RecursionError):
+        return 'invalid'

@@ -105,3 +105,19 @@ evidence changes can change the version. Earlier observations remain historical.
 A comparison with an older audit requires the same lineage and fresh verification.
 Only the existing guarded member reader chooses destinations. The register is
 never an allowlist.
+
+The managed release supplies a separate immutable snapshot. On native startup
+before the daily runner, the Preview server checks its compiled manifest
+digest, input schema, pool version, release and licence metadata, bounded
+regular files and observation keys. Local preparation validates placement
+and lineage against the full frozen pool before pinning. All four inputs
+commit together into existing source-specific tables. Missing or rejected
+files leave the previous import available. The browser and model have no
+import action. Updating the pin requires a reviewed release.
+
+When another group changes the pool version, retain a pending address count
+only for a unique unchanged placement and observation lineage without conflict.
+No prior observation can drive navigation, verification or a connector.
+Compare current literal roots with fresh directory observations using strict
+equality. Every independent access and employer check still runs in the
+directory reader. An Atlas-only route lacks that authority and stays pending.

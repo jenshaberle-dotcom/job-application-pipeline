@@ -466,3 +466,12 @@ board. A locator move with the same scoped ID is a change. Never move private
 decisions to another URL. Duplicate IDs, conflicting issuers or simultaneous
 unmatched removals and additions without stable IDs keep the last comparable
 snapshot. Shared hosts remain separate observations and grant no new access.
+
+K2-R release check: the native Preview loads only the reviewed local manifest
+beside its database, with no user import step. Reject redirected, oversized,
+corrupt or mixed bundles atomically. Verify idempotent startup and preservation
+of private state. The Connector tab distinguishes observed addresses, domain
+fingerprints without addresses and historical addresses awaiting recheck.
+These counts refer to planning groups. The same group may have current and
+historical sources. A different or conflicting lineage cannot inherit the
+old address. A candidate alone never enables network access or a job claim.

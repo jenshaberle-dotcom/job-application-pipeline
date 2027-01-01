@@ -242,6 +242,7 @@ type ProductPayload = {
     }>;
   };
   source_connector_overview: {
+    registry?: {snapshot: string; with_address: number; digest_only: number; historical_pending: number; with_current_job: number; complete_repeat: number};
     schema_version?: string;
     summary: {
       source_count: number;
@@ -849,13 +850,22 @@ function BAPriorities({plan,select}:{plan:BAPlan;select:(focus:BAFocus)=>void}) 
   </details>;
 }
 
-function DailySources({daily,select}:{daily:ProductPayload["daily"];select:(focus:BAFocus)=>void}) {
+function DailySources({daily,select,registry}:{registry:ProductPayload["source_connector_overview"]["registry"];daily:ProductPayload["daily"];select:(focus:BAFocus)=>void}) {
   const fmt = (v?: string|null) => v ? new Date(v).toLocaleString("de-DE") : "offen";
-  if (!daily) return <p>Noch kein Tageslauf gespeichert.</p>;
+  const evidence = registry && <section aria-label="Quellenregister">
+    <h3>Quellenregister · Hinweisgruppen</h3>
+    <p>Mit beobachteter Adresse {registry.with_address} · Nur Domain-Prüfsumme {registry.digest_only}
+      {" · "}Historische Adresse erneut prüfen {registry.historical_pending} (Überschneidung möglich)</p>
+    <p>Diese Hinweise bestätigen weder Arbeitgeber noch Stellen. Aktueller Stellennachweis {registry.with_current_job}
+      {" · "}Vollständiger Wiederlauf {registry.complete_repeat}</p>
+    {registry.snapshot !== "loaded" && <p>Lokaler Import {registry.snapshot === "invalid" ? "abgewiesen" : "nicht verfügbar"}. Gespeicherte Daten bleiben erhalten.</p>}
+  </section>;
+  if (!daily) return <>{evidence}<p>Noch kein Tageslauf gespeichert.</p></>;
   const labels:Record<string,string> = {unseen:"Ungesehen",open:"Offen",checked:"Geprüft",registered:"Registriert",blocked:"Gesperrt",excluded:"Außerhalb der Auswahl"};
   const coverage = daily.coverage;
   return <section aria-label="Connectoren und Tageslauf" className="ow-stack">
     <h2>Connectoren · Arbeitgeber und Landesportal</h2>
+    {evidence}
     {daily.ba_plan && <BAPriorities plan={daily.ba_plan} select={select}/>}
     <p>Start {fmt(daily.start)} · {daily.end ? "Ende " + fmt(daily.end) : "Lauf ohne Abschluss · " + (daily.phase || "offen")}
       {" · "}Nächster Tageslauf {daily.due} bei geöffneter App, sonst beim nächsten Start.</p>
@@ -1108,7 +1118,7 @@ function Jobs({
           }}>{section===id ? "● " : ""}{text}</button>)}
       </nav>
       {payload.daily?.start && !payload.daily.end && <p role="status">Tagesprüfung · {payload.daily.phase} · Abschluss noch offen</p>}
-      {section==="daily" && <DailySources daily={payload.daily} select={focus=>{
+      {section==="daily" && <DailySources registry={payload.source_connector_overview.registry} daily={payload.daily} select={focus=>{
         setBAFocus(focus);setSection("signals");setScope("all");setFilter("all");
         setSearch("");setOrigin("");setPersonal("");setActiveKey(undefined);
         onSelectJob(focus.group.ids[0]);

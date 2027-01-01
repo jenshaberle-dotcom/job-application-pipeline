@@ -69,31 +69,44 @@ def ingest(conn, pool, version, source, observed, rows):
     """
     if not members.permitted(conn) or source not in SOURCES or pool_version(pool)[0]!=version:
         raise ValueError('invalid channel, source or snapshot')
-    stamp = datetime.fromisoformat(observed)
-    if not stamp.tzinfo or stamp>datetime.now(stamp.tzinfo):
-        raise ValueError('invalid observation date')
     index = group_index(pool)
     release,license_text = SOURCES[source]
     prepared = set()
     for count,(key,domain,url,grade,relation) in enumerate(rows,1):
-        if (count>10000 or key not in index or not HEX.fullmatch(domain)
-                or not isinstance(url,str) or not (
-                    grade in GRADES and relation in ROLES[source] and url or
-                    (grade,relation,url)==('digest_only','domain',''))):
-            raise ValueError('unknown observation')
-        if source=='audit':
-            if (grade!='observed' or not url or members.normalize(url)!=url or '#' in url
-                    or not re.fullmatch(r'/(?:[a-z-]+/){0,2}(?:stellenangebote|jobs|karriere|'
-                                        r'stellenmarkt|arbeiten-bei-[a-z-]+)/?',members.endpoint(url).path)):
-                raise ValueError('invalid portal')
-        elif url and not members.ROOT.fullmatch(url):
-            raise ValueError('not a public root')
-        if url and host_key(url)!=domain:
-            raise ValueError('unbound address')
+        if count>10000 or key not in index:
+            raise ValueError('invalid placement')
+        validate(source,domain,url,grade,relation,observed)
         groups = index[key]
         # A placement hash can collide for two unlocated sensor lineages.
         identity = lineage(groups[0]) if len(groups)==1 else ''
         prepared.add((version,key,identity,domain,url,grade,relation,release,license_text,observed))
+    persist(conn,source,prepared)
+    return len(prepared)
+
+
+def validate(source,domain,url,grade,relation,observed):
+    stamp = datetime.fromisoformat(observed)
+    if not stamp.tzinfo or stamp>datetime.now(stamp.tzinfo):
+        raise ValueError('invalid observation date')
+    if (not HEX.fullmatch(domain)
+            or not isinstance(url,str) or not (
+                grade in GRADES and relation in ROLES[source] and url or
+                (grade,relation,url)==('digest_only','domain',''))):
+        raise ValueError('unknown observation')
+    if source=='audit':
+        if (grade!='observed' or not url or members.normalize(url)!=url or '#' in url
+                or not re.fullmatch(r'/(?:[a-z-]+/){0,2}(?:stellenangebote|jobs|karriere|'
+                                    r'stellenmarkt|arbeiten-bei-[a-z-]+)/?',members.endpoint(url).path)):
+            raise ValueError('invalid portal')
+    elif url and not members.ROOT.fullmatch(url):
+        raise ValueError('not a public root')
+    if url and host_key(url)!=domain:
+        raise ValueError('unbound address')
+
+
+def persist(conn,source,prepared):
+    if source not in SOURCES:
+        raise ValueError('invalid source')
     table = 'registry_'+source
     if not conn.in_transaction:
         raise ValueError("import transaction required")
@@ -104,7 +117,6 @@ def ingest(conn, pool, version, source, observed, rows):
     conn.executemany(f"""INSERT INTO {table} VALUES(?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT DO UPDATE SET observed=excluded.observed
         WHERE julianday(excluded.observed)>julianday(observed)""",sorted(prepared))
-    return len(prepared)
 
 
 def member_binding(seed, state, version, group):
@@ -194,6 +206,8 @@ def projection(conn, pool, daily, now):
     historical = Counter()
     prior = defaultdict(set)
     prior_audits = defaultdict(set)
+    past_roots = defaultdict(set)
+    unique = group_index(pool)
     for source in SOURCES:
         if 'registry_'+source not in tables:
             continue
@@ -204,9 +218,15 @@ def projection(conn, pool, daily, now):
                 continue
             if v!=version:
                 historical[source]+=1
-                if isinstance(domain,str) and HEX.fullmatch(domain) and source!='audit':
+                if (len(unique.get(k,()))!=1 or lineage(unique[k][0])!=identity
+                        or any(x['conflict'] for x in unique[k][0]['observations'])
+                        or not isinstance(domain,str) or not HEX.fullmatch(domain)):
+                    continue
+                if source!='audit':
                     prior[identity].add(source)
-                elif source=='audit' and url and host_key(url)==domain:
+                    if url and isinstance(url,str) and members.ROOT.fullmatch(url) and host_key(url)==domain:
+                        past_roots[identity].add(url)
+                elif url and host_key(url)==domain:
                     prior_audits[identity].add(url)
                 continue
             sources[identity].append((source,k,domain,url,grade,role,stamp))
@@ -234,6 +254,7 @@ def projection(conn, pool, daily, now):
     for g in pool['groups']:
         domains,urls,origins = set(),set(),set()
         flags = set()
+        roots = set()
         audit = []
         linked = []
         group_id = lineage(g)
@@ -253,6 +274,8 @@ def projection(conn, pool, daily, now):
             quality.add(grade if grade in GRADES else 'unresolved')
             if url:
                 urls.add(url)
+                if source!='audit':
+                    roots.add(url)
             if source=='audit':
                 audit.append(url)
             elif grade!='literal_local':
@@ -282,7 +305,7 @@ def projection(conn, pool, daily, now):
             flags.add('missing_place')
         fresh = False
         row = dict(lineage=group_id,quality=sorted(quality),relations=sorted(relations),
-                   prior_sources=sorted(prior[group_id]-origins),
+                   prior_sources=sorted(prior[group_id]-origins),prior_addresses=len(past_roots[group_id]),
                    origins=sorted(origins),domains=len(domains),addresses=len(urls),
                    audit_portal=bool(audit),flags=sorted(flags),registered=False,
                    current_jobs=0,complete=False,repeat=False,directory_stage='unassessed',audit_same_host=False,
@@ -312,6 +335,17 @@ def projection(conn, pool, daily, now):
                     and (row['current_jobs'] or state.get('snapshot')==state.get('current')=={})):
                 row['complete'] = True
                 row['repeat'] = bool(row['registered'] and (state.get('delta') or {}).get('baseline') is False)
+        # Join planning facts only. Never feed the imported address into dispatch.
+        if not roots:
+            row['root_comparison'] = 'no_literal_root'
+        elif not linked:
+            row['root_comparison'] = 'needs_directory'
+        elif not fresh or flags or len(roots)!=1 or row['directory_stage'] in ('blocked','excluded'):
+            row['root_comparison'] = 'review'
+        elif linked[0][1][2] in roots:
+            row['root_comparison'] = 'same_directory_root'
+        else:
+            row['root_comparison'] = 'review'
         if audit:
             row['audit_checks'] = audit_checks(audit,linked,fresh,flags)
         counts.update(origins)
@@ -323,10 +357,15 @@ def projection(conn, pool, daily, now):
             for row in shared:
                 if 'shared_domain' not in row['flags']:
                     row['flags'].append('shared_domain')
-    return dict(version=version,groups=reports,by_source=dict(counts),historical_rows=dict(historical),
+                if row['root_comparison']=='same_directory_root':
+                    row['root_comparison'] = 'review'
+    return dict(root_comparisons=dict(Counter(r['root_comparison'] for r in reports)),
+                version=version,groups=reports,by_source=dict(counts),historical_rows=dict(historical),
                 ambiguous_rows=dict(ambiguous),
                 with_domain=sum(bool(r['domains']) for r in reports),
                 with_address=sum(bool(r['addresses']) for r in reports),
+                digest_only=sum(bool(r['domains']) and not r['addresses'] for r in reports),
+                historical_pending=sum(bool(r['prior_addresses']) for r in reports),
                 with_current_job=sum(bool(r['current_jobs']) for r in reports),
                 complete_repeat=sum(r['repeat'] for r in reports),legal_denominator=None)
 

@@ -240,6 +240,11 @@ def handoff(db, path, opener):
 
 def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=None, extract_pdf=None):
     progress = {'status': 'idle'}
+    snapshot = 'inactive'
+    if native and db.is_file() and db.resolve()==db and not db.is_symlink():
+        from src.search_intelligence.social_atlas import startup
+        with closing(preview_connection(db,'rw')) as conn:
+            snapshot = startup(conn)
 
     def publish(snapshot):
         nonlocal progress
@@ -354,7 +359,9 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
                 conn = preview_connection(db, 'ro')
                 try:
                     conn.execute('BEGIN')
-                    data = json.dumps(enrich(conn, social_handoff.issue(selectable(conn)[0],token))).encode()
+                    view = selectable(conn)[0]
+                    view['source_connector_overview']['registry']['snapshot'] = snapshot
+                    data = json.dumps(enrich(conn, social_handoff.issue(view,token))).encode()
                 finally:
                     conn.close()
                 mime = 'application/json'

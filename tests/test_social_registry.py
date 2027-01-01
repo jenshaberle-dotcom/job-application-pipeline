@@ -121,3 +121,84 @@ class RegisterTests(TestCase):
     def test_no_unapproved_channel(self):
         with closing(sqlite3.connect(':memory:')) as db:
             self.assertRaises(ValueError,atlas.import_atlas,db,self.pool,self.atlas,{})
+
+    def bundle(self):
+        self.load()
+        folder = self.path.parent/'Registry-v1'
+        pin = atlas.prepare(self.db,self.pool,folder)
+        self.enterContext(patch.object(atlas,'MANIFEST',pin))
+        with self.db:
+            for source in registry.SOURCES:
+                self.db.execute('DELETE FROM registry_'+source)
+        return folder
+
+    def test_startup_and_historical_lineage(self):
+        self.bundle()
+        self.db.execute('CREATE TABLE personal(note TEXT)')
+        with self.db:
+            self.db.execute("INSERT INTO personal VALUES ('sample')")
+        self.assertEqual(atlas.startup(self.db),'loaded')
+        changes = self.db.total_changes
+        self.assertEqual(atlas.startup(self.db),'loaded')
+        self.assertEqual(self.db.total_changes,changes)
+        with self.db:
+            self.db.execute("UPDATE directory_hint SET employer='Other GmbH' WHERE place='30165 Hannover'")
+        report = self.read()['registry']
+        self.assertEqual(report['historical_pending'],1)
+        self.assertEqual(report['with_current_job'],0)
+        with self.db:
+            self.db.execute("UPDATE directory_hint SET home='https://moved.de/' WHERE place='30159 Hannover'")
+        self.assertEqual(self.read()['registry']['historical_pending'],0)
+        self.assertEqual(self.db.execute('SELECT * FROM personal').fetchall(),[('sample',)])
+
+    def test_corrupt_last_source_rolls_back_and_offline_cache_survives(self):
+        self.assertEqual(atlas.startup(self.db),'missing')
+        folder = self.bundle()
+        last = folder/'audit.json'
+        good = last.read_bytes()
+        last.write_bytes(b'[]')
+        self.assertEqual(atlas.startup(self.db),'invalid')
+        self.assertFalse(self.db.execute('SELECT * FROM registry_osm').fetchall())
+        last.write_bytes(good)
+        self.assertEqual(atlas.startup(self.db),'loaded')
+        last.unlink()
+        self.assertEqual(atlas.startup(self.db),'missing')
+        self.assertTrue(self.read()['registry']['groups'][0]['audit_portal'])
+        last.write_bytes(b'x'*1048577)
+        self.assertEqual(atlas.startup(self.db),'invalid')
+
+    def test_native_server_import_has_no_network_action(self):
+        from scripts.social_preview_server import server
+        root = self.path.parent
+        (root/'assets').mkdir()
+        self.bundle()
+        with patch('socket.create_connection',side_effect=AssertionError):
+            with server(root,self.path,native=False):
+                self.assertFalse(self.db.execute('SELECT * FROM registry_osm').fetchall())
+            with server(root,self.path,native=True):
+                self.assertTrue(self.db.execute('SELECT * FROM registry_osm').fetchall())
+                self.assertFalse(members.records(self.db))
+
+    def test_links_are_not_release_files(self):
+        folder = self.bundle()
+        first = folder/'overture.json'
+        (folder/'alias').hardlink_to(first)
+        self.assertEqual(atlas.startup(self.db),'invalid')
+        self.assertFalse(self.db.execute('SELECT * FROM registry_overture').fetchall())
+
+    def test_exact_root_comparison_never_authorizes_a_request(self):
+        self.atlas['group_summary'][0]['osm_domain_hashes'] = []
+        self.atlas['group_summary'][0]['wikidata_domain_hashes'] = []
+        self.load()
+        daily_view = daily.project(self.db,[])
+        for hint in daily_view['hints']:
+            hint['stage'] = 'unseen'
+        view = registry.projection(self.db,self.pool,daily_view,self.now)
+        self.assertEqual(view['groups'][0]['root_comparison'],'same_directory_root')
+        self.assertEqual(self.read()['registry']['groups'][0]['root_comparison'],'review')
+        with patch('socket.create_connection',side_effect=AssertionError):
+            report = registry.projection(self.db,self.pool,None,self.now)
+        self.assertEqual(report['groups'][0]['root_comparison'],'needs_directory')
+        self.assertFalse(report['groups'][0]['registered'])
+        self.assertEqual(report['with_current_job'],0)
+        self.assertFalse(members.records(self.db))

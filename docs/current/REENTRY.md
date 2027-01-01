@@ -55,3 +55,11 @@ visits across all diagnostics and remaining shared capacity before any live
 attempt. Keep independent portal labels outside navigation. Run the registry
 and local TLS tests and compare actual API evidence with the last complete
 inventory. A controlled replay cannot establish market acceptance.
+
+For a managed local Preview release build the UI with `npm run build -- --mode social`.
+Stage the five private files as one reviewed `Registry-v1` directory beside
+the Preview database. Check the manifest against the packaged release pin
+and the four files against the manifest. Never overwrite an unknown directory.
+Do not ship the data in Git or the application archive. Check the native
+startup API twice for loaded status and unchanged database bytes on repeat
+with the daily runner isolated. A missing bundle preserves cached evidence.

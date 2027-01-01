@@ -58,7 +58,7 @@
       "use": "entry"
     },
     "docs/current/REENTRY.md": {
-      "sha256": "e6ba642e82518ca1ee715fa8fa9e46984290b7b33b194f63943d3342595a18b5",
+      "sha256": "edaba68689a2809daafef171ceffbc34172ea46d9592f036c022135af74d842d",
       "use": "workflow"
     },
     "docs/current/REPOSITORY-IDENTITY.json": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "3ab525b49ce9fca880e6d6075b6570b389a88df1dd61550cca6eb503cc9cfcc2",
+      "sha256": "5343a96ce6f13eba28410f21e35efa8e32432c7a12b7da0351a049132e35a061",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -78,7 +78,7 @@
       "use": "baseline"
     },
     "docs/current/architecture.md": {
-      "sha256": "0e0bb1bffd28a5c1c9729246ebeebd16f620b4544206758a9153bbde303721ef",
+      "sha256": "985def28f9793273fd394e18d865402b74c0bf054d13ffdb785f82bd015ed703",
       "use": "baseline"
     },
     "docs/current/browser-protected-origin-verification.md": {
