@@ -87,3 +87,15 @@ upstream CDLA Permissive 2.0 and Foursquare Apache 2.0 provenance. Separate
 [OpenStreetMap contributors, ODbL 1.0](https://www.openstreetmap.org/copyright)
 from [Wikidata CC0](https://www.wikidata.org/wiki/Wikidata:Licensing).
 A linked identifier is dependent evidence. No raw dataset belongs in a release.
+
+### Local planning and capacity · 2027-01-01
+
+Reconstruct pinned data offline, keeping independent portal labels outside
+selection. An exact link observed on both the authorized root and its verified
+imprint supplies a deterministic fallback among existing first-party choices.
+Prioritize due inventory over discovery within one fixed daily ledger of
+twenty member reservations in at most ten paced pairs. A reservation persists
+before network I/O. The change concerns internal throughput only. Keep the BA
+pass, four Land batches, individual site protections and the offline access pilot
+unchanged. A separate capacity and permission decision is required for any
+future bulk inventory. See the [capacity analysis](../../current/architecture.md).

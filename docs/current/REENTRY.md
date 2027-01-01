@@ -79,3 +79,14 @@ beside `app`. Run `app/JAP.Classic.Preview.exe --registry-review --smoke`.
 Require exit zero twice, unchanged non-register tables and identical database
 bytes after the second start. The combined smoke mode checks the loaded register
 in WebView2, never clicks an original and never captures the user's display.
+
+For offline reconciliation run `python -I -B scripts/social_registry_replay.py`
+with absolute private paths for `--pool`, `--atlas`, `--overlay`, `--overture`
+and `--osm`. Supply only the frozen pool, reviewed reports and minimized root
+tuples. Use `--stage` only for a private cache subdirectory named `Registry-v1`
+one level below the source workspace. Existing bundles must match. Use
+`--inspect-preview` on Windows for the read-only installed join. Require the
+same compiled digest and identical reconciliation on repeat with unchanged
+inputs and day. Keep group indices private. No registration, visit or profile
+read is part of this command. Review current site permissions and shared
+consumption independently before enabling normal mode.

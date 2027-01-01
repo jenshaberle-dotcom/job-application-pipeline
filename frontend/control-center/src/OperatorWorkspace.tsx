@@ -197,6 +197,7 @@ type ProductPayload = {
     ba_plan?:BAPlan;
     start?:string; end?:string; phase?:string; due:string; errors?:string[];
     ba_baseline?:boolean; member_baseline?:boolean; ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number; deferred?:number;
+    member_usage?:{reserved:number;limit:number;discovery:number;recheck:number};
     member_runs?:Array<{requests:number;reused:boolean}>;
     member_overlap?:number; member_due?:number; member_waiting?:number;
     member_eligible?:number; pending?:number; resume_at?:string|null;
@@ -875,6 +876,9 @@ function DailySources({daily,select,registry,review}:{review?:boolean;registry:P
       {" · "}{daily.member_baseline ? "Erstbestand" + (daily.new_members ? " · danach neu " + daily.new_members : "") : "neu " + (daily.new_members ?? "offen")} · Land · Wiederverwendete Wege {daily.reused ?? "offen"} · Zurückgestellt {daily.deferred ?? "offen"}</p>
     {daily.member_runs && <p>Verzeichnis · Kandidaten {daily.member_eligible} · Prüfversuche {daily.member_runs.length} · wiederverwendet {daily.member_runs.filter(run=>run.reused).length}
       {" · "}HTTP-Abrufe der Arbeitgeberseiten {daily.member_runs.reduce((n,run)=>n+run.requests,0)}</p>}
+    {daily.member_usage && <p>Reservierungen am Prüftag {daily.member_usage.reserved} von {daily.member_usage.limit}
+      {" · "}Ohne Rezept {daily.member_usage.discovery} · Wiederprüfungen {daily.member_usage.recheck}
+      {" · "}Auch abgebrochene Versuche zählen.</p>}
     {coverage && <p>Verzeichnis · Ungesehen {coverage.unseen} · Offen {coverage.open} · Geprüft ohne Rezept {coverage.checked}
       {" · "}Gesperrt {coverage.blocked} · Registriert {coverage.registered} · Außerhalb der Auswahl {coverage.excluded}</p>}
     {daily.member_overlap != null && <p>BA + Verzeichnis · {daily.member_overlap} Arbeitgeber mit übereinstimmendem Namen, Ort und PLZ.

@@ -64,6 +64,19 @@ class ReadOnlyObservation(TestCase):
         self.choose.assert_called_once()
         self.assertNotIn(PORT,[x.args[0] for x in self.s.page.call_args_list])
 
+    def test_corroboration_cannot_add_a_route_or_select_across_hosts(self):
+        from src.search_intelligence.social_members import corroborated_list
+        host = 'www.beispielverein.de'
+        url = HOME+'stellenangebote/'
+        other = HOME+'stellenmarkt/'
+        choices = {HOME+'karriere/':'Karriere',url:'Stellenangebote'}
+        legal = {url:'Stellenangebote',other:'Stellenmarkt'}
+        self.assertEqual(corroborated_list(host,choices,legal),1)
+        for links,proof in [(choices,{other:'Stellenmarkt'}),(choices,{url:'Bewerben'}),
+                            (choices|{other:'Stellenmarkt'},legal),(choices|{PORT:'Karriere'},legal),
+                            (choices|{'https://www.beispielverein.de.falsch.de/jobs/':'Jobs'},legal)]:
+            self.assertIsNone(corroborated_list(host,links,proof))
+
     def test_bad_model_cannot_introduce_destination(self):
         self.choose.return_value='https://bad.invalid/'
         self.assertEqual(self.read()[0]['entry'],PORT)
@@ -431,29 +444,31 @@ class Rotation(TestCase):
             self.assertEqual(targets,fresh[:2])
 
     def test_persist_and_rotate_after_reopen_and_rollover(self):
+        self.rows.update({('Test '+str(i)+' e. V.',PLACE):'https://verein-'+str(i)+'.de/' for i in range(12,24)})
         first=self.batch()
-        self.assertEqual((first['pending'],len(self.called)),(10,2))
+        self.assertEqual((first['pending'],len(self.called)),(22,2))
         self.assertTrue(first['resume_at'])
         self.assertIsNone(self.batch(4))
         self.assertNotIn('member_queue',self.view)
-        self.assertEqual(self.view['coverage'],dict(unseen=10,blocked=1,checked=1,excluded=0,registered=0,open=0))
+        self.assertEqual(self.view['coverage'],dict(unseen=22,blocked=1,checked=1,excluded=0,registered=0,open=0))
         remainder=first['member_queue']
-        for n in (2,3,4):
+        for n in range(2,11):
             batch=self.batch(6)
-            self.assertEqual((batch['batches'],batch['pending']),(n,12-2*n))
+            self.assertEqual((batch['batches'],batch['pending']),(n,24-2*n))
         self.assertTrue(batch['member_baseline'])
         self.assertEqual(batch['new_members'],0)
         self.assertIsNone(batch['resume_at'])
         self.assertIsNone(self.batch(20))
-        self.assertEqual(len(set(self.called)),8)
-        self.assertEqual([self.m.key_for(x) for x in self.called[2:]],remainder[:6])
+        self.assertEqual(len(set(self.called)),20)
+        self.assertEqual(batch['member_usage'],dict(reserved=20,remaining=0,limit=20,discovery=20,recheck=0))
+        self.assertEqual([self.m.key_for(x) for x in self.called[2:]],remainder[:18])
         self.ba.assert_called_once()
         self.land.assert_called_once()
-        self.assertEqual(self.view['coverage']['open'],3)
+        self.assertEqual(self.view['coverage']['open'],9)
         day2=self.batch(1440)
-        self.assertEqual([self.m.key_for(x) for x in self.called[-2:]],remainder[6:8])
+        self.assertEqual([self.m.key_for(x) for x in self.called[-2:]],remainder[18:20])
         self.assertEqual(self.ba.call_count,2)
-        self.assertEqual(day2['pending'],6)
+        self.assertEqual(day2['pending'],12)
         self.batch(6)
         self.assertEqual(self.called.count(self.called[0]),1)
         self.assertEqual(self.called.count(self.called[1]),2)
@@ -484,24 +499,68 @@ class Rotation(TestCase):
         with closing(sqlite3.connect(self.path)) as c:
             daily.setup(c)
             c.execute('CREATE TABLE preview_member(id TEXT PRIMARY KEY,data TEXT NOT NULL)')
-            known=self.m.prospective(self.rows)[:10]
+            self.rows.update({('Test '+str(i)+' e. V.',PLACE):'https://verein-'+str(i)+'.de/' for i in range(12,24)})
+            known=self.m.prospective(self.rows)[:22]
             for i,seed in enumerate(known):
-                prev=self.m.merge(seed,{},'2026-12-29T0'+str(i)+':00:00+01:00')
+                prev=self.m.merge(seed,{},f'2026-12-29T{i:02}:00:00+01:00')
                 prev['recipe']=dict(version=1,imprint=seed[2]+'impressum/',entry=seed[2]+'jobs/',board=seed[2]+'jobs/')
                 c.execute('INSERT INTO preview_member VALUES (?,?)',(self.m.key_for(seed),json.dumps(prev)))
             c.commit()
         first=self.batch()
-        self.assertEqual(first['member_due'],8)
-        for n in [6,4,2]:
+        self.assertEqual(first['member_due'],20)
+        for n in range(18,0,-2):
             follow=self.batch(6)
             self.assertEqual(follow['member_due'],n)
-        self.assertEqual(self.called,known[:8])
+        self.assertEqual(self.called,known[:20])
+        self.assertEqual(follow['member_usage']['recheck'],20)
         self.assertIsNone(follow['resume_at'])
         self.assertEqual((follow['member_waiting'],follow['pending']),(2,4))
         self.assertIsNone(self.batch(10))
         self.batch(1440)
-        self.assertEqual(self.called[8:],known[8:])
-        self.assertNotIn(self.called[0],self.called[8:])
+        self.assertEqual(self.called[20:],known[20:])
+        self.assertNotIn(self.called[0],self.called[20:])
+
+    def test_land_not_extended_and_directory_stop_ends_followups(self):
+        self.rows.update({('Test '+str(i)+' e. V.',PLACE):'https://verein-'+str(i)+'.de/' for i in range(12,25)})
+        with patch.object(daily,'due_land',return_value=['due']):
+            self.batch()
+            for _ in range(4):
+                self.batch(6)
+            self.assertEqual(self.land.call_count,4)
+            with patch.object(daily,'directory',side_effect=self.m.Blocked('directory policy')) as denied:
+                last=self.batch(6)
+                self.assertTrue(last['member_stopped'])
+                self.assertIsNone(last['resume_at'])
+                self.assertIsNone(self.batch(6))
+                denied.assert_called_once()
+        self.assertEqual(len(self.called),10)
+
+    def test_last_slot_shared_across_reopen_unknown_legacy_and_retry(self):
+        import sqlite3
+        from contextlib import closing
+        self.batch()
+        with closing(sqlite3.connect(self.path)) as c:
+            for i in range(17):
+                seed=(f'Prior {i} e. V.',PLACE,f'https://prior-{i}.de/')
+                reserved=self.m.merge(seed,{},self.clock.return_value.isoformat(),error='interrupted')
+                if i:
+                    reserved['visit']='recheck'
+                c.execute('INSERT INTO preview_member VALUES (?,?)',(self.m.key_for(seed),json.dumps(reserved)))
+            c.commit()
+        last=self.batch(6)
+        self.assertEqual(last['member_usage'],dict(reserved=20,remaining=0,limit=20,discovery=3,recheck=16))
+        self.assertEqual(len(self.called),3)
+        self.assertIsNone(last['resume_at'])
+        self.assertIsNone(self.batch(6))
+
+    def test_renamed_nonblocked_host_has_only_one_visit_per_day(self):
+        self.batch()
+        name,place,home=self.called[1]
+        del self.rows[name,place]
+        self.rows['Anderer Verein e. V.',place]=home
+        for _ in range(6):
+            self.batch(6)
+        self.assertEqual(sum(seed[2]==home for seed in self.called),1)
 
     def test_interrupt_followup_does_not_restart_market(self):
         import sqlite3
@@ -662,9 +721,13 @@ class EmployerEvidence(TestCase):
                 self.assertFalse(status['member_runs'])
             transport.assert_not_called()
 
-    def test_discovery_budget_does_not_consume_recheck_reservations(self):
+    def test_shared_usage_still_prioritizes_due_rechecks(self):
         states={n:dict(visit='discovery',attempt=self.stamp.isoformat()) for n in range(8)}
-        limits=self.m.capacity(states,str(TODAY))
-        self.assertEqual(limits,(0,8))
+        remaining=self.m.usage(states,str(TODAY))['remaining']
+        self.assertEqual(remaining,12)
+        limits=self.m.allocation(remaining,['a','b'])
+        self.assertEqual(limits,(0,2))
+        self.assertEqual(self.m.allocation(1,['a']),(0,1))
+        self.assertEqual(self.m.allocation(2,['a']),(1,1))
         self.assertEqual(self.m.schedule(['a','b'],['c'],[],{'c':['1']},1,limits),['a','b'])
         self.assertEqual(self.m.schedule([],['a','b','c'],[],{'c':['1']},3,(8,8)),['a','b'])

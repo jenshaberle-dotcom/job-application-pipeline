@@ -364,6 +364,24 @@ class CareerWire(unittest.TestCase):
         self.assertNotIn((WIRE[ONE],'/karriere/'),self.requests)
         self.assertEqual(self.payload['source_connector_overview']['registry']['with_current_job'],2)
 
+    def test_checked_imprint_corroborates_only_fresh_list_and_reuses_recipe(self):
+        direct = '<a href="/stellenangebote/">Stellenangebote</a>'
+        for path in ('/','/impressum/'):
+            status,page = self.pages[WIRE[ONE],path]
+            if path=='/':
+                page = page.replace(direct,'<a href="/karriere/">Karriere</a>'+direct)
+            else:
+                page = page.replace('</body>',direct+'</body>')
+            self.pages[WIRE[ONE],path] = status,page
+        self.day(0)
+        self.assertEqual(self.summary['model'][0]['corroborated_list'],1)
+        self.assertIsNone(self.summary['model'][0]['choice'])
+        self.assertNotIn((WIRE[ONE],'/karriere/'),self.requests)
+        self.assertEqual(self.payload['source_connector_overview']['registry']['with_current_job'],2)
+        self.day(1)
+        self.assertEqual(self.payload['source_connector_overview']['registry']['complete_repeat'],2)
+        self.assertEqual(self.advisor.call_count,1)
+
     def test_swapped_member_proofs_do_not_bind(self):
         from src.search_intelligence import social_registry as registry
         self.day(0)

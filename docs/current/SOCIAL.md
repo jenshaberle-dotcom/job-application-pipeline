@@ -219,7 +219,7 @@ and partial sources. Deduplicate only by reviewed evidence for each lineage.
 Until all lineages are resolved or if inputs are invalid, withhold the overall
 share. Counts of labels, observations, groups or sampled cases cannot replace
 the legal employer denominator. Blocked, empty and partial sources earn no
-success. Four batches and eight member visits limit daily throughput only.
+success. Ten batches and twenty member reservations limit daily throughput only.
 
 No search engine or new external service is approved. Require prior explicit
 owner agreement and technical review of access, storage, privacy and cost.
@@ -237,7 +237,7 @@ A verified advert for any role may establish a source under the existing
 directory exception. Decide SOCIAL relevance, formal qualifications and
 personal preferences separately. No public posting proves a user's fit.
 
-The goal is a daily check for every established source. Eight member visits
+The goal is a daily check for every established source. Twenty member reservations
 are a daily capacity limit. Report due and deferred sources separately.
 The prospect pool can be larger and current coverage can be incomplete.
 The goal does not change the caps or expand the authorized reader scope.
@@ -251,11 +251,11 @@ blocked, registered and excluded hints. Report attempt, next eligible day, cover
 and restrictions separately from the registration state. Do not retry a blocked
 host through a renamed entry.
 
-The initial limit is four batches per local day, at least five minutes apart
+The local Preview limit is ten member batches per day, at least five minutes apart
 while the desktop is open. A batch checks at most four employer targets including
 at most two directory members. Check due registered routes oldest first.
-Track initial visits separately from rechecks within the same four batches.
-Up to eight member visits fit per day. Excess stays due with its original
+Track initial visits separately from rechecks within the same ten batches.
+Up to twenty member visits fit per day. Excess stays due with its original
 attempt time. Report this backlog even after the last allowed batch.
 Delay inconclusive unregistered retries for a week. Limit each member session to
 14 requests, 4 MB and the reader's 40-second deadline. The daily planner may
@@ -457,7 +457,7 @@ prospect. No registry entry confers permission to contact a site.
 | K3-R | Compare the independently audited portals with fresh directory observations. Verify observed navigation through the existing reader and local model, including an incorrect portal on the same host. Record each access stop. |
 | K4-R | Bind the checked recipe and current details to the same member, location and version. Demonstrate an unrelated role, a failed recheck and a full repeat. Separate controlled TLS evidence from live market proof. |
 
-The directory exception and four batches of two member visits remain unchanged.
+The directory exception is unchanged. The member budget below supersedes the initial four batches.
 A separate audit or temporary database never supplies additional visit capacity.
 Closed or unresolved policy gates remain closed. The live pilot flag stays false.
 
@@ -483,3 +483,19 @@ daily execution, research, verification, external links and native handoffs.
 Do not update due dates or reserve visits. A successful local DOM check
 establishes display and import readiness only. Standard mode retains the
 normal due cycle, existing quotas and access requirements.
+
+
+### Member capacity decision · 2027-01-01
+
+Use at most ten paced member batches of two within the local Preview. Keep
+BA on the initial pass and Land within the first four batches. Reserve the
+oldest due recipes first. Discovery and delayed retries share remaining slots.
+Count interrupted and legacy attempts against the shared limit. Do not count
+a reservation as a complete check. Do not revisit a host via a directory alias.
+Keep the existing directory refresh, access, per-host, time, response, request,
+five-detail and two-model-choice limits. Stop on directory failure. Do not
+restart a completed day to consume a newly raised ceiling. No runtime override.
+
+The offline comparison separates the installed day from independently checked
+directory evidence. Report availability of shared capacity as unknown until
+all other authorized activity is reconciled. No local count grants permission.

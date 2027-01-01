@@ -370,14 +370,22 @@ def cycle(conn, stop):
     previous = json.loads(old[1]) if old else {}
     status = previous if old and old[0]==day else {}
     from . import social_members
+    if status and (type(status.get('batches',1))!=int
+                   or not 1<=status.get('batches',1)<=social_members.MEMBER_BATCHES):
+        return
     def pending_members():
         return social_members.backlog(conn,day,status)
+    def member_work():
+        return (not status.get('member_stopped') and pending_members()
+                and status['member_usage']['remaining']>0)
+    def land_work():
+        return status.get('batches',1)<4 and not status.get('land_stopped') and due_land(conn)
     # A close during a continuation consumes that batch. Resume from
     # persisted per-source reservations, never restart the whole day.
     follow = bool(status.get('end') or status.get('follow'))
     if follow:
-        if (status.get('batches',1)>=4 or not status.get('resume_at') or now()<datetime.fromisoformat(status['resume_at'])
-                or stop.is_set() or not (due_land(conn) or pending_members())):
+        if (status.get('batches',1)>=social_members.MEMBER_BATCHES or not status.get('resume_at') or now()<datetime.fromisoformat(status['resume_at'])
+                or stop.is_set() or not (land_work() or member_work())):
             return
         status.update(end=None,follow=True,batches=status.get('batches',1)+1,
                       resume_at=(now()+timedelta(minutes=5)).isoformat())
@@ -394,9 +402,9 @@ def cycle(conn, stop):
     status['member_batch'] = 0
     first_run = len(status.get('member_runs',[]))
     phases = [] if follow else [('BA',market)]
-    if not follow or pending_members() and not status.get('member_stopped'):
+    if not follow or member_work():
         phases.append(('Mitglieder',collect_members))
-    if not follow or due_land(conn) and not status.get('land_stopped'):
+    if not follow or status['batches']<=4 and due_land(conn) and not status.get('land_stopped'):
         phases.append(('Land',refresh))
     interrupted = status.pop('interrupted',None)
     for phase,run in phases:
@@ -404,7 +412,7 @@ def cycle(conn, stop):
             if phase==interrupted:
                 interrupted = None
             continue
-        if stop.is_set():
+        if stop.is_set() or now().date().isoformat()!=day:
             return
         status['phase'] = phase
         publish()
@@ -427,8 +435,9 @@ def cycle(conn, stop):
     bind_run(conn,status.get('member_runs',[])[first_run:])
     pending = len(due_land(conn))
     members_left = pending_members()
-    again = ((pending and not status.get('land_stopped') or members_left and not status.get('member_stopped'))
-             and status['batches']<4)
+    again = (status['batches']<social_members.MEMBER_BATCHES and
+             (land_work() or (members_left and not status.get('member_stopped')
+                              and status['member_usage']['remaining']>0)))
     pending += members_left
     status.update(end=now().isoformat(),phase='Ende',pending=pending,
                   resume_at=(now()+timedelta(minutes=5)).isoformat() if again else None)

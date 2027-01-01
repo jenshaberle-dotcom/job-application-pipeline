@@ -129,3 +129,32 @@ observations and opening routes. Its read projection issues no signed actions.
 The host allows only local GET resources and rejects new windows and downloads.
 An isolated combined smoke command binds to a temporary fixture and returns
 success only after the offline indicator and loaded register appear.
+
+### From a planning group to a recurring inventory
+
+The offline replay rebuilds the pinned release from source-separated regional
+extracts and compares the installed records in one read transaction. Its
+version-bound group indices and reasons are diagnostic. Recompute them when
+the input changes. Do not export destinations to the reader. A non-unique
+placement or changed observation lineage blocks historical transfer. Reject
+ambiguous hosts, variants and missing authority independently of name matching.
+
+After a fresh directory observation and imprint check, the reader can prefer
+one matching direct list on both documents when the local advisor makes no
+selection. Require identical link and label, one eligible list and one host
+across the root choices. Never add an imprint-only link. Keep the stored
+recipe recheck path exact. Neither independent evaluation labels nor historical
+addresses may determine navigation.
+
+At 342 hypothetical distinct employers, 80 percent rounded up would require
+274 confirmations. Even with no failures, no rechecks and one visit each,
+twenty visits per day require at least fourteen days. Daily inventory would
+still lack 254 slots. With twenty or more daily rechecks, discovery may have
+no slots at all. The true legal employer count remains unresolved.
+
+A sustainable extension needs explicitly licensed, complete multi-employer
+inventories with observed publisher delegation, stable employer and tenant
+identifiers, dated completeness and pagination evidence, per-source permission
+and a separately reviewed capacity budget. A partial, missing or failed feed
+keeps the last comparable inventory. Do not infer disappearance from merged
+partial windows. No such additional network route is enabled.

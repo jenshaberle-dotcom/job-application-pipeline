@@ -273,7 +273,8 @@ class MarketTests(TestCase):
                          [(job['local_key'],'interesting')])
 
     def test_http_continue_is_bodyless_local_and_rate_limited(self):
-        from http.client import HTTPConnection
+        from http.client import HTTPResponse
+        from socket import create_connection
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from threading import Thread
@@ -287,15 +288,17 @@ class MarketTests(TestCase):
                 Thread(target=srv.serve_forever,daemon=True).start()
                 host='127.0.0.1:'+str(srv.server_port)
                 def request(body='',origin='http://'+host,path='continue'):
-                    client=HTTPConnection(host,timeout=5)
-                    try:
-                        client.request('POST','/api/v1/product-v1/'+path,body,
-                                       {'X-JAP-Action':'continue','Origin':origin})
-                        response=client.getresponse()
-                        response.read()
-                        return response.status
-                    finally:
-                        client.close()
+                    # Header rejection may race a separate body write on Windows.
+                    raw = (f'POST /api/v1/product-v1/{path} HTTP/1.1\r\nHost: {host}\r\n'
+                           f'Origin: {origin}\r\nX-JAP-Action: continue\r\n'
+                           f'Content-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}')
+                    with create_connection(srv.server_address,timeout=5) as sock:
+                        sock.sendall(raw.encode('ascii'))
+                        with HTTPResponse(sock) as response:
+                            response.begin()
+                            response.read()
+                            self.assertEqual(sock.recv(1),b'')
+                            return response.status
                 try:
                     self.assertEqual(request(body='{}'),403)
                     self.assertEqual(request(origin='https://other.example'),403)

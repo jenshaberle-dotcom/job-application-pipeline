@@ -338,8 +338,11 @@ flowchart LR
     Import --> Registry[Local evidence register]
     Sensors[BA, Census and directory observations] --> Pool[Versioned placement and lineage]
     Pool --> Registry
-    Directory[Fresh directory and existing visit budget] --> Gate[Reader policy and legal identity]
-    Gate --> Choices[Observed allowed links]
+    Due[Oldest due recipes] --> Slots[Shared reservations, ten paced pairs at most]
+    Discovery[New and delayed directory candidates] --> Slots
+    Slots --> Directory[Fresh directory binding]
+    Directory --> Gate[Reader policy and legal identity]
+    Gate --> Choices[Allowed root links and corroborating imprint labels]
     Choices --> Model[Local index selection or fallback]
     Model --> Verify[Verify portal and vacancy]
     Verify --> Recipe[Member recipe and inventory]

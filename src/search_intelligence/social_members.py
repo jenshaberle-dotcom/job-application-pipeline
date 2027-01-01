@@ -50,6 +50,17 @@ class PortalOnly(ValueError):
         self.entry = entry
 
 
+def corroborated_list(root, choices, imprint_links):
+    """Index evidence only, after imprint validation. No URL from the imprint can enter choices."""
+    if len(choices)<2 or any(candidate(u)!=root for u in choices):
+        return None
+    matches = [i for i,(u,label) in enumerate(choices.items())
+               if BOARD.fullmatch(endpoint(u).path)
+               and re.fullmatch(r'(?:alle |aktuelle )?(?:stellenangebote|stellenausschreibungen|stellenmarkt|offene stellen)',label,re.I)
+               and imprint_links.get(u)==label]
+    return matches[0] if len(matches)==1 else None
+
+
 def routes(s,seed,trace,saved):
     name,place,home = seed
     if (not ROOT.fullmatch(home) or not daily.clean(name) or place[:5] not in daily.land.postal_codes(place[6:]).split()):
@@ -97,7 +108,18 @@ def routes(s,seed,trace,saved):
             kind = 'Stellenliste' if BOARD.fullmatch(endpoint(url).path) else 'Karrierebereich'
             scope = 'Hauptseite' if public(url)==root else 'Unterdomain'
             labels.append(f"{label.replace('&','und')} / {kind} / {scope}")
-        entry = daily.rank(list(choices),labels,trace,'Karriere')[0]
+        # A second observation on the already checked legal page can break
+        # a tie only within the same fresh first-party set. Saved routes win.
+        direct = corroborated_list(root,choices,legal.links)
+        before = len(trace)
+        ordered = list(choices)
+        entry = daily.rank(ordered,labels,trace,'Karriere')[0]
+        step = trace[-1] if len(trace)>before else None
+        if direct is not None:
+            if step is not None:
+                step['corroborated_list'] = direct
+            if step is None or step['choice'] is None:
+                entry = ordered[direct]
     page = observe(s,entry)
     if imprint not in page.links:
         raise ValueError('missing delegation')
@@ -562,15 +584,24 @@ def search_agreement(conn,rows,key,state,stamp):
     return matches
 
 
-DISCOVERY_LIMIT = 8
-RECHECK_LIMIT = 8
+# Fixed local Preview ceilings. No configuration or caller-provided increase.
+MEMBER_BATCHES = 10
+MEMBERS_PER_BATCH = 2
+DAY_LIMIT = MEMBER_BATCHES * MEMBERS_PER_BATCH
 
 
-def capacity(states,day):
+def usage(states,day):
     today = [v for v in states.values() if v['attempt'][:10]==day]
-    # Charge older rows without an explicit reservation conservatively.
-    return (max(0,DISCOVERY_LIMIT-sum(v.get('visit')!='recheck' for v in today)),
-            max(0,RECHECK_LIMIT-sum(v.get('visit')!='discovery' for v in today)))
+    return dict(reserved=len(today), discovery=sum(v.get('visit')=='discovery' for v in today),
+                recheck=sum(v.get('visit')=='recheck' for v in today),
+                remaining=max(0,DAY_LIMIT-len(today)),limit=DAY_LIMIT)
+
+
+def allocation(remaining,known):
+    # No lane may spend the other lane's reserved slot. Rechecks go first.
+    slots = min(MEMBERS_PER_BATCH,max(0,remaining))
+    rechecks = min(slots,len(known))
+    return slots-rechecks,rechecks
 
 
 def schedule(known,fresh,retry,links,batch,limits):
@@ -594,7 +625,7 @@ def schedule(known,fresh,retry,links,batch,limits):
     additions = ranked[:discovery]
     # Both slots go to due recipes before any discovery. A third source
     # remains due and keeps its old timestamp for the next rotation.
-    return (due_now+additions)[:2]
+    return (due_now+additions)[:MEMBERS_PER_BATCH]
 
 
 def diversify(targets,fresh,links,eligible,states,status):
@@ -625,14 +656,16 @@ def plan(rows,states,day,prior=()):
     unique = Counter(legal_key(n) for n,p in rows)
     eligible = {k:v for k,v in eligible.items() if unique[legal_key(v[0])]==1
                 and registered.get(legal_key(v[0]),k)==k and domains.get(domain(v),k)==k}
-    fresh = [k for k,v in eligible.items() if k not in states and domain(v) not in held]
+    visited = {domain(v['seed']) for v in states.values() if v['attempt'][:10]==day}
+    unavailable = held | visited
+    fresh = [k for k,v in eligible.items() if k not in states and domain(v) not in unavailable]
     small = [k for k in fresh if eligible[k][1][6:] in daily.land.SCHAUMBURG]
     other = sorted(set(fresh)-set(small))
     order = dict.fromkeys(k for k in prior if k in fresh)
     order.update((k,None) for pair in zip_longest(small,other) for k in pair if k)
     known = due(states,day)
     retry = sorted((k for k,s in states.items() if not s.get('recipe') and k in eligible
-                    and domain(eligible[k]) not in held and next_day(s) and next_day(s)<=day),
+                    and domain(eligible[k]) not in unavailable and next_day(s) and next_day(s)<=day),
                    key=lambda k:states[k]['attempt'])
     return eligible,held,list(order),known,retry
 
@@ -644,7 +677,8 @@ def backlog(conn,day,status):
             WHERE checked=(SELECT max(checked) FROM directory_hint)""")}
     states = records(conn)
     _,_,fresh,known,retry = plan(rows,states,day,status.get('member_queue',()))
-    status.update(member_due=len(known),member_waiting=len(fresh)+len(retry))
+    status.update(member_due=len(known),member_waiting=len(fresh)+len(retry),
+                  member_usage=usage(states,day))
     status['member_queue'] = fresh
     return len(fresh)+len(known)+len(retry)
 
@@ -737,7 +771,13 @@ def refresh(conn,rows,status,*,follow=False):
     day = str(daily.now().date())
     eligible,held,fresh,known,retry = plan(rows,states,day,status.get('member_queue',()))
     links = sensor_links(conn,rows,daily.now())
-    targets = schedule(known,fresh,retry,links,status.get('batches',1),capacity(states,day))
+    remaining = usage(states,day)['remaining']
+    if not remaining or type(status.get('batches',1))!=int or not 1<=status.get('batches',1)<=MEMBER_BATCHES:
+        status['member_batch'] = 0
+        return
+    visited = {domain(v['seed']) for v in states.values() if v['attempt'][:10]==day}
+    known = [k for k in known if domain(states[k]['seed']) not in visited]
+    targets = schedule(known,fresh,retry,links,status.get('batches',1),allocation(remaining,known))
     diversify(targets,fresh,links,eligible,states,status)
     status['member_overlap'] = len(links)
     status['member_refs'] = sum(map(len,links.values()))
@@ -748,12 +788,17 @@ def refresh(conn,rows,status,*,follow=False):
         visit = 'recheck' if previous.get('recipe') else 'discovery'
         refs = links.get(k,[]) if k in eligible else []
         seed = eligible.get(k)
+        if str(daily.now().date())!=day:
+            break
+        if seed and domain(seed) in visited:
+            continue
         if not seed or domain(seed) in held:
             seed = previous['seed']
             state = merge(seed,previous,daily.now().isoformat(),error='Verzeichniseintrag nicht erneut bestätigt',
                           blocked=domain(seed) in held)
             requests = 0
         else:
+            visited.add(domain(seed))
             # Reserve before I/O. An interrupted visit must not become a retry loop.
             reserved = merge(seed,previous,daily.now().isoformat(),error='Prüfung unterbrochen')
             reserved.update(visit=visit,ba_refs=refs)
