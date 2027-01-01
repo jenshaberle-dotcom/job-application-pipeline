@@ -13,6 +13,31 @@ from scripts.social_preview_server import research_selected
 from social_fixture_search import search as fixture_search
 
 
+class PinnedReview(TestCase):
+    def test_pin_is_announced_only_after_validating_all_answers_and_before_connect(self):
+        from contextlib import closing
+        from src.search_intelligence import social_transport as wire
+        public = (None,None,None,None,('93.184.216.34',443))
+        private = (None,None,None,None,('127.0.0.1',443))
+        with patch.object(wire.socket,'getaddrinfo',return_value=[public,private]) as resolver, \
+                patch.object(wire,'audit') as announce, patch.object(wire.socket,'create_connection') as connect:
+            with closing(wire.PinnedHTTPS('publisher.test',timeout=2)) as conn:
+                self.assertRaises(wire.Blocked,conn.connect)
+                announce.assert_not_called()
+                connect.assert_not_called()
+                resolver.return_value = [public]
+                announce.side_effect = PermissionError('local veto')
+                self.assertRaises(PermissionError,conn.connect)
+                announce.assert_called_once_with('jap.classic.https_pin','publisher.test',public[4][0],443)
+                connect.assert_not_called()
+                announce.side_effect = None
+                announce.return_value = 'replacement.invalid'
+                with patch.object(conn._context,'wrap_socket') as tls:
+                    conn.connect()
+                    connect.assert_called_once_with(public[4],timeout=2)
+                    tls.assert_called_once_with(connect.return_value.__enter__.return_value,server_hostname='publisher.test')
+
+
 class DiscoveryTests(TestCase):
     def setUp(self):
         self.enterContext(patch.object(d.Session,'search',fixture_search))

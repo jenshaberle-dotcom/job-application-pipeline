@@ -4,6 +4,7 @@ import ipaddress
 import re
 import socket
 import time
+from sys import audit
 from urllib.parse import quote_plus, urljoin, urlsplit
 
 
@@ -99,6 +100,9 @@ class PinnedHTTPS(http.client.HTTPSConnection):
     def connect(self):
         # Connect only to the reviewed numeric answer. Keep TLS and Host on the DNS name.
         ip = public_address(self.host)
+        # A local observer can veto the numeric lookup by create_connection.
+        # Announce the validated selection, never accept a replacement.
+        audit('jap.classic.https_pin',self.host,ip,443)
         with socket.create_connection((ip, 443), timeout=self.timeout) as raw:
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
 
