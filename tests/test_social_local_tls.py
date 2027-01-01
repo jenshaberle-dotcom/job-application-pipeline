@@ -428,6 +428,56 @@ class CareerWire(unittest.TestCase):
         self.assertFalse(any(row['prior_portal_reobserved']
             for row in self.payload['source_connector_overview']['registry']['groups']))
 
+    def direct_jobs(self, title, extra=''):
+        host = WIRE[ONE]
+        for path in ('/', '/stellenangebote/', '/stellen/angebot-a/'):
+            status, page = self.pages[host, path]
+            page = page.replace('/stellenangebote/', '/jobs/')
+            if path == '/stellenangebote/':
+                path = '/jobs/'
+                page = page.replace('1 Stellenangebote', title).replace('</body>', extra+'</body>')
+            self.pages[host, path] = status, page
+
+    def test_direct_jobs_observed_cards_only(self):
+        self.direct_jobs('Jobs')
+        for offset in (0, 1):
+            item = self.day(offset)[NAMES[ONE]]
+            self.assertTrue(item['registered'], item)
+            self.assertEqual(item['count'], 1)
+            self.assertFalse(item.get('delta'))
+            self.assertEqual(self.requests.count((WIRE[ONE], '/jobs/')), 1)
+            self.assertEqual(self.requests.count((WIRE[ONE], '/stellen/angebot-a/')), 1)
+        self.assertEqual(self.payload['source_connector_overview']['registry']['complete_repeat'], 1)
+
+    def test_direct_counted_jobs_and_replay(self):
+        self.direct_jobs('1 offene Stellenangebote')
+        self.assertTrue(self.day(0)[NAMES[ONE]]['delta']['baseline'])
+        self.assertFalse(self.day(1)[NAMES[ONE]]['delta']['baseline'])
+        self.assertEqual(self.payload['source_connector_overview']['registry']['complete_repeat'], 2)
+
+    def test_direct_jobs_no_foreign_alias_or_unaccounted_board(self):
+        self.direct_jobs('Jobs', '<a href="https://other.invalid/jobs/">Jobs</a>')
+        self.assertFalse(self.day(0)[NAMES[ONE]]['registered'])
+        self.assertNotIn((WIRE[ONE], '/stellen/angebot-a/'), self.requests)
+
+    def test_direct_jobs_changed_authority_cannot_reuse_previous_registration(self):
+        self.direct_jobs('Jobs')
+        self.assertTrue(self.day(0)[NAMES[ONE]]['registered'])
+        key = WIRE[ONE], '/'
+        status, body = self.pages[key]
+        self.pages[key] = status, body.replace('href="/jobs/"', f'href="https://www.{ONE}/jobs/"')
+        self.day(1)
+        self.assertEqual([p for host,p in self.requests if host==WIRE[ONE]], ['/robots.txt','/','/impressum/'])
+        self.assertEqual(self.payload['source_connector_overview']['registry']['with_current_job'], 1)
+        state, = [s for s in self.states.values() if s['seed'][0]==NAMES[ONE]]
+        self.assertFalse(state['current'])
+        self.assertTrue(state['recipe'])
+
+    def test_direct_count_conflict_withholds_details(self):
+        self.direct_jobs('2 offene Stellenangebote')
+        self.assertFalse(self.day(0)[NAMES[ONE]]['registered'])
+        self.assertNotIn((WIRE[ONE], '/stellen/angebot-a/'), self.requests)
+
     def test_rank_observed_navigation_only(self):
         self.advisor.return_value = 1
         status,page = self.pages[WIRE[ONE],'/']

@@ -85,6 +85,17 @@ class RegisterTests(TestCase):
         self.assertNotIn(members.scoped_number(members.key_for((*next(iter(shared)),'https://two.de/')),
                                                changed,fingerprint),ids)
 
+    def test_shared_seed_with_independent_audit_remains_review_only(self):
+        self.atlas['group_summary'][0]['osm_domain_hashes'] = []
+        self.atlas['group_summary'][1]['osm_domain_hashes'] = [registry.host_key(self.url)]
+        self.load()
+        first, second = self.read()['registry']['groups']
+        self.assertIn('shared_domain',first['audit_checks'])
+        self.assertIn('shared_domain',second['flags'])
+        self.assertFalse(first['registered'] or first['current_jobs'])
+        self.assertNotEqual(first['root_comparison'],'same_directory_root')
+        self.assertFalse(members.records(self.db))
+
     def test_bare_root_retained_literally_and_delegation_not_guessed(self):
         self.assertEqual(registry.observed_host('https://branch.two.de'),'branch.two.de')
         self.load('https://two.de')

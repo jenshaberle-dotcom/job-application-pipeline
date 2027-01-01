@@ -228,6 +228,19 @@ permission to automate a search engine. This rule overrides earlier plans.
 
 ### Finding portals before registering a source
 
+Start with an observed website when available. The Preview member reader
+still requires a fresh, unique Directory binding and the existing daily
+reservation and access checks. A registry address, historical Census link
+or audited portal cannot start a visit. Flag shared domains in the audit
+even when the overlap becomes visible only after grouping all sources.
+
+After legal and location checks, a same-origin board linked from the root
+may carry the heading “Jobs” without another navigation step. Require
+an unambiguous static list with accounted cards and the same imprint.
+“Jobs” alone gives no comparable inventory. For “N offene Stellenangebote”
+the observed count must agree exactly. A current original still requires
+its own detail proof. Incomplete checks preserve the previous snapshot.
+
 The priority is to find an official career portal from a public employer
 name and place across BA, Census and other authorized sensors. Measure
 query choice, candidate ranking, independent legal binding, current job

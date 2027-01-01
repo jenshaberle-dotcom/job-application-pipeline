@@ -129,6 +129,13 @@ def routes(s,seed,trace,saved):
                   if normalize(u) and candidate(normalize(u))==public(entry)
                   and BOARD.fullmatch(endpoint(normalize(u)).path)
                   and re.search(r'stellenangebote|stellenausschreibungen|offene stellen|alle jobs',t,re.I)}
+        # A first-party /jobs/ may itself be the board. A label alone is
+        # never enough. Do not fall back when another board was observed.
+        if (not boards and public(entry)==root and BOARD.fullmatch(endpoint(entry).path)
+                and page.title.strip().casefold()=='jobs'):
+            if not direct_cards(page,imprint):
+                raise PortalOnly(entry)
+            boards = {entry}
         if len(boards)!=1:
             if PORTAL.fullmatch(endpoint(entry).path) and re.search(r'\b(?:karriere|jobs)\b',page.title,re.I):
                 raise PortalOnly(entry)
@@ -138,7 +145,11 @@ def routes(s,seed,trace,saved):
     if saved and recipe!=saved:
         raise ValueError('recipe changed')
     listing = page if board==entry else observe(s,board)
-    if (imprint not in listing.links or
+    counted = re.fullmatch(r'([1-9]\d*) offene stellenangebote',listing.title.strip(),re.I)
+    if counted:
+        if (public(board)!=root or not direct_cards(listing,imprint,counted[1])):
+            raise ValueError('board identity')
+    elif (imprint not in listing.links or
             not re.fullmatch(r'(?:[1-9]\d* |alle |aktuelle )?(?:stellenangebote|stellenausschreibungen|offene stellen|stellenmarkt|jobs)',listing.title.strip(),re.I)):
         raise ValueError('board identity')
     return recipe,listing
@@ -459,13 +470,32 @@ class StaticList(HTMLParser):
             self.pending = None
 
 
-def listing_census(seed,recipe,board,links,today):
-    """After routes(): persist only scoped fingerprints from the one current document."""
-    if (len(links)>MAX_LISTED or board.jobs or board.url!=recipe['board']
+def static_board(board,links):
+    if (len(links)>MAX_LISTED or board.jobs
             or board.canonical_refs!=[board.url] or board.frames or board.challenge
             or re.search(r'\b(?:mehr laden|weitere stellen|nächste seite|filter aktiv|suchergebnis|wartung|fehler)\b'
                          r'|<\s*(?:script|template|iframe|noscript|form|button|select|style)\b|\bdata-'
                          r'|\brel\s*=\s*["\x27]?\s*(?:next|prev)\b|[?&](?:page|offset)=',board.source,re.I)):
+        return False
+    return True
+
+
+def direct_cards(page,imprint,count=None):
+    # Same bounded structure as the list census. No census or absence
+    # claim from an uncounted Jobs heading, even on a successful recheck.
+    links = cards(page)
+    if not links or not static_board(page,links) or count not in (None,str(len(links))):
+        return False
+    try:
+        StaticList(page,{'imprint':imprint},links)
+    except (ValueError,TypeError):
+        return False
+    return True
+
+
+def listing_census(seed,recipe,board,links,today):
+    """After routes(): persist only scoped fingerprints from the one current document."""
+    if board.url!=recipe['board'] or not static_board(board,links):
         return None
     if not links:
         if (re.match(r'[0-9]',board.title.strip()) or not vacant_board(board)

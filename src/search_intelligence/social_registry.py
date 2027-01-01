@@ -485,6 +485,10 @@ def projection(conn, pool, daily, now):
             for row in shared:
                 if 'shared_domain' not in row['flags']:
                     row['flags'].append('shared_domain')
+                    # The shared-host check needs the complete pool. Carry
+                    # it into the portal audit after the per-row checks.
+                    if row['audit_portal']:
+                        row['audit_checks'] = sorted(set(row['audit_checks']) | {'shared_domain'})
                 if row['root_comparison']=='same_directory_root':
                     row['root_comparison'] = 'review'
     profiles = profile_candidates(conn,tables,pool,reports,profile_domains,now)
