@@ -45,9 +45,10 @@ def observe(s,url):
 
 class PortalOnly(ValueError):
     # Informational only. Never authorize a subsequent read from this field.
-    def __init__(self,entry):
+    def __init__(self,entry,gap=None):
         super().__init__('no unambiguous board')
         self.entry = entry
+        self.gap = gap
 
 
 def corroborated_list(root, choices, imprint_links):
@@ -133,8 +134,9 @@ def routes(s,seed,trace,saved):
         # never enough. Do not fall back when another board was observed.
         if (not boards and public(entry)==root and BOARD.fullmatch(endpoint(entry).path)
                 and page.title.strip().casefold()=='jobs'):
-            if not direct_cards(page,imprint):
-                raise PortalOnly(entry)
+            gap = direct_gap(page,imprint)
+            if gap:
+                raise PortalOnly(entry,gap)
             boards = {entry}
         if len(boards)!=1:
             if PORTAL.fullmatch(endpoint(entry).path) and re.search(r'\b(?:karriere|jobs)\b',page.title,re.I):
@@ -147,7 +149,7 @@ def routes(s,seed,trace,saved):
     listing = page if board==entry else observe(s,board)
     counted = re.fullmatch(r'([1-9]\d*) offene stellenangebote',listing.title.strip(),re.I)
     if counted:
-        if (public(board)!=root or not direct_cards(listing,imprint,counted[1])):
+        if public(board)!=root or direct_gap(listing,imprint,counted[1]):
             raise ValueError('board identity')
     elif (imprint not in listing.links or
             not re.fullmatch(r'(?:[1-9]\d* |alle |aktuelle )?(?:stellenangebote|stellenausschreibungen|offene stellen|stellenmarkt|jobs)',listing.title.strip(),re.I)):
@@ -470,49 +472,97 @@ class StaticList(HTMLParser):
             self.pending = None
 
 
-def static_board(board,links):
-    if (len(links)>MAX_LISTED or board.jobs
-            or board.canonical_refs!=[board.url] or board.frames or board.challenge
-            or re.search(r'\b(?:mehr laden|weitere stellen|nächste seite|filter aktiv|suchergebnis|wartung|fehler)\b'
-                         r'|<\s*(?:script|template|iframe|noscript|form|button|select|style)\b|\bdata-'
-                         r'|\brel\s*=\s*["\x27]?\s*(?:next|prev)\b|[?&](?:page|offset)=',board.source,re.I)):
-        return False
-    return True
+# First failed board gate only. Neither scripts nor controls alone prove
+# that a site requires JS. Never execute them or retry through another path.
+LIST_GAPS = {
+    'board_identity':'Listenzuordnung offen',
+    'size':'Liste über der Erfassungsgrenze',
+    'cards':'Keine eindeutig erkennbaren Anzeigenlinks',
+    'continuation':'Filter, Fortsetzung oder Fehlerhinweis',
+    'non_static':'Statische Liste nicht belegt',
+    'empty':'Keine eindeutige Leermeldung',
+    'count':'Gesamtzahl fehlt oder weicht ab',
+    'structure':'Listenstruktur nicht eindeutig',
+    'detail':'Einzelbeleg widersprüchlich oder unvollständig',
+}
 
 
-def direct_cards(page,imprint,count=None):
+def last_gaps(state):
+    # This historical diagnostic must describe exactly one finished window.
+    gaps = state.get('gaps')
+    if (not isinstance(gaps,dict) or set(gaps)!={'listing','activity','detail','outside_window'}
+            or gaps['listing'] not in (None,*LIST_GAPS)
+            or any(type(gaps[k])!=int or gaps[k]<0 for k in ('activity','detail','outside_window'))
+            or type(state.get('inspected'))!=int or not 0<=state['inspected']<=LIMIT
+            or state.get('seen')!=state['inspected']+gaps['outside_window']
+            or state['inspected']!=len(state['current'])+gaps['activity']+gaps['detail']):
+        return None
+    return gaps
+
+
+def gap_reason(gaps):
+    reasons = [LIST_GAPS[gaps['listing']]] if gaps['listing'] else []
+    if gaps['outside_window']:
+        reasons.append(f"{gaps['outside_window']} weitere Links ungeprüft")
+    if gaps['activity']:
+        reasons.append(f"Aktualität offen: {gaps['activity']}")
+    if gaps['detail']:
+        reasons.append(f"Detailbelege offen: {gaps['detail']}")
+    return ' · '.join(reasons)
+
+
+def static_gap(board,links):
+    if len(links)>MAX_LISTED:
+        return 'size'
+    if board.canonical_refs!=[board.url] or board.frames or board.challenge:
+        return 'board_identity'
+    if re.search(r'\b(?:mehr laden|weitere stellen|nächste seite|filter aktiv|suchergebnis|wartung|fehler)\b'
+                 r'|\brel\s*=\s*["\x27]?\s*(?:next|prev)\b|[?&](?:page|offset)=',board.source,re.I):
+        return 'continuation'
+    if board.jobs or re.search(r'<\s*(?:script|template|iframe|noscript|form|button|select|style)\b|\bdata-',board.source,re.I):
+        return 'non_static'
+    return None
+
+
+def direct_gap(page,imprint,count=None):
     # Same bounded structure as the list census. No census or absence
     # claim from an uncounted Jobs heading, even on a successful recheck.
     links = cards(page)
-    if not links or not static_board(page,links) or count not in (None,str(len(links))):
-        return False
+    gap = static_gap(page,links)
+    if gap:
+        return gap
+    if not links:
+        return 'cards'
+    if count not in (None,str(len(links))):
+        return 'count'
     try:
         StaticList(page,{'imprint':imprint},links)
     except (ValueError,TypeError):
-        return False
-    return True
+        return 'structure'
+    return None
 
 
 def listing_census(seed,recipe,board,links,today):
     """After routes(): persist only scoped fingerprints from the one current document."""
-    if board.url!=recipe['board'] or not static_board(board,links):
-        return None
+    gap = 'board_identity' if board.url!=recipe['board'] else static_gap(board,links)
+    if gap:
+        return None,gap
     if not links:
         if (re.match(r'[0-9]',board.title.strip()) or not vacant_board(board)
                 or any(u!=recipe['imprint'] for u in board.links)
                 or re.search(r'\b(?:hidden|pagination|loading|aria-busy|onload|onclick|filter)\b',board.source,re.I)):
-            return None
+            return None,'empty'
     else:
         if not re.fullmatch(str(len(links))+r' (?:offene )?Stellenangebote',board.title.strip(),re.I):
-            return None
+            return None,'count'
         try:
             StaticList(board,recipe,links)
         except (ValueError,TypeError):
-            return None
+            return None,'structure'
     scope = sha256(json.dumps(['list-v1',key_for(seed),recipe],sort_keys=True).encode()).hexdigest()
     return dict(scope=scope,day=str(today),routes={
         sha256(url.encode()).hexdigest():sha256(label.encode()).hexdigest()
-        for url,(label,_) in links.items()})
+        for url,(label,_) in links.items()}),None
 
 
 def listing_priority(current,previous,candidates):
@@ -562,7 +612,8 @@ def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress
     # Rank SOCIAL first. Other corroborated adverts can establish a
     # first-party source but cannot enter the SOCIAL shortlist.
     candidates = sorted(links,key=lambda u:(not ROLE.search(links[u][0]),not re.search(DATE,links[u][1])))
-    census = None if only else listing_census(seed,recipe,board,links,today)
+    census,gap = (None,None) if only else listing_census(seed,recipe,board,links,today)
+    activity_open = detail_open = 0
     if only:
         if only not in candidates or not ROLE.search(links[only][0]):
             raise ValueError('not listed')
@@ -588,10 +639,13 @@ def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress
         try:
             proof = detail(page,seed[0],recipe,*links[u],today,identifiers=identifiers)
         except ActivityUnconfirmed:
+            activity_open += 1
             continue
         except DuplicatePosting:
             raise
         except (ValueError,KeyError,TypeError,AttributeError):
+            detail_open += 1
+            gap = gap or 'detail'
             census = None
             continue
         proof['member_key'] = key_for(seed)
@@ -604,6 +658,9 @@ def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress
     if census is not None and progress is not None:
         progress['listing'] = census
     full = not only and census is not None and len(proofs)==len(links)
+    if not only and not full and progress is not None:
+        progress['gaps'] = dict(listing=gap,activity=activity_open,detail=detail_open,
+                                outside_window=len(links)-min(len(candidates),LIMIT))
     return recipe if proofs or saved else None,proofs,full,len(links)
 
 
@@ -636,6 +693,7 @@ def merge(seed,last,stamp,result=None,error='',blocked=False,*,inventory_scope=N
                  status='rot' if blocked else 'gelb')
     state.pop('seen',None)
     state.pop('inspected',None)
+    state.pop('gaps',None)
     state.pop('binding',None)
     state.pop('operational_binding',None)
     state.pop('pool_version',None)
@@ -961,12 +1019,16 @@ def stop_report(exc,attempts):
     if isinstance(exc,OSError) and attempts:
         stage = 'robots' if attempts[-1][1]=='robots' or code=='DISALLOWED' else 'page'
     stop = dict(stage=stage,code=code)
+    if isinstance(exc,PortalOnly) and exc.gap in LIST_GAPS:
+        stop['listing'] = exc.gap
     parts = {'robots':['Robots-Prüfung'],'page':['Seitenprüfung'],'identity':[]}[stage]
     if type(status)==int and 100<=status<=599:
         stop['http'] = status
         parts.append('HTTP '+str(status))
     if code!='HTTP_STATUS':
         parts.append(STOP_LABELS[code])
+    if 'listing' in stop:
+        parts.append(LIST_GAPS[stop['listing']])
     return stop,' · '.join(parts)
 
 
@@ -1024,6 +1086,8 @@ def refresh(conn,rows,status,*,follow=False):
                 if 'listing' in progress:
                     progress['listing']['checked'] = state['attempt']
                 state.update(progress)
+                if 'gaps' in progress:
+                    state['error'] += ' · '+gap_reason(progress['gaps'])
                 status['verified'] += sum(bool(ROLE.search(i['title'])) for i in result[1].values())
             except daily.land.ERRORS as exc:
                 restricted = isinstance(exc,Blocked) and str(exc) not in ('time budget','response budget','total byte budget')
@@ -1159,7 +1223,8 @@ def project(conn,result,jobs,now):
             social=sum(bool(ROLE.search(i['title'])) for i in active.values()),
             listing_at=listing.get('checked'),listed=len(listing['routes']) if listed else None,
             listing_changes=listing.get('comparison') if listed else None,
-            inspected=state.get('inspected'),seen=state.get('seen'),delta=state['delta'] if status=='grün' else None,
+            inspected=state.get('inspected'),seen=state.get('seen'),last_gaps=last_gaps(state),
+            delta=state['delta'] if status=='grün' else None,
             last_items=[dict(number=k[:10],title=i['title'],city=i['city']) for k,i in inventory.items()
                         if k not in active],
             due=None if status=='rot' else next_day(state)))

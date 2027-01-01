@@ -319,7 +319,16 @@ connector or promote a match from the list alone. Keep the last inventory
 when details are incomplete. A failed detail transfer can leave a dated
 list observation with zero current proofs. A failed board cannot refresh it.
 
-Exercise six and 52 entries through the isolated Preview API, including a
+For a finished partial window, report the first reason the list could
+not be certified, the number of recognized links outside the window, and
+distinct counts of inconclusive activity and other unverified details.
+These figures describe the last attempt. A script or a control withholds
+static proof and does not establish that browser rendering would work.
+A direct Jobs page rejected before inspection carries a stop reason only.
+Never infer these figures for older attempts or carry them over after an
+interrupted or successful recheck. Keep all network and identity gates.
+
+Exercise six, 45 and 52 entries through the isolated Preview API, including a
 moved route, changed label, duplicate identity, expired detail, partial list
 and failed transfer. No union across dates and no extra requests or model
 calls. Above 256 entries leave list completeness open.

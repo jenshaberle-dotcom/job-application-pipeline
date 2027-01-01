@@ -303,6 +303,43 @@ class CareerWire(unittest.TestCase):
                 self.assertEqual(self.requests, [])
             market_call.assert_not_called()
 
+    def test_partial_explains_board_detail_and_budget_without_promoting_candidates(self):
+        host = WIRE[ONE]
+        self.listing(ONE,{str(i):ROLE for i in range(45)})
+        for i in range(1,5):
+            key = host,f'/stellen/angebot-{i}/'
+            status,body = self.pages[key]
+            # Two dates explicitly past and two different hiring organizations.
+            if i<=2:
+                body = body.replace('2027-01-31','2026-12-30').replace('31.01.2027','30.12.2026')
+            else:
+                body = body.replace(NAMES[ONE],NAMES[TWO])
+            self.pages[key] = status,body
+        key = host,'/stellenangebote/'
+        status,body = self.pages[key]
+        self.pages[key] = status,body.replace('</body>','<script></script></body>')
+        row = self.day(0)[NAMES[ONE]]
+        self.assertEqual(row['last_gaps'],dict(listing='non_static',activity=2,detail=2,outside_window=40))
+        self.assertIn('40 weitere Links ungeprüft',row['error'])
+        state = self.states[row['id']]
+        for change in ({'listing':'untrusted'},{'detail':3},{'extra':True},{'activity':False}):
+            self.assertIsNone(members.last_gaps(dict(state,gaps={**state['gaps'],**change})))
+        self.assertEqual((row['count'],row['seen'],row['inspected'],row['listed']),(1,45,5,None))
+        self.assertEqual((row['status'],row['delta'],row['complete_at']),('gelb',None,None))
+        self.assertTrue(row['registered'])
+        self.assertEqual(sum(h==host and p.startswith('/stellen/') for h,p in self.requests),5)
+        self.assertNotIn(WIRE[BA],{h for h,p in self.requests})
+        self.pages[key] = status,body.replace('</body>','<a rel="next" href="/seite/2/">Weiter</a></body>')
+        partial = self.day(1)[NAMES[ONE]]
+        self.assertEqual(partial['last_gaps']['listing'],'continuation')
+        self.assertIsNone(partial['listed'])
+        self.assertIsNone(partial['delta'])
+        self.assertFalse(any(p=='/seite/2/' for _,p in self.requests))
+        self.listing(ONE,{'0':ROLE})
+        again = self.day(2)[NAMES[ONE]]
+        self.assertIsNone(again['last_gaps'])
+        self.assertTrue(again['delta']['baseline'])
+
     def test_board_census_is_not_a_daily_inventory(self):
         jobs = {f'k{i:03}':ROLE for i in range(52)}
         host = WIRE[ONE]
@@ -323,6 +360,7 @@ class CareerWire(unittest.TestCase):
         self.listing(ONE,jobs)
         row,_ = visit(0)
         self.assertEqual((row['listed'],row['inspected'],row['count']),(52,5,5))
+        self.assertEqual(row['last_gaps'],dict(listing=None,activity=0,detail=0,outside_window=47))
         self.assertIsNone(row['listing_changes'])
         self.assertTrue(row['registered'])
         self.assertNotIn('https:',json.dumps(self.states[row['id']]['listing']))
@@ -354,6 +392,7 @@ class CareerWire(unittest.TestCase):
         row,_ = visit(4)
         self.assertEqual((row['listing_at'],row['listed'],row['listing_changes']),(before,None,None))
         self.assertEqual(row['count'],5)
+        self.assertEqual(row['last_gaps']['listing'],'structure')
         self.pages[key] = (500,'')
         row,_ = visit(5)
         self.assertEqual((row['listing_at'],row['listed'],row['count'],row['inspected']),(before,None,None,None))
@@ -371,6 +410,7 @@ class CareerWire(unittest.TestCase):
         self.pages[key] = (status,body.replace(NAMES[ONE],NAMES[TWO]))
         mixed = self.day(2)[NAMES[ONE]]
         self.assertIsNone(mixed['listed'])
+        self.assertEqual(mixed['last_gaps']['listing'],'detail')
         self.assertIsNone(mixed['delta'])
         self.assertEqual(self.states[row['id']]['snapshot'],old)
         self.listing(ONE,{'a':ROLE,'b':ROLE},identifier='AB-123')
@@ -476,6 +516,18 @@ class CareerWire(unittest.TestCase):
         self.assertFalse(self.day(1)[NAMES[ONE]]['delta']['baseline'])
         self.assertEqual(self.payload['source_connector_overview']['registry']['complete_repeat'], 2)
 
+    def test_direct_jobs_without_static_evidence_stops_before_any_detail(self):
+        self.direct_jobs('Jobs', '<script src="/widget.js"></script>')
+        row = self.day(0)[NAMES[ONE]]
+        self.assertEqual(row['stop']['listing'],'non_static')
+        self.assertEqual(row['stop']['code'],'NO_BOARD')
+        self.assertIn('Statische Liste nicht belegt',row['error'])
+        self.assertFalse(row['registered'])
+        self.assertIsNone(row['listed'])
+        self.assertIsNone(row['last_gaps'])
+        self.assertEqual([path for h,path in self.requests if h==WIRE[ONE]],
+                         ['/robots.txt','/','/impressum/','/jobs/'])
+
     def test_direct_jobs_no_foreign_alias_or_unaccounted_board(self):
         self.direct_jobs('Jobs', '<a href="https://other.invalid/jobs/">Jobs</a>')
         self.assertFalse(self.day(0)[NAMES[ONE]]['registered'])
@@ -575,6 +627,7 @@ class CareerWire(unittest.TestCase):
         self.assertIsNone(large['listed'])
         self.assertIsNone(large['delta'])
         self.assertEqual(large['inspected'],5)
+        self.assertEqual(large['last_gaps']['listing'],'size')
         self.assertEqual(self.states[first['id']]['listing'],original)
         self.listing(ONE,{k:ROLE for k in 'abcde'})
         key = WIRE[ONE],'/stellenangebote/'
@@ -584,6 +637,7 @@ class CareerWire(unittest.TestCase):
         self.assertIsNone(short['listed'])
         self.assertIsNone(short['delta'])
         self.assertIsNone(short['complete_at'])
+        self.assertEqual(short['last_gaps']['listing'],'count')
         self.assertEqual(self.states[first['id']]['listing'],original)
         self.pages[key] = (status,source)
         confirmed = self.day(3)[NAMES[ONE]]
