@@ -1,0 +1,88 @@
+"""Offline Preview contract. Only an isolated fixture database and loopback."""
+from contextlib import closing
+from http.client import HTTPResponse
+from io import StringIO
+import json
+from pathlib import Path
+import socket
+import sqlite3
+import tempfile
+from threading import Thread
+import unittest
+from unittest.mock import patch
+
+from scripts import social_desktop as desktop, social_preview_server as api
+from src.search_intelligence import social_daily as daily
+from src.search_intelligence.social_preview import save_review
+from src.search_intelligence.social_research import Signal
+
+
+class OfflineTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='JAP-Social-QA-')))
+        self.db = root/'fixture.sqlite3'
+        self.dist = root/'app'/'ui'
+        (self.dist/'assets').mkdir(parents=True)
+        self.conn = self.enterContext(closing(sqlite3.connect(self.db)))
+        daily.setup(self.conn)
+        with self.conn:
+            self.conn.execute("""INSERT INTO daily_cycle VALUES(1,'2025-01-01','{"batches":1}')""")
+            save_review(self.conn,'BA','QA-1',Signal('Testwerk GmbH','Beratung','Hannover'),
+                        daily.now().isoformat(),'offen')
+        self.guards = [self.enterContext(patch.object(module,name,side_effect=AssertionError))
+                       for module,name in [(daily,'cycle'),(desktop,'native_handoff'),(desktop,'due_loop'),
+                                           (api,'acquire'),(api,'refresh_one'),(api,'store'),(api,'handoff'),
+                                           (api,'check_observation'),(api.social_handoff,'issue')]]
+
+    def tearDown(self):
+        for guard in self.guards:
+            guard.assert_not_called()
+        self.assertEqual(self.conn.execute('SELECT * FROM daily_cycle').fetchall(),
+                         [(1,'2025-01-01','{"batches":1}')])
+
+    def test_desktop_stdin_and_no_worker(self):
+        with patch('sys.stdin',StringIO('/open/original/x\n/observe/y\n')),patch('sys.stdout',StringIO()) as out:
+            desktop.run(self.db,self.dist,registry_review=True)
+        self.assertRegex(out.getvalue(),r'^review:[0-9]+\n-\n-\n$')
+
+    def test_arguments_fail_closed(self):
+        with patch.object(desktop,'ROOT',self.dist.parent),patch.object(desktop,'run') as run:
+            with patch('sys.argv',['app','--registry-review','--smoke']):
+                desktop.main()
+                run.assert_called_once_with(self.db,self.dist,registry_review=True)
+            for args in [['--registry-review','extra'], ['--registry-reveiw'],['--smoke']]:
+                with patch('sys.argv',['app',*args]):
+                    self.assertRaises(SystemExit,desktop.main)
+            self.assertEqual(run.call_count,1)
+
+    def test_direct_mutations_rejected_before_dispatch(self):
+        http = self.enterContext(api.server(self.dist,self.db,native=True,registry_review=True))
+        thread = Thread(target=http.serve_forever,args=(.02,),daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(http.shutdown)
+        host = '127.0.0.1:'+str(http.server_port)
+        def request(path, action='', body=''):
+            method = 'POST' if action else 'GET'
+            raw = (f'{method} {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\n'
+                   f'X-JAP-Action: {action}\r\nContent-Type: application/json\r\n'
+                   f'Content-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}')
+            with socket.create_connection(http.server_address,timeout=3) as sock:
+                sock.sendall(raw.encode())
+                with HTTPResponse(sock) as response:
+                    response.begin()
+                    return response.status,response.read()
+        path = '/api/v1/product-v1'
+        code,data = request(path)
+        self.assertEqual(code,200)
+        view = json.loads(data)
+        self.assertTrue(view['registry_review'])
+        self.assertTrue(view['job_readiness'])
+        for job in view['job_readiness']:
+            self.assertFalse(job['actions'])
+            self.assertNotIn('recheck',job)
+        for action in ('search','continue','profile','recheck'):
+            self.assertEqual(request(path+'/'+action,action,'{}' if action in ('profile','recheck') else '')[0],403)
+        self.assertEqual(request('/open/original/x')[0],403)
+        self.assertIsNone(http.daily(None))
+        self.assertEqual(http.observe('/observe/'+'a'*64+'/'+'b'*64+' https://example.test/jobs/'),'invalid')

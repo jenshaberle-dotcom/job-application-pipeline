@@ -63,3 +63,19 @@ and the four files against the manifest. Never overwrite an unknown directory.
 Do not ship the data in Git or the application archive. Check the native
 startup API twice for loaded status and unchanged database bytes on repeat
 with the daily runner isolated. A missing bundle preserves cached evidence.
+
+When live capacity is unconfirmed, use only the reviewed binary and set the
+shortcut arguments to exactly `--registry-review`. The command is
+`JAP.Classic.Preview.exe --registry-review`. Verify the offline banner and
+Connectoren register. Never run the no-argument launcher or bare `--smoke`
+as an offline check. The normal launcher runs due work. Restore it only
+after a separate capacity and access check. An existing instance is not
+switched into review by launching a second copy.
+
+For isolated QA extract the verified package into `app` under a system temp
+directory named `JAP-Social-QA-` plus eight lowercase alphanumeric or underscore
+characters. Put the synthetic `fixture.sqlite3` and reviewed `Registry-v1`
+beside `app`. Run `app/JAP.Classic.Preview.exe --registry-review --smoke`.
+Require exit zero twice, unchanged non-register tables and identical database
+bytes after the second start. The combined smoke mode checks the loaded register
+in WebView2, never clicks an original and never captures the user's display.

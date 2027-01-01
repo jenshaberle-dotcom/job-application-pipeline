@@ -16,10 +16,14 @@ internal static class SocialDesktop
     [STAThread]
     static int Main(string[] args)
     {
+        bool reviewSmoke = args.SequenceEqual(new[] { "--registry-review", "--smoke" });
+        bool review = reviewSmoke || args.SequenceEqual(new[] { "--registry-review" });
+        bool testing = args.SequenceEqual(new[] { "--smoke" });
+        if (args.Length != 0 && !testing && !review) return 2;
         using var single = new Mutex(true, @"Local\JAP.Classic.Preview", out bool first);
-        if (!first) return 0;
+        if (!first) return review ? 3 : 0;
         ApplicationConfiguration.Initialize();
-        using var form = new Form { Text = Title, Width = 1520, Height = 920 };
+        using var form = new Form { Text = review ? Title + " · Offline-Prüfmodus" : Title, Width = 1520, Height = 920 };
         using var view = new WebView2 { Dock = DockStyle.Fill };
         form.Controls.Add(view);
         var root = AppContext.BaseDirectory;
@@ -29,7 +33,8 @@ internal static class SocialDesktop
             RedirectStandardInput = true, RedirectStandardOutput = true,
             ArgumentList = { "-I", "-B", "-S", Path.Combine(root, "social_desktop.py") }
         }};
-        bool testing = args.SequenceEqual(new[] { "--smoke" });
+        if (review) child.StartInfo.ArgumentList.Add("--registry-review");
+        if (reviewSmoke) child.StartInfo.ArgumentList.Add("--smoke");
         int status = 1;
         try
         {
@@ -39,18 +44,37 @@ internal static class SocialDesktop
                 try
                 {
                     var port = await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                    if (review)
+                    {
+                        if (port?.StartsWith("review:", StringComparison.Ordinal) != true)
+                            throw new IOException("Offline-Prüfmodus nicht bestätigt.");
+                        port = port[7..];
+                    }
                     if (!ushort.TryParse(port, out var number) || number == 0) throw new IOException("Lokaler Start fehlgeschlagen.");
                     string home = $"http://127.0.0.1:{number}/";
-                    var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Runtime, "WebView"),
+                    var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(reviewSmoke ? root : Runtime, review ? "RegistryReviewWebView" : "WebView"),
                         new CoreWebView2EnvironmentOptions("--disk-cache-size=67108864"));
                     await view.EnsureCoreWebView2Async(env);
                     var core = view.CoreWebView2;
                     core.NavigationStarting += (_, e) => e.Cancel = e.Uri != home;
+                    if (review)
+                    {
+                        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+                        core.WebResourceRequested += (_, e) =>
+                        {
+                            if (e.Request.Method != "GET" || !e.Request.Uri.StartsWith(home, StringComparison.Ordinal))
+                                e.Response = env.CreateWebResourceResponse(new MemoryStream(), 403, "Offline", "");
+                        };
+                        core.Settings.AreDevToolsEnabled = false;
+                        core.Settings.AreDefaultContextMenusEnabled = false;
+                        core.Settings.IsWebMessageEnabled = false;
+                        core.DownloadStarting += (_, e) => e.Cancel = true;
+                    }
                     bool busy = false;
                     core.NewWindowRequested += async (_, e) =>
                     {
                         e.Handled = true;
-                        if (busy || core.Source != home || !e.Uri.StartsWith(home, StringComparison.Ordinal)) return;
+                        if (review || busy || core.Source != home || !e.Uri.StartsWith(home, StringComparison.Ordinal)) return;
                         var path = e.Uri[(home.Length-1)..];
                         bool observation = Regex.IsMatch(path, @"\A/observe/[a-f0-9]{64}/[a-f0-9]{64}\z");
                         if (!observation && !Regex.IsMatch(path, @"\A/open/[a-z_]+/[a-f0-9]{64}/[a-f0-9]{64}\z")) return;
@@ -133,7 +157,7 @@ internal static class SocialDesktop
                         }
                         catch (Exception ex)
                         {
-                            if (!testing && !form.IsDisposed) MessageBox.Show(form, ex.Message, Title);
+                            if (!testing && !reviewSmoke && !form.IsDisposed) MessageBox.Show(form, ex.Message, Title);
                         }
                         finally
                         {
@@ -143,6 +167,24 @@ internal static class SocialDesktop
                         }
                     };
                     core.Navigate(home);
+                    if (review)
+                    {
+                        for (int i = 0; i < 60; i++)
+                        {
+                            await Task.Delay(200);
+                            if (await core.ExecuteScriptAsync("!!document.querySelector('[data-registry-review]')") != "true") continue;
+                            if (!reviewSmoke) { status = 0; return; }
+                            await core.ExecuteScriptAsync("Array.from(document.querySelectorAll('nav button')).find(b=>b.innerText.includes('Connectoren'))?.click()");
+                            await Task.Delay(200);
+                            if (await core.ExecuteScriptAsync("!!document.querySelector('section[data-snapshot=loaded]') && !document.querySelector('a[href]')") == "true")
+                            {
+                                status = 0;
+                                break;
+                            }
+                        }
+                        if (!form.IsDisposed) form.Close();
+                        return;
+                    }
                     if (!testing) { status = 0; return; }
                     for (int i = 0; i < 50; i++)
                     {
@@ -160,7 +202,7 @@ internal static class SocialDesktop
                 }
                 catch (Exception ex)
                 {
-                    if (!testing && !form.IsDisposed) MessageBox.Show(form, ex.Message, Title);
+                    if (!testing && !reviewSmoke && !form.IsDisposed) MessageBox.Show(form, ex.Message, Title);
                     form.Close();
                 }
             };
@@ -171,7 +213,8 @@ internal static class SocialDesktop
             if (!child.HasExited)
             {
                 child.StandardInput.Close();
-                if (!child.WaitForExit(6000)) child.Kill();
+                if (!child.WaitForExit(6000)) { child.Kill(); status = 1; }
+                else if (review && child.ExitCode != 0) status = 1;
             }
         }
         return status;

@@ -121,3 +121,11 @@ No prior observation can drive navigation, verification or a connector.
 Compare current literal roots with fresh directory observations using strict
 equality. Every independent access and employer check still runs in the
 directory reader. An Atlas-only route lacks that authority and stays pending.
+
+The desktop host forwards the exact review flag on the private process
+channel and requires the review handshake before showing the page. No daily
+worker is started. The server separately refuses daily callbacks, POST,
+observations and opening routes. Its read projection issues no signed actions.
+The host allows only local GET resources and rejects new windows and downloads.
+An isolated combined smoke command binds to a temporary fixture and returns
+success only after the offline indicator and loaded register appear.

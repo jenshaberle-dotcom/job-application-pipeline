@@ -475,3 +475,11 @@ fingerprints without addresses and historical addresses awaiting recheck.
 These counts refer to planning groups. The same group may have current and
 historical sources. A different or conflicting lineage cannot inherit the
 old address. A candidate alone never enables network access or a job claim.
+
+K2-R offline review is an explicit restriction for the local Preview.
+Allow the pinned register import, local viewing and in-memory filters only.
+The view must identify the offline mode. Refuse writes through the API,
+daily execution, research, verification, external links and native handoffs.
+Do not update due dates or reserve visits. A successful local DOM check
+establishes display and import readiness only. Standard mode retains the
+normal due cycle, existing quotas and access requirements.

@@ -104,10 +104,22 @@ def native_handoff(db, path):
 
 
 def main():
+    args = sys.argv[1:]
+    smoke = args == ['--registry-review', '--smoke']
+    if args and not smoke and args != ['--registry-review']:
+        raise SystemExit(2)
     db = Path('C:/Development/Runtime/JAP/Preview/social.sqlite3')
-    if not db.is_file() or db.resolve() != db:
+    if smoke:
+        import tempfile
+        import re
+        parent = ROOT.parent
+        if (ROOT.name!='app' or parent.parent!=Path(tempfile.gettempdir()).resolve()
+                or not re.fullmatch('JAP-Social-QA-[a-z0-9_]{8}',parent.name)):
+            raise SystemExit(2)
+        db = parent/'fixture.sqlite3'
+    if not db.is_file() or db.resolve() != db or (smoke and db.stat().st_nlink!=1):
         raise RuntimeError('Preview database unavailable')
-    run(db,ROOT / 'ui')
+    run(db,ROOT / 'ui',registry_review=bool(args))
 
 
 def due_loop(http, stop):
@@ -122,16 +134,20 @@ def due_loop(http, stop):
             break
 
 
-def run(db,dist):
-    with server(dist, db, native=True) as http:
+def run(db,dist,*,registry_review=False):
+    with server(dist, db, native=True, registry_review=registry_review) as http:
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()
         from threading import Event
         stop = Event()
-        Thread(target=due_loop, args=(http,stop), daemon=True).start()
-        print(http.server_port, flush=True)
+        if not registry_review:
+            Thread(target=due_loop, args=(http,stop), daemon=True).start()
+        print(('review:' if registry_review else '')+str(http.server_port), flush=True)
         try:
             for line in sys.stdin:
+                if registry_review:
+                    print('-', flush=True)
+                    continue
                 try:
                     if line.startswith('/observe/'):
                         print(http.observe(line.rstrip('\r\n')), flush=True)

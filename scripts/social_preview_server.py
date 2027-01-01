@@ -238,7 +238,7 @@ def handoff(db, path, opener):
     return social_handoff.resolve(path,snapshot,lambda url:opener(db,url))
 
 
-def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=None, extract_pdf=None):
+def server(dist: Path, db: Path, archive=None, *, native=False, registry_review=False, public_boards=None, extract_pdf=None):
     progress = {'status': 'idle'}
     snapshot = 'inactive'
     if native and db.is_file() and db.resolve()==db and not db.is_symlink():
@@ -266,7 +266,7 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
             nonlocal next_allowed
             host = f'127.0.0.1:{self.server.server_port}'
             action = self.headers.get('X-JAP-Action')
-            if (action not in ('search', 'continue', 'recheck', 'profile') or self.path != '/api/v1/product-v1/' + action or self.headers.get('Host') != host
+            if (registry_review or action not in ('search', 'continue', 'recheck', 'profile') or self.path != '/api/v1/product-v1/' + action or self.headers.get('Host') != host
                     or self.headers.get('Origin') != 'http://' + host
                     or any(len(self.headers.get_all(name, [])) > 1 for name in
                            ('Host','Origin','Content-Length','Content-Type','X-JAP-Action'))
@@ -326,7 +326,7 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
             if self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}':
                 return self.send_error(403)
             if self.path.startswith('/open/'):
-                if (native or self.headers.get('Sec-Fetch-User')!='?1'
+                if (registry_review or native or self.headers.get('Sec-Fetch-User')!='?1'
                         or self.headers.get('Sec-Fetch-Site')!='same-origin'
                         or self.headers.get('Sec-Fetch-Mode')!='navigate'
                         or self.headers.get('Sec-Fetch-Dest')!='document'):
@@ -359,9 +359,17 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
                 conn = preview_connection(db, 'ro')
                 try:
                     conn.execute('BEGIN')
-                    view = selectable(conn)[0]
+                    if registry_review:
+                        view = preview_payload(conn)
+                        view['registry_review'] = True
+                        for job in view['job_readiness']:
+                            job['actions'] = {}
+                            job.pop('recheck',None)
+                            job.pop('public_brief',None)
+                    else:
+                        view = social_handoff.issue(selectable(conn)[0],token)
                     view['source_connector_overview']['registry']['snapshot'] = snapshot
-                    data = json.dumps(enrich(conn, social_handoff.issue(view,token))).encode()
+                    data = json.dumps(enrich(conn, view)).encode()
                 finally:
                     conn.close()
                 mime = 'application/json'
@@ -407,7 +415,7 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
         # Only the private stdin reader has this entry point. Share HTTP mutation guards.
         nonlocal next_allowed
         match = re.fullmatch(r'/observe/([a-f0-9]{64})/([a-f0-9]{64}) ([!-~]{1,240})',line)
-        if not native or not match:
+        if registry_review or not native or not match:
             return 'invalid'
         if not gate.acquire(blocking=False):
             return 'busy'
@@ -432,7 +440,7 @@ def server(dist: Path, db: Path, archive=None, *, native=False, public_boards=No
     http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     def daily(stop):
         from src.search_intelligence.social_daily import cycle
-        if not native or not gate.acquire(blocking=False):
+        if registry_review or not native or not gate.acquire(blocking=False):
             return
         try:
             with closing(preview_connection(db,'rw')) as conn:

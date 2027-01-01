@@ -219,6 +219,7 @@ type ProductPayload = {
   regional_health?: {count:number; compared:number; overlap:number; checked:string; errors:string[]};
   census_summary?: {details:number; entries:number; excluded:number; originals:number; unresolved:number};
   census_health?: Array<{employer:string; status:string; message:string; url:string; checked:string; inspected:number}>;
+  registry_review?: boolean;
   local_profile?: Record<string,string>;
   job_readiness: Job[];
   top_jobs: Job[];
@@ -850,9 +851,9 @@ function BAPriorities({plan,select}:{plan:BAPlan;select:(focus:BAFocus)=>void}) 
   </details>;
 }
 
-function DailySources({daily,select,registry}:{registry:ProductPayload["source_connector_overview"]["registry"];daily:ProductPayload["daily"];select:(focus:BAFocus)=>void}) {
+function DailySources({daily,select,registry,review}:{review?:boolean;registry:ProductPayload["source_connector_overview"]["registry"];daily:ProductPayload["daily"];select:(focus:BAFocus)=>void}) {
   const fmt = (v?: string|null) => v ? new Date(v).toLocaleString("de-DE") : "offen";
-  const evidence = registry && <section aria-label="Quellenregister">
+  const evidence = registry && <section aria-label="Quellenregister" data-snapshot={registry.snapshot}>
     <h3>Quellenregister · Hinweisgruppen</h3>
     <p>Mit beobachteter Adresse {registry.with_address} · Nur Domain-Prüfsumme {registry.digest_only}</p>
     <p>Historisch, erneut prüfen · Mit Adresse {registry.historical_pending} · Nur Prüfsumme {registry.historical_digest_only}
@@ -869,7 +870,7 @@ function DailySources({daily,select,registry}:{registry:ProductPayload["source_c
     {evidence}
     {daily.ba_plan && <BAPriorities plan={daily.ba_plan} select={select}/>}
     <p>Start {fmt(daily.start)} · {daily.end ? "Ende " + fmt(daily.end) : "Lauf ohne Abschluss · " + (daily.phase || "offen")}
-      {" · "}Nächster Tageslauf {daily.due} bei geöffneter App, sonst beim nächsten Start.</p>
+      {" · "}Nächster Tageslauf {daily.due} {review ? "nur im Standardmodus." : "bei geöffneter App, sonst beim nächsten Start."}</p>
     <p>BA-Hinweise {daily.ba ?? "offen"} · {daily.ba_baseline ? "Erstbestand" : "neu " + (daily.new_ba ?? "offen")} · Verzeichniseinträge {daily.members ?? "offen"}
       {" · "}{daily.member_baseline ? "Erstbestand" + (daily.new_members ? " · danach neu " + daily.new_members : "") : "neu " + (daily.new_members ?? "offen")} · Land · Wiederverwendete Wege {daily.reused ?? "offen"} · Zurückgestellt {daily.deferred ?? "offen"}</p>
     {daily.member_runs && <p>Verzeichnis · Kandidaten {daily.member_eligible} · Prüfversuche {daily.member_runs.length} · wiederverwendet {daily.member_runs.filter(run=>run.reused).length}
@@ -1096,7 +1097,7 @@ function Jobs({
     <header className="ow-page-header">
       <div>
         {socialPreview ? <><span>JAP Classic Preview · Hannover und Schaumburg</span><h1>SOCIAL · Stellenprüfung</h1>
-        <p>Gespeicherter Stand. Wenn das Original fehlt, lässt sich eine verfügbare BA-Anzeige öffnen. Offene und ausgeschlossene Hinweise bleiben zur Prüfung sichtbar.</p></> : <><span>Review surface</span>
+        {payload.registry_review ? <p>Lokaler Prüfmodus · Nur gespeicherte Daten. Keine Live-Aktualisierung, keine externen Links. Änderungen sind gesperrt.</p> : <p>Gespeicherter Stand. Wenn das Original fehlt, lässt sich eine verfügbare BA-Anzeige öffnen. Offene und ausgeschlossene Hinweise bleiben zur Prüfung sichtbar.</p>}</> : <><span>Review surface</span>
         <h1>All Jobs</h1>
         <p>
           Current employer-origin vacancies only. Market sensors and historical jobs remain auditable outside this review list.
@@ -1118,8 +1119,8 @@ function Jobs({
             setBAFocus(undefined);setSection(id);setScope("all");setOrigin("");setSearch("");setPersonal("");setActiveKey(undefined);
           }}>{section===id ? "● " : ""}{text}</button>)}
       </nav>
-      {payload.daily?.start && !payload.daily.end && <p role="status">Tagesprüfung · {payload.daily.phase} · Abschluss noch offen</p>}
-      {section==="daily" && <DailySources registry={payload.source_connector_overview.registry} daily={payload.daily} select={focus=>{
+      {!payload.registry_review && payload.daily?.start && !payload.daily.end && <p role="status">Tagesprüfung · {payload.daily.phase} · Abschluss noch offen</p>}
+      {section==="daily" && <DailySources review={payload.registry_review} registry={payload.source_connector_overview.registry} daily={payload.daily} select={focus=>{
         setBAFocus(focus);setSection("signals");setScope("all");setFilter("all");
         setSearch("");setOrigin("");setPersonal("");setActiveKey(undefined);
         onSelectJob(focus.group.ids[0]);
@@ -1176,7 +1177,7 @@ function Jobs({
       </details>
     </>}
     {section!=="daily" && <>
-    {socialPreview && payload.ba_market && (payload.ba_market.remaining ?? payload.ba_market.pending) > 0 &&
+    {socialPreview && !payload.registry_review && payload.ba_market && (payload.ba_market.remaining ?? payload.ba_market.pending) > 0 &&
       <section style={{padding:"10px 16px",background:"#10283b",color:"#fff",borderRadius:10}}>
         <button type="button" disabled={checking} onClick={onContinue}>BA-Suche fortsetzen</button>{" "}
         {payload.ba_market.remaining != null && <span>{payload.ba_market.remaining} offene Kombinationen aus Suchbegriff und Ort · </span>}
@@ -1202,7 +1203,7 @@ function Jobs({
           {(scope !== "all" || personal || origin || search) && <button type="button" onClick={() => {
             setScope("all"); setOrigin(""); setPersonal(""); setSearch("");
           }}>Schnellfilter löschen</button>}
-          <Preferences id="profile" values={payload.local_profile} refresh={refresh}/>
+          {!payload.registry_review && <Preferences id="profile" values={payload.local_profile} refresh={refresh}/>}
           <span role="status">Affinity: {decisions[payload.local_profile.view] || "Alle"} ({filtered.length} von {payload.job_readiness.length})</span>
         </>}
         {([
@@ -1351,14 +1352,14 @@ function Jobs({
         ? socialPreview ? <aside className="ow-job-detail">
           <div className="ow-detail-head"><span>{selected.origin}</span><h2>{selected.title}</h2><p>{selected.company_name} · {selected.city}</p></div>
           <section className="ow-facts"><div><span>Letzte Prüfung</span><b>{new Date(selected.last_checked || "").toLocaleString("de-DE")}</b></div></section>
-          <VacancyAction job={selected}/>
+          {!payload.registry_review && <VacancyAction job={selected}/>}
           {selected.recheck && <button type="button" disabled={checking} onClick={() => {
             setActiveKey(selected.recheck?.key);
             onRecheck(selected);
           }}>{currentCheck(selected) ? "Diese Stelle nachprüfen" : "Stelle erneut prüfen"}</button>}
           <p>{selected.review_reason}</p>
-          <ResearchActions job={selected}/>
-          <PublicResearch job={selected} checking={checking}/>
+          {!payload.registry_review && <ResearchActions job={selected}/>}
+          {!payload.registry_review && <PublicResearch job={selected} checking={checking}/>}
           {selected.source_details && <details key={selected.local_key + "-sources"}>
             <summary>Quellenangaben vergleichen</summary>
             <p>{selected.source_warning} · Stand siehe letzte Prüfung</p>
@@ -1383,7 +1384,7 @@ function Jobs({
           {selected.local_key && selected.local_facts && <>
             <SocialAssessment job={selected}/>
             {selected.local_facts.review && <p>Meine Bewertung: {({interesting:"Interessant", not_relevant:"Nicht relevant", unsure:"Unsicher"} as Record<string,string>)[selected.local_facts.review]}</p>}
-            <Preferences key={selected.local_key} id={selected.local_key} values={selected.local_facts} refresh={refresh}/>
+            {!payload.registry_review && <Preferences key={selected.local_key} id={selected.local_key} values={selected.local_facts} refresh={refresh}/>}
             <section className="ow-facts">{Object.entries(selected.profile_fit_factors || {}).map(([name,f]) =>
               <div key={name}><span>{name} ({f.status})</span><b>{f.reason}</b></div>)}</section>
           </>}
@@ -1858,7 +1859,7 @@ export default function OperatorWorkspace() {
   const [notice, setNotice] = useState("");
   const refresh = refreshProductTruth;
   useEffect(() => {
-    if (!socialPreview || !payload) return;
+    if (!socialPreview || !payload || payload.registry_review) return;
     const completed = payload.daily?.end;
     const id = window.setInterval(() => {
       if (!completed || payload.daily?.resume_at || new Date(completed).toDateString() !== new Date().toDateString())
@@ -2006,7 +2007,8 @@ export default function OperatorWorkspace() {
       <header className="ow-topline">
         <div><b>{socialPreview ? "Stellen" : navItems.find((item) => item.id === view)?.label}</b><span>{socialPreview ? "Lokaler Prüfstand" : "Live job data"}</span></div>
         <div className="ow-topline-actions">
-          {socialPreview && <><span role="status">{notice}</span>
+          {payload.registry_review && <strong role="status" data-registry-review="true">Offline · Nur Ansicht</strong>}
+          {socialPreview && !payload.registry_review && <><span role="status">{notice}</span>
             <button type="button" disabled={checking || refreshing} onClick={() => void searchSocial()}>
               {retrySearch ? "Suche wiederholen" : "Neue Stellen suchen"}
             </button>
