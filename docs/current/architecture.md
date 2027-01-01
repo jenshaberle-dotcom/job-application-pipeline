@@ -158,3 +158,25 @@ identifiers, dated completeness and pagination evidence, per-source permission
 and a separately reviewed capacity budget. A partial, missing or failed feed
 keeps the last comparable inventory. Do not infer disappearance from merged
 partial windows. No such additional network route is enabled.
+
+The frozen offline queues in `tests/test_social_capacity_replay.py` exercise
+the native server's daily entry point after reopening SQLite. Compare both
+releases with identical input digests. In the small queue the ninth visit
+requires a fifth batch. In the 274-due scenario, two stopped responses and
+one partial response leave at most 17 comparable inventories out of 20 visits.
+Count scheduler deferrals separately from failures. Continue oldest due first.
+
+Ten batches need at least 45 minutes of waits while the desktop is running,
+plus visits, sensor work and polling delays. A 40-second reader budget per
+visit gives 10,960 seconds for 274 sequential visits at that budget, before
+pauses or other work. It is neither a throughput guarantee nor a wall-clock
+limit on the entire process. The fixture advances a virtual clock. Its
+request counts include policy checks and separate directory refreshes.
+Measure actual open time separately. In review mode no daily work runs.
+
+A shared ATS origin would need one pacing and backoff policy across tenants,
+with each legal identity and inventory independently bound. Shared roots
+remain excluded. A 429 stops access. Never retry earlier than Retry-After.
+A 304 still costs a request and cannot prove a new inventory. This reader
+stops on 304. Future conditional checks would require the exact retained
+complete representation with matching scope and validator.
