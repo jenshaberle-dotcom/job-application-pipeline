@@ -47,3 +47,17 @@ The pilot may evaluate synthetic documents, transport results and independent
 terms evidence in isolation. It cannot activate a live reader, authorize a host,
 consume additional visits, alter a blocked record or enter the release archive.
 Keep the reviewed read-only Preview boundary and all other holds in force.
+
+## Direct employer identity decision · 2027-01-01
+
+alternative_identity_mode: isolated-evidence-only
+
+The Product Owner approved evaluation of a second identity chain outside
+the directory. Require an exact legal entity and site, independently traced
+public observations, technical access review for every resource, first-party
+legal disclosure, observed portal delegation and a current original vacancy.
+Keep this alternative outside the executable Preview and all live scheduling
+until independent technical approval and reconciled shared capacity exist.
+No dataset, database entry, fingerprint, model decision, offline receipt or
+Product Owner decision alone confers access to a source. The existing live
+directory requirement and the global hold remain in force.

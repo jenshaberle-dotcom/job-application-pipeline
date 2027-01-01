@@ -538,3 +538,21 @@ restart a completed day to consume a newly raised ceiling. No runtime override.
 The offline comparison separates the installed day from independently checked
 directory evidence. Report availability of shared capacity as unknown until
 all other authorized activity is reconciled. No local count grants permission.
+
+### Separate identity evidence and operational status · 2027-01-01
+
+K3-R direct employer trial. Exercise the alternative identity chain in
+isolation under the [activation boundary](FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md).
+Distinguish exact addresses, independent origin evidence, first-party legal
+identity, permitted access, observed delegation and current job proof.
+Require separate review of source ancestry. Channels can share a producer.
+Reject a shared domain even if it looks exclusive within a single dataset.
+Keep conflicting postcodes separate. No alternative live activation.
+
+K4-R operational status. Show today's independently checked member groups
+with a current detail and with a complete repeat separately from the exact
+whole-pool audit. Changing another employer's observation time must preserve
+unchanged local proof. A new source, conflicting placement, stale day or
+unsuccessful attempt cannot inherit that proof. A confirmed empty repeat
+of a registered source counts only as a repeat. Never infer a profile fit
+or an exact sensor match from these counts.

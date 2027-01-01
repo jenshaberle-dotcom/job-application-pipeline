@@ -105,3 +105,18 @@ inventory separate. The Preview can compare fingerprints on two complete
 static boards in the same scope to choose details. It cannot infer job
 turnover or reuse stale job proof from the comparison. This consumes no
 additional responses and does not authorize a feed or a new host. See the [capacity analysis](../../current/architecture.md).
+
+### Independent employer evidence · 2027-01-01
+
+Accept the Product Owner's second path for isolated evaluation. Require
+independent provenance and a separate scoped technical access decision
+before testing first-party legal and portal evidence. Keep the path out
+of the release and retain the live directory restriction. A second dataset
+may repeat the first observation. A shared domain may represent another
+tenant. Preserve both conflicts. A future live decision must establish
+trusted evidence issuers, resource permissions and available shared capacity.
+
+Separate daily source integrity from reproducibility of the entire audit.
+Seal new observations at the member check and retain the original global
+comparison. Neither a version change elsewhere nor a local fingerprint
+can refresh a source or authorize a request.

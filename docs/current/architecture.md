@@ -197,3 +197,44 @@ remain excluded. A 429 stops access. Never retry earlier than Retry-After.
 A 304 still costs a request and cannot prove a new inventory. This reader
 stops on 304. Future conditional checks would require the exact retained
 complete representation with matching scope and validator.
+
+### Alternative identity trial and daily proof
+
+The read-only reconciliation counts literal Atlas groups, exact directory
+lineages and postcode conflicts separately. Domain fingerprints can contradict
+exclusivity even when the original URL is unavailable. Test competing domains
+before shared domains, then check every other registered origin. Matching
+channel labels and matching addresses establish no independent provenance.
+
+The unshipped `scripts/social_identity_replay.py` rebuilds the full fixture
+pool in a read transaction. It requires two same-day exact observations from
+the reviewed Overture and OSM layouts. The trial receives independent mock
+attestations for their row fingerprints, disjoint upstream histories, legal
+name, register entry, town and postcode. Unknown ancestry fails closed.
+The evidence fingerprint covers the pool, placement lineage, literal root,
+identity and both histories. It is a consistency check. Production would need
+independent trusted issuers of complete lineage and review evidence. The
+current minimized register contains neither. Wikidata links, audit labels
+and BA references cannot fill those gaps.
+
+A separate, current fixture review covers that fingerprint and the purpose
+and rights for each resource. Only in-memory replies can enter the trial.
+The transport evidence is simulated. The existing member robots veto,
+canonical checks, page parser, observed links, recipe validation and current
+posting checks still apply. This narrow trial accepts one employer heading,
+one explicit legal address with matching register entry and one same-host
+board linked directly from the observed root. Redirects, missing policy and
+other tenants stop the trial. Return an offline comparison fingerprint only
+after a matching current detail. No live reader, model, issuer or persistent
+registration consumes this receipt. A live design needs separate technical
+approval, actual site-specific access review and shared reservations before
+any visit. Preserve all existing denial, budget and transport checks.
+
+For established directory members the full audit retains its pool version.
+After a new check the Preview also fingerprints the member, exact group
+lineage, its non-directory evidence, recipe, observed job proof or complete
+empty board, snapshot and delta. Revalidate against the original version
+and today's unique directory entry when projecting local counts. A change
+elsewhere can invalidate the audit without losing the local count. A failed
+attempt drops both bindings. Never synthesize a new local binding on read
+or backfill one from old rows. Neither counter grants dispatch rights.

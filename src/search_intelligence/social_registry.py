@@ -119,24 +119,52 @@ def persist(conn,source,prepared):
         WHERE julianday(excluded.observed)>julianday(observed)""",sorted(prepared))
 
 
+def _same_member(seed, state, group):
+    key = members.key_for(seed)
+    return (tuple(state['seed'])==tuple(seed)
+            and location(group)==[members.legal_key(seed[0]),seed[1][6:],seed[1][:5]]
+            and not any(o['conflict'] for o in group['observations'])
+            and [o['token'] for o in group['observations'] if o['origin']=='Directory']==[digest_member(key)]
+            and members.valid_recipe(seed,state.get('recipe')))
+
+
 def member_binding(seed, state, version, group):
     """Fingerprint only validated member evidence, including non-SOCIAL roles."""
+    if (not _same_member(seed,state,group) or state.get('success')!=state['attempt']
+            or not state.get('current')):
+        return None
     key = members.key_for(seed)
-    recipe = state.get('recipe')
-    if (not recipe or not members.valid_recipe(seed,recipe) or list(state['seed'])!=list(seed)
-            or state.get('success')!=state['attempt'] or not state.get('current')):
-        return None
-    token = digest_member(key)
-    if (location(group)!=[members.legal_key(seed[0]),seed[1][6:],seed[1][:5]]
-            or any(o['conflict'] for o in group['observations'])
-            or [o['token'] for o in group['observations'] if o['origin']=='Directory']!=[token]):
-        return None
+    recipe = state['recipe']
     jobs = state['current']
     today = datetime.fromisoformat(state['attempt']).date()
     if not all(members.current_item(item,k,recipe,today) and
                item.get('member_key')==key for k,item in jobs.items()):
         return None
     return digest([version,lineage(group),key,recipe,state['attempt'],jobs])
+
+
+def operational_binding(seed, state, group):
+    """Local integrity check only. No new proof from an earlier pool snapshot."""
+    version = state.get('pool_version')
+    if not isinstance(version,str) or not HEX.fullmatch(version):
+        return None
+    jobs = state.get('current')
+    if not isinstance(jobs,dict):
+        return None
+    if jobs:
+        if not state.get('binding') or state['binding']!=member_binding(seed,state,version,group):
+            return None
+    elif not (_same_member(seed,state,group) and state.get('snapshot')=={} and state.get('complete_at')==state['attempt']
+              and state.get('status')=='grün' and state.get('delta')):
+        return None
+    # Re-reading an identical directory entry during a later batch changes
+    # its timestamp, not its key. The projection checks same-day freshness.
+    facts = sorted((o['token'],sorted(map(digest,o['evidence']))) for o in group['observations']
+                   if o['origin']!='Directory')
+    return digest(['member-day-v1',version,members.key_for(seed),lineage(group),facts,
+                   state['recipe'],state['attempt'],
+                   state.get('binding'),state.get('status'),state.get('complete_at'),
+                   state.get('snapshot'),state.get('delta'),state.get('inventory_scope')])
 
 
 def observation_token(source,key):
@@ -166,7 +194,11 @@ def bind_run(conn, runs):
                 continue
             seal = member_binding(state['seed'],state,version,group)
             if seal:
-                state.update(binding=seal,pool_version=version)
+                state.update(binding=seal)
+            state['pool_version'] = version
+            local = operational_binding(state['seed'],state,group)
+            if local:
+                state['operational_binding'] = local
                 conn.execute('UPDATE preview_member SET data=? WHERE id=?',(json.dumps(state),key))
 
 
@@ -313,6 +345,8 @@ def projection(conn, pool, daily, now):
         seed = h['employer'],h['place'],h['homepage']
         key = members.key_for(seed)
         hints[digest_member(key)] = (key,seed,h)
+    host_counts = Counter(host_key(seed[2]) for _,seed,_ in hints.values())
+    employer_counts = Counter(members.legal_key(seed[0]) for _,seed,_ in hints.values())
     archive = {}
     if 'social_census' in tables:
         for k,raw in conn.execute('SELECT company_key,evidence FROM social_census WHERE population=?',(POPULATION,)):
@@ -388,7 +422,8 @@ def projection(conn, pool, daily, now):
                    historical_digest_only=bool(prior[group_id] and not past_roots[group_id]),
                    origins=sorted(origins),domains=len(domains),addresses=len(urls),
                    audit_portal=bool(audit),flags=sorted(flags),registered=False,
-                   current_jobs=0,complete=False,repeat=False,directory_stage='unassessed',audit_same_host=False,
+                   current_jobs=0,complete=False,repeat=False,operational_jobs=0,
+                   operational_repeat=False,directory_stage='unassessed',audit_same_host=False,
                    exact_portal_reobserved=False,prior_portal_reobserved=False,delegation='unverified')
         if len(linked)==1:
             key,seed,h = linked[0]
@@ -398,9 +433,20 @@ def projection(conn, pool, daily, now):
             row['audit_same_host'] = any(bool(candidate(u)) and candidate(u)==observed_host(seed[2]) for u in audit)
             row['registered'] = bool(tuple(state.get('seed',()))==seed and state.get('recipe')
                                      and members.valid_recipe(seed,state['recipe']))
-            if (fresh and row['registered'] and h['stage']=='registered' and state.get('pool_version')==version
-                    and _same_day(state['attempt'],now) and state.get('binding')
-                    and state['binding']==member_binding(seed,state,version,g)):
+            unique_member = host_counts[host_key(seed[2])]==1 and employer_counts[members.legal_key(seed[0])]==1
+            active = (fresh and row['registered'] and h['stage']=='registered'
+                      and _same_day(state['attempt'],now) and unique_member)
+            complete = (state.get('status')=='grün' and state.get('complete_at')==state.get('attempt')
+                        and state.get('snapshot')==state.get('current'))
+            repeat = complete and (state.get('delta') or {}).get('baseline') is False
+            verified = (active and state.get('operational_binding')
+                        and state['operational_binding']==operational_binding(seed,state,g))
+            if verified:
+                row['operational_jobs'] = len(state['current'])
+                row['operational_repeat'] = repeat
+            if (active and state.get('pool_version')==version and state.get('binding')
+                    and (verified or 'operational_binding' not in state
+                         and state['binding']==member_binding(seed,state,version,g))):
                 row['current_jobs'] = len(state['current'])
                 recipe = state['recipe']
                 row['delegation'] = ('same_host' if candidate(recipe['board'])==observed_host(seed[2])
@@ -410,11 +456,12 @@ def projection(conn, pool, daily, now):
                 row['prior_portal_reobserved'] = bool(prior_audits[group_id] & routes)
             if (fresh and h['stage'] in ('checked','registered')
                     and _same_day(state.get('attempt'),now) and tuple(state.get('seed',()))==seed
-                    and state.get('status')=='grün' and state.get('complete_at')==state['attempt']
+                    and complete and unique_member
                     and not flags.intersection({'conflict','missing_place'})
                     and (row['current_jobs'] or state.get('snapshot')==state.get('current')=={})):
                 row['complete'] = True
-                row['repeat'] = bool(row['registered'] and (state.get('delta') or {}).get('baseline') is False)
+                row['repeat'] = bool(row['registered'] and repeat and state.get('pool_version')==version
+                                     and (row['current_jobs'] or row['operational_repeat']))
         # Join planning facts only. Never feed the imported address into dispatch.
         if not roots:
             row['root_comparison'] = 'no_literal_root'
@@ -450,6 +497,8 @@ def projection(conn, pool, daily, now):
                 historical_pending=sum(bool(r['prior_addresses']) for r in reports),
                 historical_digest_only=sum(r['historical_digest_only'] for r in reports),
                 address_union=sum(bool(r['addresses'] or r['prior_addresses']) for r in reports),
+                operational_with_current_job=sum(bool(r['operational_jobs']) for r in reports),
+                operational_complete_repeat=sum(r['operational_repeat'] for r in reports),
                 with_current_job=sum(bool(r['current_jobs']) for r in reports),
                 complete_repeat=sum(r['repeat'] for r in reports),legal_denominator=None)
 

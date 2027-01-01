@@ -90,3 +90,11 @@ same compiled digest and identical reconciliation on repeat with unchanged
 inputs and day. Keep group indices private. No registration, visit or profile
 read is part of this command. Review current site permissions and shared
 consumption independently before enabling normal mode.
+
+For K3-R inspect `alternative` in the read-only reconciliation and run the
+`AlternativeIdentity` tests in `tests/test_social_preview_policy.py`.
+Confirm zero live requests and no alternative reader in the ZIP. Treat
+fixture attestations as simulated. Record missing provenance, shared hosts
+and access review before any live decision. For K4-R run the local TLS
+operational tests and distinguish today's member evidence from the exact
+pool audit. Preserve the installed offline review mode.

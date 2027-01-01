@@ -245,7 +245,7 @@ type ProductPayload = {
     }>;
   };
   source_connector_overview: {
-    registry?: {snapshot: string; with_address: number; digest_only: number; historical_pending: number; historical_digest_only: number; address_union: number; with_current_job: number; complete_repeat: number};
+    registry?: {snapshot: string; with_address: number; digest_only: number; historical_pending: number; historical_digest_only: number; address_union: number; with_current_job: number; complete_repeat: number; operational_with_current_job: number; operational_complete_repeat: number};
     schema_version?: string;
     summary: {
       source_count: number;
@@ -860,7 +860,10 @@ function DailySources({daily,select,registry,review}:{review?:boolean;registry:P
     <p>Mit beobachteter Adresse {registry.with_address} · Nur Domain-Prüfsumme {registry.digest_only}</p>
     <p>Historisch, erneut prüfen · Mit Adresse {registry.historical_pending} · Nur Prüfsumme {registry.historical_digest_only}
       {" · "}Mit Adresse über beide Stände, ohne Doppelzählung {registry.address_union}</p>
-    <p>Diese Hinweise bestätigen weder Arbeitgeber noch Stellen. Aktueller Stellennachweis {registry.with_current_job}
+    <p>Diese Hinweise bestätigen weder Arbeitgeber noch Stellen.</p>
+    <p>Heute je Quelle · Mit aktueller Stelle {registry.operational_with_current_job}
+      {" · "}Vollständiger Wiederlauf {registry.operational_complete_repeat}</p>
+    <p>Prüfung im identischen Poolstand · Mit aktueller Stelle {registry.with_current_job}
       {" · "}Vollständiger Wiederlauf {registry.complete_repeat}</p>
     {registry.snapshot !== "loaded" && <p>Lokaler Import {registry.snapshot === "invalid" ? "abgewiesen" : "nicht verfügbar"}. Gespeicherte Daten bleiben erhalten.</p>}
   </section>;

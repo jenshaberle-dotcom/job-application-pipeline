@@ -49,7 +49,7 @@ class AuthorityTests(unittest.TestCase):
         path = self.root/key
         original = path.read_text()
         for field in ('activation_allowed','production_allowed','rcc_allowed','local_preview_scope',
-                      'preview_policy_pilot','pilot_live_access'):
+                      'preview_policy_pilot','pilot_live_access','alternative_identity_mode'):
             for text in (original+'\n'+field+': true\n', original.replace(field+':','removed:')):
                 path.write_text(text)
                 self.data['files'][key]['sha256']=hashlib.sha256(path.read_bytes().replace(b'\r\n',b'\n')).hexdigest()

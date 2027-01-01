@@ -607,6 +607,7 @@ def merge(seed,last,stamp,result=None,error='',blocked=False,*,inventory_scope=N
     state.pop('seen',None)
     state.pop('inspected',None)
     state.pop('binding',None)
+    state.pop('operational_binding',None)
     state.pop('pool_version',None)
     state.pop('portal_hint',None)
     state.pop('stop',None)

@@ -103,6 +103,21 @@ class ReplayTests(unittest.TestCase):
             self.db.execute("UPDATE registry_overture SET url='https://other.de/'")
         self.assertEqual(plan(),{'different_root':1})
 
+    def test_source_channels_do_not_prove_independence(self):
+        with self.db:
+            self.db.execute("""UPDATE registry_osm SET url='https://testzentrum.de/',
+                              grade='literal_local',relation='operator'""")
+        self.db.execute('PRAGMA query_only=ON')
+        summary = daily.project(self.db,[])
+        snapshot = registry.projection(self.db,self.pool,summary,self.stamp)
+        result = replay.alternative(self.db,self.pool,snapshot,self.pool,summary)
+        self.assertEqual(result['counts'],dict(literal=1,directory_lineage=1,directory_exact_multi_channel=1))
+        self.assertEqual(result['first_stop'],{})
+        self.assertEqual(result['ancestry'],'not_recorded')
+        self.assertEqual(result['access_review'],'not_recorded')
+        self.assertEqual(result['requests'],0)
+        self.assertNotIn('testzentrum',json.dumps(result))
+
     def test_no_forecast_or_override(self):
         self.assertEqual(replay.capacity(342),dict(group_scenario=274,max_daily_visits=20,
                           minimum_days_without_rechecks=14,daily_shortfall=254,remaining_today=None))

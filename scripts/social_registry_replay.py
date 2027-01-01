@@ -195,6 +195,81 @@ def transfer(staged, version, live, summary, now):
     return dict(result)
 
 
+def alternative(staged, frozen, historical, live, summary):
+    """Reduce pinned observations only. Do not equate a second channel with a second origin."""
+    groups = registry.group_index(live)
+    roots = defaultdict(set)
+    domains = defaultdict(set)
+    owners = defaultdict(set)
+    directory = {(g['label'],g['town']) for g in frozen['groups']
+                 if any(o['origin']=='Directory' for o in g['observations'])}
+    for source in ('overture','osm','wikidata'):
+        for key,identity,host,url,grade in staged.execute(
+                f"SELECT placement,lineage,domain,url,grade FROM registry_{source} WHERE version=?",
+                (historical['version'],)):
+            # Even a fingerprint without a URL can contradict exclusivity.
+            domains[key,identity].add(host)
+            owners[host].add((key,identity))
+            if identity and url:
+                roots[key,identity].add((source,url,grade))
+    counts = Counter()
+    stops = Counter()
+    exact_stops = Counter()
+    directory_hosts = {registry.host_key(h['homepage']) for h in summary['hints']}
+    for group,row in zip(frozen['groups'],historical['groups'],strict=True):
+        key = registry.atlas_key(group)
+        placement = key,registry.lineage(group)
+        values = roots.get(placement)
+        if not values:
+            continue
+        counts['literal'] += 1
+        exact = {(source,url) for source,url,grade in values if grade=='literal_local'}
+        if any(o['origin']=='Directory' for o in group['observations']):
+            counts['directory_lineage'] += 1
+            if len(exact)>1 and len({url for _,url in exact})==1:
+                counts['directory_exact_multi_channel'] += 1
+            continue
+        if (group['label'],group['town']) in directory:
+            counts['directory_postcode_conflict'] += 1
+            continue
+        counts['without_directory'] += 1
+        hosts = domains[placement]
+        if len(hosts)>1:
+            stops['competing'] += 1
+            continue
+        if any(len(owners[host])!=1 for host in hosts):
+            stops['shared'] += 1
+            continue
+        counts['single_unshared_host'] += 1
+        if exact:
+            counts['single_unshared_exact_local'] += 1
+            if len(exact)==1:
+                channel,_ = next(iter(exact))
+                exact_stops['single_channel_'+channel] += 1
+            else:
+                exact_stops['ancestry_unknown'] += 1
+            if hosts & directory_hosts:
+                exact_stops['directory_host_collision'] += 1
+            for flag in row['flags']:
+                exact_stops['flag_'+flag] += 1
+        if len(groups[key])!=1 or registry.lineage(groups[key][0])!=placement[1]:
+            stops['changed_or_ambiguous'] += 1
+        elif set(row['flags']).intersection({'conflict','missing_place','invalid','shared_domain','competing'}):
+            stops['other_placement_or_source_conflict'] += 1
+        elif len({url for _,url,_ in values})!=1:
+            stops['different_literal'] += 1
+        elif not exact:
+            stops['no_exact_local'] += 1
+        elif len(exact)==1:
+            stops['one_exact_channel'] += 1
+        else:
+            stops['independence_unproven'] += 1
+    # The release schema retains placement, relation, channel and time but
+    # supplies neither independently reviewed ancestry nor per-resource rights.
+    return dict(counts=dict(counts),first_stop=dict(stops),exact_local_diagnostics=dict(exact_stops),
+                ancestry='not_recorded',access_review='not_recorded',requests=0,scope='pinned-atlas-only')
+
+
 def capacity(groups):
     # Hypothetical one member per planning group. This is never an employer count.
     target = (4*groups+4)//5
@@ -254,6 +329,7 @@ def inspect(db, staged, frozen, overlay, report):
     return dict(schema=1,manifest=atlas.MANIFEST,day=str(now.date()),frozen_version=historical['version'],
                 comparison=reconcile(frozen,historical,overlay,report['group_summary']),
                 planning=planning(live,current,summary,now),capacity=capacity(len(live['groups'])),
+                alternative=alternative(staged,frozen,historical,live,summary),
                 literal_transfer=transfer(staged,historical['version'],live,summary,now),
                 audit=cases,groups=len(live['groups']),directory=summary['coverage'],
                 current={k:v for k,v in current.items() if k!='groups'},

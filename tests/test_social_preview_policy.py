@@ -799,3 +799,152 @@ class MemberWireBoundary(TestCase):
         self.assertEqual(self.urls[2:],[POLICY,HOME,LEGAL])
         self.assertEqual((stopped['status'],stopped['previous'],stopped['delta'],visible),('rot',1,None,[]))
         self.assertEqual(stopped['complete_at'],again['complete_at'])
+
+
+class AlternativeIdentity(TestCase):
+    """No Directory entry, network, model, schedule override or user database."""
+
+    def setUp(self):
+        from scripts import social_identity_replay as trial
+        from src.search_intelligence import social_market as market, social_registry as reg
+        from src.search_intelligence.social_preview import save_review, save_ba_fields
+        self.trial = trial
+        for func in ('socket.create_connection','socket.getaddrinfo','socket.socket.connect',
+                     'src.search_intelligence.social_research.choose_local'):
+            self.enterContext(patch(func,side_effect=AssertionError('offline only')))
+        top = self.enterContext(TemporaryDirectory(prefix='JAP-Social-QA-'))
+        db = self.db = self.enterContext(closing(sqlite3.connect(Path(top)/'fixture.sqlite3')))
+        self.now = members.datetime(2026,12,31,13).astimezone()
+        stamp = (self.now-timedelta(minutes=1)).isoformat()
+        signal = market.Signal(NAME,'Handwerk','Hannover',
+                               sensor_fields=(('Angebot','Arbeit'),('Arbeitsort-PLZ','30165')))
+        save_review(db,'BA','QA-0',signal,stamp,market.PENDING)
+        save_ba_fields(db,'QA-0',stamp,signal)
+        self.pool = market.research_pool(db,{},self.now)
+        g, = self.pool['groups']
+        self.target = reg.lineage(g)
+        self.version = reg.pool_version(self.pool)[0]
+        self.key = reg.atlas_key(g)
+        self.identifier = 'Amtsgericht Hannover VR 77881'
+        self.witnesses = ()
+        db.execute('BEGIN')
+        for ch,role in [('overture','place'),('osm','operator'),('audit',None),('wikidata',None)]:
+            rows = [(self.key,reg.host_key(HOME),HOME,'literal_local',role)] if role else []
+            reg.ingest(db,self.pool,self.version,ch,stamp,rows)
+            if role:
+                row = db.execute('SELECT * FROM registry_'+ch).fetchone()
+                self.witnesses += (trial.Witness(ch,trial.fingerprint(ch,row),(reg.digest(ch+'-upstream'),),
+                                                 self.identifier,NAME,PLACE),)
+        db.commit()
+        self.read_only()
+        self.data = inventory()
+        self.data[HOME] = response(document(body=f'<h1>{NAME}</h1>'+LINKS))
+        self.data[POLICY] = response(b'User-agent: *\nDisallow: /privat/',mime='text/plain')
+        self.data[LEGAL] = response(document(LEGAL,body=f'<h1>Impressum</h1><address>{NAME} · {PLACE}</address>'
+                                             f'<p>{self.identifier}</p>'))
+        self.claim = trial.qualify(db,self.pool,self.target,self.witnesses,self.now)
+        self.access = trial.Review(self.claim.evidence,self.now,'offline-public-vacancy-read-v1',
+                                   tuple(review(u) for u in self.data))
+
+    def read_only(self):
+        self.db.execute('PRAGMA query_only=ON')
+        self.db.execute('BEGIN')
+
+    def run_trial(self, **changes):
+        options = dict(db=self.db,pool=self.pool,target=self.target,witnesses=self.witnesses,
+                       review=self.access,responses=self.data,now=self.now)
+        return self.trial.replay(**{**options,**changes})
+
+    def test_two_origins_exact_imprint_and_current_unrelated_role(self):
+        self.assertFalse(self.db.execute("SELECT name FROM sqlite_master WHERE name='directory_hint'").fetchall())
+        changes = self.db.total_changes
+        for u in (JOB,BOARD):
+            self.data[u] = replace(self.data[u],body=self.data[u].body.replace(b'Erzieher',b'Haustechniker'))
+        result = self.run_trial()
+        self.assertEqual((result['fixture_reads'],result['observed'],result['complete']),(5,1,True))
+        self.assertFalse(result['registered'] or result['live_access'])
+        self.assertNotIn(HOME,json.dumps(result))
+        self.assertEqual(self.run_trial(previous=result['scope']),result)
+        self.assertRaises(Blocked,self.run_trial,previous='a'*64)
+        self.assertEqual(self.db.total_changes,changes)
+
+    def test_no_implicit_access_and_no_dependent_or_changed_identity(self):
+        a,b = self.witnesses
+        with patch.object(lab.FixtureReader,'_read',side_effect=AssertionError('no document')):
+            for w in ((),(a,),(a,a),(a,replace(b,observation=a.observation)),
+                      (a,replace(b,ancestry=(a.observation,))),
+                      (a,replace(b,ancestry=())),(a,replace(b,ancestry=b.ancestry+a.ancestry)),
+                      (a,replace(b,legal_id=a.legal_id+'1')),(a,replace(b,name='Fremd e. V.')),
+                      (a,replace(b,place='30159 Hannover'))):
+                self.assertRaises(Blocked,self.run_trial,witnesses=w)
+            for rev in (None,replace(self.access,evidence='b'*64),replace(self.access,purpose='anything'),
+                        replace(self.access,reviewed_at=self.now-timedelta(minutes=2)),
+                        replace(self.access,reviewed_at=self.now-timedelta(days=1)),
+                        replace(self.access,terms=tuple(t for t in self.access.terms if t.url!=HOME))):
+                self.assertRaises(Blocked,self.run_trial,review=rev)
+            self.assertRaises(Blocked,self.run_trial,target='c'*64)
+            self.assertRaises(Blocked,self.run_trial,now=self.now+timedelta(days=1))
+            self.assertRaises(Blocked,self.run_trial,pool=dict(self.pool,invalid=1))
+
+    def test_changed_registry_rows_and_shared_domains_stop_before_reader(self):
+        self.db.rollback()
+        self.db.execute('PRAGMA query_only=OFF')
+        with patch.object(lab.FixtureReader,'_read',side_effect=AssertionError('no document')):
+            for sql in ("UPDATE registry_osm SET url='',relation='domain',grade='digest_only'",
+                        "UPDATE registry_osm SET url='https://anderer-verein.de/'",
+                        "UPDATE registry_osm SET grade='normalized_local'",
+                        "DELETE FROM registry_osm",
+                        "INSERT INTO registry_osm SELECT version,'other','other',domain,'','digest_only',"
+                        "'domain',release,licence,observed FROM registry_osm"):
+                self.db.execute(sql)
+                self.db.execute('PRAGMA query_only=ON')
+                self.assertRaises(Blocked,self.run_trial)
+                self.db.rollback()
+                self.db.execute('PRAGMA query_only=OFF')
+
+    def test_current_snapshot_excludes_another_directory_owner(self):
+        from src.search_intelligence import social_registry as reg, social_market as market
+        self.db.rollback()
+        self.db.execute('PRAGMA query_only=OFF')
+        members.daily.setup(self.db)
+        with self.db:
+            self.db.execute("INSERT INTO directory_hint VALUES(?,?,?,?)",
+                            ('Zweiter Verein e. V.',PLACE,HOME,self.now.isoformat()))
+        with patch.object(members.daily,'now',return_value=self.now):
+            updated = market.research_pool(self.db,members.daily.project(self.db,[]),self.now)
+            with self.db:
+                for source in ('osm','overture'):
+                    self.db.execute(f'UPDATE registry_{source} SET version=?',(reg.pool_version(updated)[0],))
+            self.read_only()
+            with patch.object(lab.FixtureReader,'_read',side_effect=AssertionError('no document')):
+                self.assertRaisesRegex(Blocked,'pool changed',self.run_trial)
+                self.assertRaisesRegex(Blocked,'source conflict',self.run_trial,pool=updated)
+
+    def test_no_current_detail_cannot_create_a_receipt(self):
+        empty = response(document(BOARD,body='<h1>Stellenangebote</h1>'+LINKS.replace('impressum/', '/impressum/')+
+                                  '<p>Aktuell keine Stellenangebote.</p>'))
+        self.assertRaisesRegex(Blocked,'no current local proof',self.run_trial,responses={**self.data,BOARD:empty})
+        self.assertRaises(Blocked,self.run_trial,responses={**self.data,JOB:response(status=404)})
+
+    def test_redirect_denial_and_legal_or_delegation_conflict(self):
+        for u,r in [(HOME,response(status=301,locations=('/de/',))),
+                    (HOME,replace(self.data[HOME],locations=('/de/',))),
+                    (POLICY,response(status=404,mime='text/plain')),
+                    (POLICY,response(b'User-agent: *\nDisallow: /',mime='text/plain')),
+                    (BOARD,response(status=403)),(JOB,response(status=429)),
+                    (LEGAL,replace(self.data[LEGAL],certificate_ok=False))]:
+            self.assertRaises(Blocked,self.run_trial,responses={**self.data,u:r})
+        for u,old,new in [(LEGAL,NAME,'Fremd '+NAME),(LEGAL,PLACE,'30159 Hannover'),
+                          (LEGAL,'<body>','<body hidden>'),
+                          (LEGAL,'</body>','<address></address></body>'),
+                          (LEGAL,self.identifier,self.identifier+'0'),(HOME,'/stellenangebote/','https://fremd.de/jobs/'),
+                          (HOME,'</body>','<a href="/jobs/">Jobs</a></body>'),
+                          (BOARD,'href="/impressum/"','href="/anderes/"'),
+                          (JOB,'2027-01-31','2026-12-24'),(JOB,NAME,'Fremd e. V.')]:
+            changed = replace(self.data[u],body=self.data[u].body.replace(old.encode(),new.encode()))
+            self.assertNotEqual(changed,self.data[u])
+            with self.subTest(page=u,field=old):
+                self.assertRaises((Blocked,ValueError),self.run_trial,responses={**self.data,u:changed})
+        for missing in (LEGAL,BOARD,JOB):
+            terms = tuple(t for t in self.access.terms if t.url!=missing)
+            self.assertRaises(Blocked,self.run_trial,review=replace(self.access,terms=terms))

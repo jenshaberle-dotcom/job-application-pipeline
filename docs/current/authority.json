@@ -42,7 +42,7 @@
       "use": "baseline"
     },
     "docs/current/FREEZE-II-CONNECTOR-ACTIVATION-AUTHORITY.md": {
-      "sha256": "77d76bc392e421d288723d5f01873d5cca5fad8099643126616863e1a9b81ec7",
+      "sha256": "d2fa743432ccac67edb1f7089e3778027b8f296cf299ecf554a9ddc8937f0a1b",
       "use": "constraint"
     },
     "docs/current/HANNOVER-CONNECTOR-MASS-CENSUS.md": {
@@ -58,7 +58,7 @@
       "use": "entry"
     },
     "docs/current/REENTRY.md": {
-      "sha256": "477d4fd27594ed145202660a39df8204250a8a4ee7d7c22d3b489a5155c365ca",
+      "sha256": "05241aa8880bccdf31b477c2cf94b6a244eb525534ecfb225abd005e9847a12c",
       "use": "workflow"
     },
     "docs/current/REPOSITORY-IDENTITY.json": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "b8bb60899531a61890853a573a4bef0b01c71669d3726078a98c65128e682611",
+      "sha256": "afc98eea9c1acfbd16b7ccc1f99b7e0346b3d8f76e1445c43d948cdc92d5feed",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -78,7 +78,7 @@
       "use": "baseline"
     },
     "docs/current/architecture.md": {
-      "sha256": "df05e406625d195bc9bf098471be713d64413acce18de2ca78ce98b61caa24a8",
+      "sha256": "a9eafee943d0d733195cf33f8b184d49cb84a9b7eb184bc391202889ff7205d4",
       "use": "baseline"
     },
     "docs/current/browser-protected-origin-verification.md": {
@@ -118,7 +118,7 @@
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {
-      "sha256": "c66772bf3ab664d365cf0347e1275603a709c17a6cb4a8116725a8abe5492ef9",
+      "sha256": "3e7ef29c07a47896e55084b5e23eaa2199c09a5abc67b18781138f300dd3ab66",
       "use": "explanation"
     },
     "docs/current/urlfinder-factory-arc42.md": {
@@ -130,7 +130,7 @@
       "use": "historical"
     },
     "docs/decisions/adr/039_social_local.md": {
-      "sha256": "719f856040046a86273685aa8bd2bf2a0935ef5cf4a4dff9ee8e70e01adc6b3f",
+      "sha256": "711d0ab0d862e69b3167f6b3fa54edb94bfcf97e6a859bb3e716fa90ac908f6c",
       "use": "decision"
     },
     "docs/decisions/adr_status_table.md": {

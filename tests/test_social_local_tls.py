@@ -520,6 +520,54 @@ class CareerWire(unittest.TestCase):
         self.assertEqual(confirmed['listing_changes']['absent_routes'],1)
         self.assertEqual(confirmed['delta'],dict(baseline=True,added=0,changed=0,missing=0))
 
+    def registry_view(self):
+        with closing(HTTPConnection(*self.api.server_address,timeout=4)) as conn:
+            conn.request('GET','/api/v1/product-v1')
+            with conn.getresponse() as reply:
+                self.assertEqual(reply.status,200)
+                return json.load(reply)['source_connector_overview']['registry']
+
+    def test_operational_proof_is_local_but_audit_remains_frozen(self):
+        self.day(0)
+        self.day(1)
+        self.requests.clear()
+        base = self.registry_view()
+        self.assertEqual((base['operational_with_current_job'],base['operational_complete_repeat']),(2,2))
+        with closing(sqlite3.connect(self.db)) as db:
+            with db:
+                for table in ('social_reviews','ba_fields'):
+                    changed = db.execute(f"UPDATE {table} SET checked=? WHERE ref='QA-1'",
+                                         ((self.clock.return_value-timedelta(seconds=1)).isoformat(),))
+                    self.assertEqual(changed.rowcount,1)
+            now = self.registry_view()
+            self.assertNotEqual(now['version'],base['version'])
+            self.assertEqual((now['with_current_job'],now['complete_repeat']),(0,0))
+            self.assertEqual((now['operational_with_current_job'],now['operational_complete_repeat']),(1,1))
+            # A new user-visible source locator may not inherit the recipe.
+            with db:
+                db.execute("UPDATE directory_hint SET home='https://qa-anders.de/' WHERE employer=?",
+                           (NAMES[ONE],))
+            moved = self.registry_view()
+            self.assertEqual((moved['operational_with_current_job'],moved['operational_complete_repeat']),(0,0))
+        self.assertEqual(self.requests,[])
+
+    def test_operational_empty_repeat_and_stale_or_tampered_proof(self):
+        self.day(0)
+        self.listing(TWO,{})
+        sources = self.day(1)
+        view = self.registry_view()
+        self.assertEqual((view['operational_with_current_job'],view['operational_complete_repeat']),(1,2))
+        key = sources[NAMES[ONE]]['id']
+        state = self.states[key]
+        state['delta']['missing'] += 1
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('UPDATE preview_member SET data=? WHERE id=?',(json.dumps(state),key))
+        view = self.registry_view()
+        self.assertEqual((view['operational_with_current_job'],view['operational_complete_repeat']),(0,1))
+        self.clock.return_value += timedelta(days=1)
+        view = self.registry_view()
+        self.assertEqual((view['operational_with_current_job'],view['operational_complete_repeat']),(0,0))
+
     def test_failed_board_preserves_last_job(self):
         first = self.day(0)[NAMES[TWO]]
         self.pages[WIRE[TWO], '/jobs/stellenmarkt/'] = (500, '')

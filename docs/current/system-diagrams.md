@@ -355,3 +355,23 @@ flowchart LR
     Registry --> Compare
     Compare --> Classic[Classic API]
 ```
+
+### Isolated direct employer trial and independent day counts
+
+```mermaid
+flowchart TD
+    Pool[Full read-only fixture pool] --> Identity[Exact legal identity and unique site]
+    History[Reviewed disjoint origin histories] --> Identity
+    Identity --> Terms[Separate technical and per-resource review]
+    Terms --> Fixture[Only controlled replies with existing member checks]
+    Fixture --> Legal[Observed imprint and registration identity]
+    Legal --> Board[Single observed same-host board]
+    Board --> Detail[Current matching detail]
+    Detail --> Receipt[Offline receipt only]
+    Member[Existing daily directory check] --> Global[Exact pool audit]
+    Member --> Local[Same-day member evidence]
+    Global --> Counts[Separate Classic counts]
+    Local --> Counts
+```
+
+No edge connects a trial receipt to a live reader, reservation or registration.
