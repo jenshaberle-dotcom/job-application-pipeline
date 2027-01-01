@@ -269,6 +269,27 @@ A role outside SOCIAL may prove an employer route only. Keep it out of matching
 and ranking. A positively empty board alone cannot register a route. Neither a
 partial window nor an aging advert establishes a disappearance.
 
+### Member listing evidence
+
+Separate the following measures on the Connectoren tab.
+
+| Measure | Required evidence | Meaning |
+|---|---|---|
+| Complete public list | Fresh, attributable, unfiltered static board with one explicit matching count or a positively empty state | Visible routes on that document |
+| Current details | Individual detail, identity, location and activity checks in this run | Confirmed postings within the five-detail window |
+| Comparable inventory | All listed details verified together, or verified absence on a complete empty board, in the same source scope | Baseline first, then job changes against the last comparable inventory |
+
+A new or missing route may reflect a move. Use route and label changes only
+to plan verification. Never compute job changes, mark expiry, register a
+connector or promote a match from the list alone. Keep the last inventory
+when details are incomplete. A failed detail transfer can leave a dated
+list observation with zero current proofs. A failed board cannot refresh it.
+
+Exercise six and 52 entries through the isolated Preview API, including a
+moved route, changed label, duplicate identity, expired detail, partial list
+and failed transfer. No union across dates and no extra requests or model
+calls. Above 256 entries leave list completeness open.
+
 ### Read-only employer research pool
 
 Expose public observations under `source_connector_overview.research_pool`

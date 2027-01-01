@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "ff3e298f066e050a08ae52b928f99dd57b8f6d6313545821d467f06dde60c65d",
+      "sha256": "9c6756d5394c2e79ccbac093ca9e7b77728f97b8a5ad63af76ca855d1790f824",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -78,7 +78,7 @@
       "use": "baseline"
     },
     "docs/current/architecture.md": {
-      "sha256": "a7dc0f2536f03345e5dad4d3f8950a224c93acf69b90575608bc51235730640d",
+      "sha256": "df05e406625d195bc9bf098471be713d64413acce18de2ca78ce98b61caa24a8",
       "use": "baseline"
     },
     "docs/current/browser-protected-origin-verification.md": {
@@ -118,7 +118,7 @@
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {
-      "sha256": "a67f4792996a6c5b5a02b323fdd2cee31bd41d81ae5b4006722aff4578907686",
+      "sha256": "c66772bf3ab664d365cf0347e1275603a709c17a6cb4a8116725a8abe5492ef9",
       "use": "explanation"
     },
     "docs/current/urlfinder-factory-arc42.md": {
@@ -130,7 +130,7 @@
       "use": "historical"
     },
     "docs/decisions/adr/039_social_local.md": {
-      "sha256": "e1959620a8eefcdf084d190288e120982e50ee11281ad62db38b5ba46a37dac1",
+      "sha256": "719f856040046a86273685aa8bd2bf2a0935ef5cf4a4dff9ee8e70e01adc6b3f",
       "use": "decision"
     },
     "docs/decisions/adr_status_table.md": {

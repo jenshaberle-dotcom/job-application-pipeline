@@ -269,6 +269,7 @@ class CareerWire(unittest.TestCase):
             self.assertEqual(sum(row['complete'] for row in register['groups']),1)
             self.assertEqual(pool['directory_stages']['pending'],1)
             self.assertEqual((pool['registered_recipes'],pool['complete_today']),(2,1))
+            self.assertEqual(partial['listed'],6)
             self.assertEqual((partial['status'], partial['seen'], partial['inspected']), ('gelb',6,5))
             self.assertIsNone(partial['delta'])
             self.assertEqual(self.states[last['id']]['snapshot'], snapshot)
@@ -280,6 +281,82 @@ class CareerWire(unittest.TestCase):
         self.assertEqual((blocked['status'],blocked['delta']), ('rot',None))
         self.assertEqual(self.states[last['id']]['snapshot'], snapshot)
         self.assertEqual([p for h,p in self.requests if h==WIRE[ONE]], ['/robots.txt'])
+
+    def test_board_census_is_not_a_daily_inventory(self):
+        jobs = {f'k{i:03}':ROLE for i in range(52)}
+        host = WIRE[ONE]
+
+        def visit(day):
+            row = self.day(day)[NAMES[ONE]]
+            paths = [p for h,p in self.requests if h==host]
+            self.assertEqual(paths.count('/stellenangebote/'),1)
+            self.assertLessEqual(len(paths),9)
+            self.assertIsNone(row['delta'])
+            self.assertIsNone(row['complete_at'])
+            self.assertNotEqual(row['status'],'grün')
+            self.assertNotIn('snapshot',self.states[row['id']])
+            self.assertLessEqual(len([j for j in self.payload['job_readiness']
+                                      if j.get('daily_id')==row['id']]),5)
+            return row,paths
+
+        self.listing(ONE,jobs)
+        row,_ = visit(0)
+        self.assertEqual((row['listed'],row['inspected'],row['count']),(52,5,5))
+        self.assertIsNone(row['listing_changes'])
+        self.assertTrue(row['registered'])
+        self.assertNotIn('https:',json.dumps(self.states[row['id']]['listing']))
+        self.assertNotIn(ROLE,json.dumps(self.states[row['id']]['listing']))
+        calls = self.advisor.call_count
+        row,_ = visit(1)
+        self.assertEqual(row['listing_changes'],dict(new_routes=0,absent_routes=0,changed_labels=0))
+        del jobs['k049']
+        jobs['k050'] = OTHER
+        jobs['z999'] = OTHER
+        self.listing(ONE,jobs)
+        row,paths = visit(2)
+        self.assertEqual(row['listing_changes'],dict(new_routes=1,absent_routes=1,changed_labels=1))
+        self.assertIn('/stellen/angebot-z999/',paths)
+        self.assertIn('/stellen/angebot-k050/',paths)
+        self.assertNotIn('/stellen/angebot-k049/',paths)
+        self.assertEqual((row['listed'],row['count'],row['social']),(52,5,3))
+        self.assertEqual(self.advisor.call_count,calls)
+        jobs['moved'] = jobs.pop('z999')
+        self.listing(ONE,jobs)
+        row,paths = visit(3)
+        self.assertIn('/stellen/angebot-moved/',paths)
+        self.assertEqual(row['listing_changes'],dict(new_routes=1,absent_routes=1,changed_labels=0))
+        self.assertIsNone(row['delta'])
+        before = row['listing_at']
+        key = host,'/stellenangebote/'
+        status,body = self.pages[key]
+        self.pages[key] = (status,body.replace('</body>','<a href="/seite/2/">Weiter</a></body>'))
+        row,_ = visit(4)
+        self.assertEqual((row['listing_at'],row['listed'],row['listing_changes']),(before,None,None))
+        self.assertEqual(row['count'],5)
+        self.pages[key] = (500,'')
+        row,_ = visit(5)
+        self.assertEqual((row['listing_at'],row['listed'],row['count'],row['inspected']),(before,None,None,None))
+
+    def test_fresh_list_does_not_confirm_expired_or_conflicting_details(self):
+        row = self.day(0)[NAMES[ONE]]
+        old = self.states[row['id']]['snapshot']
+        self.listing(ONE,{'a':ROLE},deadline='2027-01-01')
+        expired = self.day(1)[NAMES[ONE]]
+        self.assertEqual((expired['listed'],expired['count'],expired['delta']),(1,None,None))
+        self.assertFalse(any(j.get('member_id') for j in self.payload['job_readiness']))
+        self.listing(ONE,{'a':ROLE})
+        key = WIRE[ONE],'/stellen/angebot-a/'
+        status,body = self.pages[key]
+        self.pages[key] = (status,body.replace(NAMES[ONE],NAMES[TWO]))
+        mixed = self.day(2)[NAMES[ONE]]
+        self.assertIsNone(mixed['listed'])
+        self.assertIsNone(mixed['delta'])
+        self.assertEqual(self.states[row['id']]['snapshot'],old)
+        self.listing(ONE,{'a':ROLE,'b':ROLE},identifier='AB-123')
+        duplicate = self.day(3)[NAMES[ONE]]
+        self.assertIsNone(duplicate['listed'])
+        self.assertIsNone(duplicate['delta'])
+        self.assertEqual(self.states[row['id']]['snapshot'],old)
 
     def test_scoped_posting_id_moves_without_moving_notes(self):
         from src.search_intelligence.social_fit import store, FACTS
@@ -394,6 +471,54 @@ class CareerWire(unittest.TestCase):
         self.assertNotEqual(registry.member_binding(seed,first,'0'*64,group),first['binding'])
         self.assertIsNone(registry.member_binding(seed,dict(first,current=second['current']),version,group))
         self.assertIsNone(registry.member_binding(seed,dict(first,recipe=second['recipe']),version,group))
+
+    def test_read_board_survives_detail_stop_but_cannot_refresh_jobs(self):
+        first = self.day(0)[NAMES[ONE]]
+        previous = self.states[first['id']]['snapshot']
+        self.listing(ONE,{k:ROLE for k in 'abcdef'})
+        self.pages[WIRE[ONE],'/stellen/angebot-b/'] = (429,'')
+        failed = self.day(1)[NAMES[ONE]]
+        self.assertEqual((failed['listed'],failed['inspected'],failed['count']),(6,1,None))
+        self.assertEqual((failed['status'],failed['delta']),('rot',None))
+        self.assertEqual(failed['complete_at'],first['complete_at'])
+        self.assertEqual(previous,self.states[first['id']]['snapshot'])
+        self.assertEqual([p for h,p in self.requests if h==WIRE[ONE] and p.startswith('/stellen/')],
+                         ['/stellen/angebot-a/','/stellen/angebot-b/'])
+        self.clock.return_value=START+timedelta(days=2)
+        with closing(sqlite3.connect(self.db)) as db:
+            jobs = []
+            view = daily.project(db,jobs)
+        stale, = [s for s in view['sources'] if s['id']==first['id']]
+        self.assertEqual(stale['listing_at'],failed['listing_at'])
+        self.assertIsNone(stale['listed'])
+        self.assertIsNone(stale['listing_changes'])
+        self.assertFalse(any(j.get('member_id') for j in jobs))
+
+    def test_oversize_or_uncounted_board_never_replaces_last_census(self):
+        self.listing(ONE,{k:ROLE for k in 'abcdef'})
+        first = self.day(0)[NAMES[ONE]]
+        self.assertEqual(first['listed'],6)
+        original = self.states[first['id']]['listing']
+        self.listing(ONE,{str(i):ROLE for i in range(members.MAX_LISTED+1)})
+        large = self.day(1)[NAMES[ONE]]
+        self.assertIsNone(large['listed'])
+        self.assertIsNone(large['delta'])
+        self.assertEqual(large['inspected'],5)
+        self.assertEqual(self.states[first['id']]['listing'],original)
+        self.listing(ONE,{k:ROLE for k in 'abcde'})
+        key = WIRE[ONE],'/stellenangebote/'
+        status,source = self.pages[key]
+        self.pages[key] = (status,source.replace('5 Stellenangebote','Alle Stellenangebote'))
+        short = self.day(2)[NAMES[ONE]]
+        self.assertIsNone(short['listed'])
+        self.assertIsNone(short['delta'])
+        self.assertIsNone(short['complete_at'])
+        self.assertEqual(self.states[first['id']]['listing'],original)
+        self.pages[key] = (status,source)
+        confirmed = self.day(3)[NAMES[ONE]]
+        self.assertEqual(confirmed['listed'],5)
+        self.assertEqual(confirmed['listing_changes']['absent_routes'],1)
+        self.assertEqual(confirmed['delta'],dict(baseline=True,added=0,changed=0,missing=0))
 
     def test_failed_board_preserves_last_job(self):
         first = self.day(0)[NAMES[TWO]]

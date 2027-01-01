@@ -292,7 +292,15 @@ def scoped_number(member,recipe,identifier):
     return sha256(json.dumps(scope).encode()).hexdigest()
 
 
-def detail(page,name,recipe,title,teaser,today):
+class DuplicatePosting(ValueError):
+    pass
+
+
+class ActivityUnconfirmed(ValueError):
+    """An identifiable posting can still lack evidence of current availability."""
+
+
+def detail(page,name,recipe,title,teaser,today,*,identifiers=None):
     if (not daily.clean(title.replace(':',' ')) or page.title.strip()!=title or recipe['imprint'] not in page.links
             or recipe['board'] not in {normalize(k) for k in page.links}):
         raise ValueError('heading or return link')
@@ -301,7 +309,6 @@ def detail(page,name,recipe,title,teaser,today):
     city,code = data[addr+'addressLocality'].strip(),data[addr+'postalCode'].strip()
     posted = date.fromisoformat(data['datePosted'].strip())
     text = visible(page.source)
-    start,deadline = freshness(data,teaser,text,today,(today-posted).days)
     if (data['title'].strip()!=title or data['hiringOrganization.name'].strip()!=name
             or data['hiringOrganization.sameAs'].strip()!='https://'+public(page.url)+'/'
             or data[addr+'addressCountry'].strip() not in ('Deutschland','DE')
@@ -310,11 +317,20 @@ def detail(page,name,recipe,title,teaser,today):
             or not re.search(r'\bin '+re.escape(city.casefold())+r'\b',text)
             or not re.search(r'\b(?:suchen|sucht|gesucht)\b',text)):
         raise ValueError('posting conflict')
+    source_id = id_digest(data['identifier']) if 'identifier' in data else None
+    if identifiers is not None and source_id:
+        if source_id in identifiers:
+            raise DuplicatePosting('duplicate source posting')
+        identifiers.add(source_id)
+    try:
+        start,deadline = freshness(data,teaser,text,today,(today-posted).days)
+    except ValueError as exc:
+        raise ActivityUnconfirmed('not confirmed current') from exc
     number = sha256(page.url.encode()).hexdigest()
     proof = dict(number=number,title=title,city=city,postal=code,posted=posted.isoformat(),start=start,
                  url=page.url,hash=sha256((teaser+'\n'+json.dumps(data,sort_keys=True)).encode()).hexdigest())
-    if 'identifier' in data:
-        proof['source_id'] = id_digest(data['identifier'])
+    if source_id:
+        proof['source_id'] = source_id
     if deadline:
         proof['deadline'] = deadline
     return proof
@@ -355,7 +371,143 @@ def vacant_board(board):
             and not re.search(r'\b(?:stelle\w*|job\w*|bewerb\w*|fachkraft|teilzeit|vollzeit)\b',visible(appeals[0])))
 
 
-def window(candidates,previous,progress):
+# This is a census of published links, never a set of verified posting IDs.
+MAX_LISTED = 256
+
+
+class StaticList(HTMLParser):
+    """Require one closed, fully enumerated board. Unknown markup stays partial."""
+    containers = {'html','head','body','main','article','section','div','ul','ol','li','header','footer','aside'}
+    leaves = {'h1','a','span','p','title'}
+
+    def __init__(self,board,recipe,links):
+        super().__init__()
+        self.board,self.recipe,self.links = board,recipe,links
+        self.stack,self.routes,self.ids = [],set(),set()
+        self.title = self.legal = self.self_link = False
+        self.pending = None
+        self.feed(board.source)
+        self.close()
+        if (self.stack or self.pending or not self.title or not self.legal
+                or len(self.routes)!=len(links)):
+            raise ValueError('unaccounted list content')
+
+    def handle_starttag(self,tag,attrs):
+        a = dict(attrs)
+        if len(a)!=len(attrs) or len(self.stack)>=32 or self.stack and self.stack[-1] in self.leaves:
+            raise ValueError('ambiguous list markup')
+        if 'id' in a:
+            if a['id'] in self.ids:
+                raise ValueError('duplicate list identifier')
+            self.ids.add(a['id'])
+        if tag=='link' and a=={'rel':'canonical','href':self.board.url}:
+            return
+        if tag=='meta' and (a=={'charset':'utf-8'} or a=={'property':'og:url','content':self.board.url}):
+            return
+        if tag not in self.containers | self.leaves:
+            raise ValueError('unsupported list markup')
+        self.target = urljoin(self.board.url,a.pop('href','')) if tag=='a' else None
+        if any(k not in ('class','id','lang') or not v or re.search(
+                r'page|pagin|filter|hidden|load|next|more|lazy|scroll|search|skeleton|disabled',v,re.I)
+                for k,v in a.items()):
+            raise ValueError('uncertain visibility or continuation')
+        self.stack.append(tag)
+        self.text = ''
+
+    def handle_startendtag(self,tag,attrs):
+        if tag not in ('link','meta'):
+            raise ValueError('unclosed tag')
+        self.handle_starttag(tag,attrs)
+
+    def handle_data(self,text):
+        if self.stack and self.stack[-1] in self.leaves:
+            self.text += text
+        elif text.strip():
+            raise ValueError('unattributed list text')
+
+    def handle_endtag(self,tag):
+        if not self.stack or self.stack.pop()!=tag:
+            raise ValueError('unbalanced list')
+        label = ' '.join(self.text.split())
+        if tag=='h1':
+            if self.title or label!=self.board.title.strip():
+                raise ValueError('ambiguous list heading')
+            self.title = True
+        if tag=='a':
+            if self.pending:
+                raise ValueError('missing card description')
+            if self.target==self.recipe['imprint'] and not self.legal and label.casefold() in ('impressum','imprint'):
+                self.legal = True
+                return
+            if (self.target==self.board.url and not self.self_link
+                    and label.casefold() in ('stellenangebote','stellenmarkt','stellenausschreibungen','jobs')):
+                self.self_link = True
+                return
+            u = normalize(self.target)
+            if (u not in self.links or self.links[u][0]!=label or u in self.routes
+                    or not daily.clean(label.replace(':',' ')) or re.search(
+                        r'\b(?:g?gmbh|stiftung|verein|e\. ?v\.|ag\b|arbeitgeber|für firma|bei )',label,re.I)):
+                raise ValueError('ambiguous listing or employer')
+            self.routes.add(u)
+            self.pending = u
+        if tag in ('p','span'):
+            # Keep unknown or mixed operator descriptions out of census evidence.
+            if (not self.pending or visible(label)!=self.links[self.pending][1]
+                    or not re.fullmatch(r'(?:in |standort: )[a-zäöüß .()-]{2,70}',label,re.I)
+                    or not daily.land.postal_codes(label.split(' ',1)[1])):
+                raise ValueError('unbound location')
+            self.pending = None
+
+
+def listing_census(seed,recipe,board,links,today):
+    """After routes(): persist only scoped fingerprints from the one current document."""
+    if (len(links)>MAX_LISTED or board.jobs or board.url!=recipe['board']
+            or board.canonical_refs!=[board.url] or board.frames or board.challenge
+            or re.search(r'\b(?:mehr laden|weitere stellen|nächste seite|filter aktiv|suchergebnis|wartung|fehler)\b'
+                         r'|<\s*(?:script|template|iframe|noscript|form|button|select|style)\b|\bdata-'
+                         r'|\brel\s*=\s*["\x27]?\s*(?:next|prev)\b|[?&](?:page|offset)=',board.source,re.I)):
+        return None
+    if not links:
+        if (re.match(r'[0-9]',board.title.strip()) or not vacant_board(board)
+                or any(u!=recipe['imprint'] for u in board.links)
+                or re.search(r'\b(?:hidden|pagination|loading|aria-busy|onload|onclick|filter)\b',board.source,re.I)):
+            return None
+    else:
+        if not re.fullmatch(str(len(links))+r' (?:offene )?Stellenangebote',board.title.strip(),re.I):
+            return None
+        try:
+            StaticList(board,recipe,links)
+        except (ValueError,TypeError):
+            return None
+    scope = sha256(json.dumps(['list-v1',key_for(seed),recipe],sort_keys=True).encode()).hexdigest()
+    return dict(scope=scope,day=str(today),routes={
+        sha256(url.encode()).hexdigest():sha256(label.encode()).hexdigest()
+        for url,(label,_) in links.items()})
+
+
+def listing_priority(current,previous,candidates):
+    """Never turn a stored key into a URL. Keep pending changes within this board only."""
+    old = previous.get('listing')
+    if not current or not isinstance(old,dict) or current['scope']!=old.get('scope'):
+        return []
+    before,after = old.get('routes'),current['routes']
+    if (not isinstance(before,dict) or len(before)>MAX_LISTED or not isinstance(old.get('day'),str)
+            or old['day']>=current['day']):
+        return []
+    new = after.keys()-before.keys()
+    changed = {k for k in before.keys() & after.keys() if before[k]!=after[k]}
+    current['comparison'] = dict(new_routes=len(new),absent_routes=len(before.keys()-after.keys()),
+                                 changed_labels=len(changed))
+    pending = old.get('pending',[])
+    if not isinstance(pending,list) or len(pending)>MAX_LISTED:
+        pending = []
+    keys = {sha256(u.encode()).hexdigest():u for u in candidates}
+    priority = dict.fromkeys(k for k in pending if isinstance(k,str) and k in keys)
+    priority.update((k,None) for k in keys if k in new or k in changed)
+    return [keys[k] for k in priority]
+
+
+def window(candidates,previous,progress,priority=()):
     """Keep two proven SOCIAL identities in view and rotate the remaining slots.
     SQLite provides hashes/offsets only. Fetch exclusively from today's board.
     """
@@ -363,6 +515,9 @@ def window(candidates,previous,progress):
     seen = {item.get('url') for item in known.values() if ROLE.search(item.get('title',''))}
     preferred = [u for u in candidates if u in seen or ROLE.search(
         known.get(sha256(u.encode()).hexdigest(),{}).get('title',''))][:2]
+    # At most two changes alongside two retained SOCIAL routes. Keep a rotation slot.
+    urgent = [u for u in priority if u not in preferred and u in candidates][:2]
+    preferred.extend(urgent)
     rest = [u for u in candidates if u not in preferred]
     offset = previous.get('offset',0)%len(rest) if rest else 0
     selected = (rest[offset:]+rest[:offset])[:LIMIT-len(preferred)]
@@ -377,6 +532,7 @@ def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress
     # Rank SOCIAL first. Other corroborated adverts can establish a
     # first-party source but cannot enter the SOCIAL shortlist.
     candidates = sorted(links,key=lambda u:(not ROLE.search(links[u][0]),not re.search(DATE,links[u][1])))
+    census = None if only else listing_census(seed,recipe,board,links,today)
     if only:
         if only not in candidates or not ROLE.search(links[only][0]):
             raise ValueError('not listed')
@@ -384,13 +540,29 @@ def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress
     elif not saved:
         candidates = daily.rank(candidates[:5],[links[u][0].replace(':',' ') for u in candidates[:5]],trace,'Stellenwahl')+candidates[5:]
     if not only and progress is not None:
-        candidates = window(candidates,previous or {},progress)
-    proofs = {}
-    for u in candidates[:LIMIT]:
-        page = observe(session,u)
+        priority = listing_priority(census,previous or {},candidates)
+        candidates = window(candidates,previous or {},progress,priority)
+        if census is not None:
+            census['pending'] = [sha256(u.encode()).hexdigest() for u in priority if u not in candidates]
+    proofs,identifiers = {},set()
+    for index,u in enumerate(candidates[:LIMIT]):
         try:
-            proof = detail(page,seed[0],recipe,*links[u],today)
+            page = observe(session,u)
+        except OSError:
+            # A failed detail transfer cannot undo the already received board.
+            # Keep the pending work, never the failed attempt's detail proofs.
+            if progress is not None and census is not None:
+                census['pending'] = [sha256(v.encode()).hexdigest() for v in priority]
+                progress['board_before_stop'] = (census,index)
+            raise
+        try:
+            proof = detail(page,seed[0],recipe,*links[u],today,identifiers=identifiers)
+        except ActivityUnconfirmed:
+            continue
+        except DuplicatePosting:
+            raise
         except (ValueError,KeyError,TypeError,AttributeError):
+            census = None
             continue
         proof['member_key'] = key_for(seed)
         if 'source_id' in proof:
@@ -399,14 +571,9 @@ def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress
             raise ValueError('duplicate source posting')
         proofs[proof['number']] = proof
     # A partial list can prove an individual posting, never absence or a delta.
-    all_links = {normalize(k) for k,v in board.links.items() if re.search(r'\([mwd/]+\)',v,re.I)}
-    count = re.fullmatch(r'([1-9]\d*) (?:offene )?Stellenangebote',board.title.strip(),re.I)
-    uncertain = bool(re.search(r'''(?i)\brel\s*=\s*["']next|mehr laden|weitere (?:anzeigen|stellen)|'''
-                               r'''\bdata-(?:page|offset|load-more)\b''',board.source))
-    empty = not links and not all_links and not board.jobs and not uncertain and vacant_board(board)
-    full = bool(not only and (empty or (count and int(count[1])==len(proofs)==len(links)
-            and set(links)==all_links and not uncertain and not board.jobs
-            and not re.search(r"keine (?:offenen )?stellen|filter aktiv|suchergebnis",visible(board.source)))))
+    if census is not None and progress is not None:
+        progress['listing'] = census
+    full = not only and census is not None and len(proofs)==len(links)
     return recipe if proofs or saved else None,proofs,full,len(links)
 
 
@@ -434,9 +601,11 @@ def records(conn):
     return {k:json.loads(v) for k,v in conn.execute('SELECT id,data FROM preview_member')}
 
 
-def merge(seed,last,stamp,result=None,error='',blocked=False):
+def merge(seed,last,stamp,result=None,error='',blocked=False,*,inventory_scope=None):
     state = dict(last,seed=seed,attempt=stamp,error=error,current={},delta=None,
                  status='rot' if blocked else 'gelb')
+    state.pop('seen',None)
+    state.pop('inspected',None)
     state.pop('binding',None)
     state.pop('pool_version',None)
     state.pop('portal_hint',None)
@@ -450,6 +619,12 @@ def merge(seed,last,stamp,result=None,error='',blocked=False):
             raise ValueError('invalid recipe')
         state.update(recipe=route,success=stamp,current=observed)
     old = last.get('snapshot')
+    if complete is True and inventory_scope:
+        # An empty board can predate the first recipe. Never compare a new
+        # route against a different or unattributable zero-job observation.
+        prior_scope = last.get('inventory_scope')
+        if prior_scope!=inventory_scope and (prior_scope or not last.get('recipe')):
+            old = None
     if complete is True and old is not None:
         gone = old.keys()-observed.keys()
         new = observed.keys()-old.keys()
@@ -466,6 +641,8 @@ def merge(seed,last,stamp,result=None,error='',blocked=False):
             delta.update(added=len(observed.keys()-old.keys()),missing=len(old.keys()-observed.keys()),
                 changed=sum({**old[i],'member_key':key_for(seed)}!={**observed[i],'member_key':key_for(seed)}
                             for i in observed.keys() & old.keys()))
+        if inventory_scope:
+            state['inventory_scope'] = inventory_scope
         state.update(snapshot=observed,complete_at=stamp,delta=delta,inventory=observed,status='grün')
     else:
         state.update(error='Teilprüfung · kein vollständiger Bestandsvergleich',
@@ -810,7 +987,10 @@ def refresh(conn,rows,status,*,follow=False):
                 progress = {}
                 result = check(s,seed,daily.now().date(),status['model'],previous.get('recipe'),
                                previous=previous,progress=progress)
-                state = merge(seed,previous,daily.now().isoformat(),result)
+                state = merge(seed,previous,daily.now().isoformat(),result,
+                              inventory_scope=progress.get('listing',{}).get('scope'))
+                if 'listing' in progress:
+                    progress['listing']['checked'] = state['attempt']
                 state.update(progress)
                 status['verified'] += sum(bool(ROLE.search(i['title'])) for i in result[1].values())
             except daily.land.ERRORS as exc:
@@ -818,6 +998,10 @@ def refresh(conn,rows,status,*,follow=False):
                 stop,reason = stop_report(exc,s.attempts)
                 state = merge(seed,previous,daily.now().isoformat(),error=reason,blocked=restricted)
                 state['stop'] = stop
+                if 'board_before_stop' in progress:
+                    census,inspected = progress['board_before_stop']
+                    census.update(checked=state['attempt'],detail_stopped=True)
+                    state.update(listing=census,seen=len(census['routes']),inspected=inspected)
                 if isinstance(exc,PortalOnly):
                     state['portal_hint'] = exc.entry
                 if restricted:
@@ -921,7 +1105,7 @@ def project(conn,result,jobs,now):
             active = {}
             if status!='rot' and next_day(state)<=str(now.date()):
                 status,error = 'gelb','Prüfung fällig'
-        if hints and key not in bound and status!='rot':
+        if hints and (key not in bound or current.get((name,place))!=home) and status!='rot':
             active,status,error = {},'gelb','Verzeichniseintrag nicht erneut bestätigt'
         if recipe and not valid_recipe(seed,recipe):
             active,status,error,recipe = {},'rot','Prüfweg ungültig',None
@@ -929,11 +1113,20 @@ def project(conn,result,jobs,now):
                 current_item(v,k,recipe,now.date()) for k,v in active.items())):
             active,status,error = {},'gelb','Erneute Bestätigung erforderlich'
         inventory = state.get('inventory',{})
+        listing = state.get('listing',{})
+        if not isinstance(listing,dict):
+            listing = {}
+        listed = (isinstance(listing.get('routes'),dict) and len(listing['routes'])<=MAX_LISTED
+                  and listing.get('checked')==state['attempt'] and listing.get('day')==str(now.date())
+                  and checked<=now and (status!='rot' or listing.get('detail_stopped'))
+                  and (not hints or current.get((name,place))==home))
         result['sources'].append(dict(id=key,version=1,employer=name,attempt=state['attempt'],
             kind='Verzeichnis',stop=state.get('stop'),ba_refs=state.get('ba_refs',[]),portal_hint=state.get('portal_hint'),office=recipe['board'] if recipe else home,registered=bool(recipe),
             status=status,error=error,success=state.get('success'),complete_at=state.get('complete_at'),
             count=len(active) if active or status=='grün' else None,previous=len(inventory),
             social=sum(bool(ROLE.search(i['title'])) for i in active.values()),
+            listing_at=listing.get('checked'),listed=len(listing['routes']) if listed else None,
+            listing_changes=listing.get('comparison') if listed else None,
             inspected=state.get('inspected'),seen=state.get('seen'),delta=state['delta'] if status=='grün' else None,
             last_items=[dict(number=k[:10],title=i['title'],city=i['city']) for k,i in inventory.items()
                         if k not in active],

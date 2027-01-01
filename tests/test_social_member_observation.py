@@ -308,6 +308,61 @@ class ReadOnlyObservation(TestCase):
         self.assertTrue(check(self.s,(name,PLACE,HOME),TODAY,[])[1])
         self.assertRaises(ValueError,check,self.s,(name.replace('Verein','Verband'),PLACE,HOME),TODAY,[])
 
+    def test_zero_job_baseline_needs_the_same_inventory_scope(self):
+        from src.search_intelligence import social_members as m
+        self.structured()
+        empty = m.merge(SEED,{},'2026-12-30',(None,{},True,0),inventory_scope='one')
+        result = self.read()
+        same = m.merge(SEED,empty,'2026-12-31',result,inventory_scope='one')
+        other = m.merge(SEED,empty,'2026-12-31',result,inventory_scope='another')
+        self.assertEqual(same['delta']['added'],1)
+        self.assertEqual(other['delta'],dict(baseline=True,added=0,changed=0,missing=0))
+
+    def test_uncertain_lists_never_advance_the_comparison(self):
+        self.structured()
+        recipe = self.read()[0]
+        source = self.pages[LIST]
+        self.assertTrue(self.read(recipe)[2])
+        for body in [source.replace('1 Stellenangebote','2 Stellenangebote'),
+                     source.replace('In Hannover','Andere GmbH in Hannover'),
+                     source.replace('<span>','<span hidden>'),
+                     source.replace('<span>','<span data-job-id="abc">'),
+                     source.replace('<span>','<span class="filter">'),
+                     source.replace('<span>','<span onclick="x">'),
+                     source.replace('<span>','<span><span>'),
+                     source.replace('<span>In Hannover</span>','<span>In Hannover</span></div>'),
+                     source.replace('<h1>','<h1 id="dup">').replace('<span>','<span id="dup">'),
+                     source+'<link rel="alternate next" href="/page-2/">',
+                     source+'<button>Weitere Stellen</button>',
+                     source+'<script src="/load.js"></script>',
+                     source+anchor('https://andere.de/stellen/angebot-b/',TITLE),
+                     source+anchor(JOB,'Doppeltes Ziel'),
+                     source+anchor(LIST,'Weitere Stellen'),
+                     source+anchor(LIST,'Stellenangebote')*2,
+                     source+'<div>Nächste Seite</div>']:
+            self.pages[LIST] = body
+            progress = {}
+            result = check(self.s,SEED,TODAY,[],saved=recipe,progress=progress)
+            self.assertFalse(result[2])
+            self.assertNotIn('listing',progress)
+
+    def test_candidate_priority_scoped_bounded_and_rotation_preserved(self):
+        from src.search_intelligence import social_members as m
+        raw = [PORT+'stelle-'+str(i) for i in range(12)]
+        ids = [m.sha256(u.encode()).hexdigest() for u in raw]
+        old = dict(scope='a',routes=dict.fromkeys(ids[:5],'x'),day='2026-12-30')
+        new = dict(scope='a',routes=dict.fromkeys(ids,'x'),day='2026-12-31')
+        state = dict(listing=old,inventory={i:dict(title=TITLE) for i in ids[:2]})
+        self.assertEqual(m.listing_priority(dict(new,scope='b'),state,raw),[])
+        self.assertEqual(m.listing_priority(dict(new,day=old['day']),state,raw),[])
+        priority = m.listing_priority(new,state,raw)
+        self.assertEqual(priority,raw[5:])
+        self.assertEqual(m.window(raw,state,{},priority),raw[:2]+raw[5:7]+raw[2:3])
+        state['listing']=dict(new,pending=ids[7:]+['unseen'])
+        repeat = dict(new,day='2027-01-01')
+        self.assertEqual(m.listing_priority(repeat,state,raw),raw[7:])
+        self.assertEqual(m.listing_priority(repeat,state,raw[:5]),[])
+
     def test_bounded_rotation_rebinds_only_current_candidates(self):
         from src.search_intelligence import social_members as m
         raw=[PORT+'stelle-'+str(i) for i in range(13)]

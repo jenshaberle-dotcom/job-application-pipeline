@@ -159,6 +159,23 @@ and a separately reviewed capacity budget. A partial, missing or failed feed
 keeps the last comparable inventory. Do not infer disappearance from merged
 partial windows. No such additional network route is enabled.
 
+The member reader uses only the already permitted board response for its
+list census. It cross-checks the existing card parser against balanced
+static markup, one heading, the legal link, same-host job links and explicit
+locality labels. Unsupported descriptions, script-driven boards, unexplained
+links, mixed employers, identifier conflicts and pagination withhold list
+completeness. A matching count describes that board only. Unread details
+can still be inactive or ambiguous.
+
+Keep one bounded route-to-title fingerprint map and pending keys per
+member. Bind comparisons to the exact directory seed and recipe. The API
+returns counts and dates, never these planning keys. Retain up to two
+known SOCIAL routes and prioritize up to two changed or newly listed
+routes, then rotate within five slots. Select only from newly observed
+links. Never treat stored fingerprints as navigation targets. An unchanged
+list still requires fresh detail checks. Source posting identity and
+comparable inventory remain separate from route identity.
+
 The frozen offline queues in `tests/test_social_capacity_replay.py` exercise
 the native server's daily entry point after reopening SQLite. Compare both
 releases with identical input digests. In the small queue the ninth visit

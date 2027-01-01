@@ -206,6 +206,7 @@ type ProductPayload = {
     hints:Array<{employer:string;place:string;homepage:string;checked:string;ba_refs?:string[];stage?:string;due?:string|null}>;
     sources:Array<{id:string; employer:string;office:string;success:string|null;due:string|null;status:string;
       kind?:string; ba_refs?:string[]; registered?:boolean; complete_at?:string; seen?:number; inspected?:number; social?:number; portal_hint?:string;
+      listing_at?:string; listed?:number|null; listing_changes?:{new_routes:number;absent_routes:number;changed_labels:number}|null;
       count:number|null;previous:number;error:string;attempt:string;version:number;
       last_items?:Array<{number:string;title:string;city:string}>;
       delta:null|{baseline?:boolean;added:number;changed:number;missing:number}}>;
@@ -888,7 +889,7 @@ function DailySources({daily,select,registry,review}:{review?:boolean;registry:P
     {!!daily.pending && <p role="status">Fällige Prüfwege und Erstprüfungen {daily.pending} · {daily.resume_at?"Fortsetzung ab "+fmt(daily.resume_at):"Prüfung zurückgestellt"}</p>}
     <p>Lokales Qwen · {daily.model?.map(m => m.stage + " " + (m.choice == null ? "ohne gültige Antwort" : "Auswahl " + (m.choice+1) + " von " + m.choices)).join(" · ") || "kein Aufruf"}</p>
     {!!daily.errors?.length && <p role="alert">{daily.errors.join(" · ")}</p>}
-    <p>Nur vollständig geprüfte Listen liefern Änderungen. „Verschwunden“ bezieht sich auf die letzte vollständige Liste. Fehlende Prüfung bleibt offen.</p>
+    <p>Nur vollständig geprüfte Bestände liefern Stellenänderungen. Eine fehlende Adresse belegt keinen Stellenablauf.</p>
     {!daily.sources.length && <p>Noch kein Connector bestätigt.</p>}
     {daily.sources.map(src => <article key={src.id} className="social-sources" style={{overflowWrap:"anywhere"}}>
       <h3><span style={{color:src.status==="grün"?"#70e2bc":src.status==="rot"?"#ff9696":"#fbd079"}}>● {src.status}</span> · {src.employer}</h3>
@@ -896,7 +897,12 @@ function DailySources({daily,select,registry,review}:{review?:boolean;registry:P
       {!!src.ba_refs?.length && <p>BA + Verzeichnis beim Prüfversuch · Arbeitgeberhinweise {src.ba_refs.join(" · ")} · Stellenidentität separat prüfen</p>}
       {src.portal_hint && <p>Karriereseite beobachtet · {src.portal_hint} · Stellenliste und Originale offen</p>}
       <p>Versuch {fmt(src.attempt)} · {src.kind?"Letzte bestätigte Stelle":"Letzter Erfolg"} {fmt(src.success)} · Fällig {src.due ?? "gesperrt"}</p>
-      {src.kind && <p>Letzte vollständige Liste {fmt(src.complete_at)} · erkannte Anzeigen beim letzten Listenabruf {src.seen ?? "offen"} · Details geprüft {src.inspected ?? "offen"} · aktuell für SOCIAL bestätigt {src.social ?? "offen"}</p>}
+      {src.kind && <>
+        <p>Heute vollständig erfasste Liste · {src.listed == null ? "offen" : src.listed+" Einträge"} · zuletzt vollständig erfasst {fmt(src.listing_at)}</p>
+        {src.listing_changes && <p>Listenvergleich · neue Adressen {src.listing_changes.new_routes} · nicht erneut gelistet {src.listing_changes.absent_routes} · geänderte Titel {src.listing_changes.changed_labels}</p>}
+        <p>Beim letzten Versuch · Einträge erkannt {src.seen ?? "offen"} · Details geprüft {src.inspected ?? "offen"} · aktuell für SOCIAL bestätigt {src.social ?? "offen"}</p>
+        <p>Letzter vollständig geprüfter Stellenbestand {fmt(src.complete_at)}</p>
+      </>}
       <p>Aktuell bestätigt {src.count ?? "offen"} · {src.delta?.baseline ? "Erstbestand" : <>Neu {src.delta?.added ?? "–"} · Geändert {src.delta?.changed ?? "–"} · Verschwunden {src.delta?.missing ?? "–"}</>}</p>
       {src.error && <p>{src.error} · Letzter gespeicherter Bestand {src.previous}</p>}
       {!!src.last_items?.length && <details><summary>Letzter Stand · derzeit unbestätigt</summary>

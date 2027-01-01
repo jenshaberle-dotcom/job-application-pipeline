@@ -344,7 +344,12 @@ flowchart LR
     Directory --> Gate[Reader policy and legal identity]
     Gate --> Choices[Allowed root links and corroborating imprint labels]
     Choices --> Model[Local index selection or fallback]
-    Model --> Verify[Verify portal and vacancy]
+    Model --> Board[Verify portal and current board]
+    Board --> Census[Bounded list fingerprints]
+    Census --> Window[Prioritize only current links]
+    Board --> Window
+    Window --> Verify[Check up to five details]
+    Census --> Classic
     Verify --> Recipe[Member recipe and inventory]
     Recipe --> Compare[Compare proof to version and prior observations]
     Registry --> Compare

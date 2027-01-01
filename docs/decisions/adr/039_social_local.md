@@ -98,4 +98,10 @@ twenty member reservations in at most ten paced pairs. A reservation persists
 before network I/O. The change concerns internal throughput only. Keep the BA
 pass, four Land batches, individual site protections and the offline access pilot
 unchanged. A separate capacity and permission decision is required for any
-future bulk inventory. See the [capacity analysis](../../current/architecture.md).
+future bulk inventory.
+
+Keep observed link membership, active posting evidence and comparable
+inventory separate. The Preview can compare fingerprints on two complete
+static boards in the same scope to choose details. It cannot infer job
+turnover or reuse stale job proof from the comparison. This consumes no
+additional responses and does not authorize a feed or a new host. See the [capacity analysis](../../current/architecture.md).
