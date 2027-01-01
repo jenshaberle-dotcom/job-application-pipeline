@@ -56,6 +56,11 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(result['audit'][0]['access'],'not_tested')
         self.assertFalse(result['audit'][0]['registered'])
         self.assertEqual(result['planning']['indices'],{'check_existing_scheduler':[0]})
+        graph = result['source_graph']
+        self.assertEqual(graph['audit_overlap'], {'controls':1, 'same_hostname':1, 'exact_link':0})
+        self.assertNotIn('audit', graph['publisher_groups'])
+        self.assertEqual(graph['represented_groups'], 1)
+        self.assertNotIn('https:', json.dumps(graph))
         (dest/'extra').touch()
         self.assertRaises(ValueError,replay.stage,folder,dest)
 

@@ -13,6 +13,7 @@ import tempfile
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts import social_source_graph
 from src.search_intelligence import social_atlas as atlas, social_registry as registry
 from src.search_intelligence import social_daily as daily, social_market as market, social_members as members
 
@@ -327,6 +328,7 @@ def inspect(db, staged, frozen, overlay, report):
     historical = registry.projection(db,frozen,summary,now)
     cases = portal_cases(frozen,historical,current,summary,now)
     return dict(schema=1,manifest=atlas.MANIFEST,day=str(now.date()),frozen_version=historical['version'],
+                source_graph=social_source_graph.inspect(db,staged,frozen,historical,live,now),
                 comparison=reconcile(frozen,historical,overlay,report['group_summary']),
                 planning=planning(live,current,summary,now),capacity=capacity(len(live['groups'])),
                 alternative=alternative(staged,frozen,historical,live,summary),

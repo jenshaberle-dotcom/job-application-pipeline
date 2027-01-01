@@ -554,6 +554,25 @@ The offline comparison separates the installed day from independently checked
 directory evidence. Report availability of shared capacity as unknown until
 all other authorized activity is reconciled. No local count grants permission.
 
+### Inverse source discovery
+
+Run the offline registry replay with `--inspect-preview`. Its `source_graph`
+groups observed addresses by publisher, role and domain before comparing
+them with the separate portal controls. Measure the whole frozen pool and
+groups without a literal separately. Preserve the original source token,
+employer, place, date and lineage. A facility, its operator, a regional
+Census site, a publisher office and a delegated ATS are distinct. Channels
+may share ancestry. Never transfer a URL by name or domain overlap alone.
+Record publisher release and observation time separately when available.
+Group mirrors by provenance family. Keep funding, operation, membership,
+website links and hiring delegation separate. Only explicit observations
+create edges. Report unresolved name overlaps separately from URL gains.
+
+Keep the group indices private. Historical leads cannot activate a source,
+open a page, extend visit budgets or change the release pin. Report fresh
+navigation, independent identity, current jobs, registration and complete
+repeats separately. A matching hostname does not establish portal recall.
+
 ### Separate identity evidence and operational status · 2027-01-01
 
 K3-R direct employer trial. Exercise the alternative identity chain in
