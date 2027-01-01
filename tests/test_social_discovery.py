@@ -47,6 +47,7 @@ class DiscoveryTests(TestCase):
             return url,'<link rel="canonical" href="'+url+'">'+self.pages[url]
         self.enterContext(patch.object(d.Reader,'read',side_effect=read))
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_both_dispatches_persist_verified_parent_only(self):
         proof=research_selected('ref',self.signal,[])[2]
         self.assertEqual(proof['ranked'],0)
@@ -138,6 +139,7 @@ class DiscoveryTests(TestCase):
         response.status = 200
         response.read.return_value = json.dumps({'response':json.dumps(obj)}).encode()
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_dispatch_public_query_choice_and_privacy(self):
         signal = self.no_route()
         self.reply({'index':1})
@@ -155,6 +157,7 @@ class DiscoveryTests(TestCase):
         self.assertEqual(ev['disposition'],d.REVIEW)
         self.assertIsNone(ev['verification'])
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_acquisition_persists_attempts_separately_from_results(self):
         signal=self.no_route()
         self.reply({'index':0})
@@ -286,6 +289,7 @@ class DiscoveryTests(TestCase):
                 else:
                     self.assertIn(self.board,self.urls)
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_no_provider_in_runtime(self):
         signal = self.no_route()
         with patch.object(d.Session,'search',None):
@@ -295,6 +299,7 @@ class DiscoveryTests(TestCase):
         self.assertEqual(self.urls,['https://www.arbeitsagentur.de/robots.txt',self.ba])
         self.local.assert_not_called()
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_blind_portal_join_distinguishes_provider_filter_and_model(self):
         from src.search_intelligence.social_benchmark import field_case,field_totals
         signal = self.no_route()
@@ -325,6 +330,7 @@ class DiscoveryTests(TestCase):
         with self.assertRaises(ValueError):
             field_case('other',proof,expected_portal=self.board)
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_model_focus_uses_only_observed_profession_with_same_budget(self):
         signal = self.no_route(title='Beratung Jugendhilfe Sozialarbeit (m/w/d)')
         self.reply({'index':2})
@@ -335,6 +341,7 @@ class DiscoveryTests(TestCase):
         self.assertNotRegex(str(self.urls),'PRIVATE|SECRET|forged')
         self.assertEqual(self.local.call_count,1)
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_incomplete_field_measurements_stay_unknown(self):
         from src.search_intelligence.social_benchmark import field_case
         signal = self.no_route()

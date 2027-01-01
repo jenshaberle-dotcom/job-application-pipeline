@@ -126,3 +126,13 @@ Separate daily source integrity from reproducibility of the entire audit.
 Seal new observations at the member check and retain the original global
 comparison. Neither a version change elsewhere nor a local fingerprint
 can refresh a source or authorize a request.
+
+### Publisher hold · 2027-01-01
+
+The public BA terms restrict automated retrieval. Registration of a client
+or successful HTTP responses do not establish a separate grant. Withhold
+BA automation at both dispatch paths and preserve local history under the
+[SOCIAL contract](../../current/SOCIAL.md). Avoid replacing a stored cursor
+with a synthetic empty search. Earlier action tokens cannot refresh the
+record. Independently authorized source checks continue on their existing
+schedule. No rights, capacity or network scope transfer between publishers.

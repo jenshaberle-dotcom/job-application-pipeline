@@ -978,7 +978,8 @@ def refresh(conn,rows,status,*,follow=False):
     states = records(conn)
     day = str(daily.now().date())
     eligible,held,fresh,known,retry = plan(rows,states,day,status.get('member_queue',()))
-    links = sensor_links(conn,rows,daily.now())
+    from . import social_transport
+    links = sensor_links(conn,rows,daily.now()) if social_transport.ba_authorized() else {}
     remaining = usage(states,day)['remaining']
     if not remaining or type(status.get('batches',1))!=int or not 1<=status.get('batches',1)<=MEMBER_BATCHES:
         status['member_batch'] = 0
@@ -1044,7 +1045,7 @@ def refresh(conn,rows,status,*,follow=False):
             status['errors'].append(seed[0]+' · '+state['error'])
         state.update(visit=visit,ba_refs=refs)
         runs.append(dict(requests=requests,reused=visit=='recheck',id=k,ba_refs=refs))
-        agreement = search_agreement(conn,rows,k,state,daily.now())
+        agreement = search_agreement(conn,rows,k,state,daily.now()) if social_transport.ba_authorized() else []
         if agreement:
             runs[-1]['portal_comparison'] = agreement
         with conn:

@@ -3,9 +3,16 @@
 [Scope](SOCIAL.md) governs. This view describes the intended product path.
 Freeze-II and employer-specific restrictions still apply.
 
+**BA access suspended from 2027-01-01.** The [publisher hold](SOCIAL.md)
+takes precedence over every BA-related procedure below. Preserve historical
+observations locally. Exercise BA flow only in offline tests. No publisher
+probe, market rotation, priority, signed action or live recheck is permitted
+without separate, documented rights and technical review. Independent directory
+and Land checks retain their own gates and limits.
+
 ```mermaid
 flowchart TD
-    Market[Bounded public BA pages] --> Store[Local deduplicated hints]
+    Market[Offline BA fixtures only] --> Store[Local deduplicated hints]
     Store --> UIHints[Classic list and acquisition counts]
     Store --> BA[Public BA fields and observed links]
     BA --> Query[Bounded query variants]
@@ -32,7 +39,7 @@ flowchart TD
     Esc -->|Unavailable or unresolved| Manual[User initiated public search]
 ```
 
-## BA market intake (A7)
+## BA market intake (A7) · suspended
 
 Collect public employment hints independently of personal preferences. Use
 fixed SOCIAL terms and overlapping search circles around Hannover (50 km),
@@ -104,7 +111,7 @@ and recheck its exact public parent destination. Never pass a client URL to a
 shell. Do not load the restricted frame in the automatic reader. Mark the manual
 handoff clearly and keep it out of successful original counts.
 
-### Publisher-only observation QA
+### Publisher-only observation QA · offline only
 
 The unshipped `scripts/social_ba_publisher.py` nominates up to five distinct
 employer labels from pending BA records in a read-only transaction. Require

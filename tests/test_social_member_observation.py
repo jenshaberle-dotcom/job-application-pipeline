@@ -409,6 +409,7 @@ class Rotation(TestCase):
             self.view=daily.project(c,[])
             return status
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_blocked_priority_lead_does_not_displace_independent_discovery(self):
         eligible,_,order,_,_=self.m.plan(self.rows,{},str(self.clock.return_value.date()))
         links={order[-1]:['X'],order[-2]:['Y']}
@@ -436,6 +437,7 @@ class Rotation(TestCase):
         self.assertEqual(schedule([],fresh,[],links,1,(0,8)),[])
         self.assertEqual(fresh,['single','left','right','many'])
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_ranked_blocked_first_visit_is_not_replayed_on_reopen(self):
         eligible,_,order,_,_=self.m.plan(self.rows,{},str(self.clock.return_value.date()))
         links={order[1]:['x'],order[-2]:['a','b'],order[-1]:['c','d','e']}
@@ -517,12 +519,12 @@ class Rotation(TestCase):
         self.assertEqual(len(set(self.called)),20)
         self.assertEqual(batch['member_usage'],dict(reserved=20,remaining=0,limit=20,discovery=20,recheck=0))
         self.assertEqual([self.m.key_for(x) for x in self.called[2:]],remainder[:18])
-        self.ba.assert_called_once()
+        self.ba.assert_not_called()
         self.land.assert_called_once()
         self.assertEqual(self.view['coverage']['open'],9)
         day2=self.batch(1440)
         self.assertEqual([self.m.key_for(x) for x in self.called[-2:]],remainder[18:20])
-        self.assertEqual(self.ba.call_count,2)
+        self.ba.assert_not_called()
         self.assertEqual(day2['pending'],12)
         self.batch(6)
         self.assertEqual(self.called.count(self.called[0]),1)
@@ -627,7 +629,7 @@ class Rotation(TestCase):
             c.commit()
         third=self.batch(6)
         self.assertEqual(third['batches'],3)
-        self.ba.assert_called_once()
+        self.ba.assert_not_called()
         self.assertEqual(len(set(self.called)),4)
 
     def test_interruption_before_land_keeps_reserved_source(self):
@@ -643,12 +645,12 @@ class Rotation(TestCase):
             with patch.object(daily,'collect_members',side_effect=pause):
                 self.assertIsNone(daily.cycle(c,stop))
         self.assertEqual(len(self.called),2)
-        self.ba.assert_called_once()
+        self.ba.assert_not_called()
         self.land.assert_not_called()
         self.batch(1)
         self.assertEqual(len(self.called),2)
         self.land.assert_called_once()
-        self.ba.assert_called_once()
+        self.ba.assert_not_called()
 
 
 class EmployerEvidence(TestCase):
@@ -720,6 +722,7 @@ class EmployerEvidence(TestCase):
         self.assertFalse(self.m.plan({('Anderer Verein e. V.',PLACE):HOME},
                                      {self.m.key_for(SEED):last},str(TODAY))[2])
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_only_fresh_consistent_refs_influence_the_actual_linked_slot(self):
         from threading import Event
         rows={('Test '+str(i)+' e. V.',PLACE):'https://test-'+str(i)+'.de/' for i in range(6)}
@@ -742,6 +745,7 @@ class EmployerEvidence(TestCase):
         self.assertEqual([r['ba_refs'] for r in result['member_runs']],[['three','two'],[]])
         self.assertEqual(result['member_queue'][0],order[0])
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_observed_signal_changes_priority_but_is_never_a_vacancy_or_url(self):
         rows={('Test '+str(i)+' e. V.',PLACE):'https://test-'+str(i)+'.de/' for i in range(6)}
         eligible,_,order,_,_=self.m.plan(rows,{},str(TODAY))

@@ -8,7 +8,7 @@ from .social_census import import_preview
 from .social_direct import find_direct
 from .social_portal import Portal, Signal
 from .social_preview import save_direct, save_review, save_ba_fields
-from . import social_market
+from . import social_market, social_transport
 from .social_market import collect as ba_signals
 
 # Independently reviewed public listings. The regional association and the
@@ -45,7 +45,12 @@ def acquire(conn, archive, publish, *, regional=True, session=None, continuation
     linked_budget = 5
     ats_attempted = False
     started = now()
-    cursor = social_market.resume(conn)
+    enabled = social_transport.ba_authorized()
+    if not enabled:
+        if continuation:
+            raise RotationComplete('BA automation withheld')
+        state['ba_withheld'] = True
+    cursor = social_market.resume(conn) if enabled else None
     if continuation and not (cursor.get('done') or cursor['next']):
         raise RotationComplete('No unfinished BA rotation')
     market = state['market'] = dict(continuation=continuation)
@@ -57,20 +62,21 @@ def acquire(conn, archive, publish, *, regional=True, session=None, continuation
         market['stored'] = len(jobs)
         market['open'] = sum(row['origin']=='BA' and row['product_readiness_status']=='review' for row in jobs)
         market['originals'] = sum(bool(row.get('source_url')) for row in jobs)
-        social_market.checkpoint(conn,cursor,market,now())
+        if enabled:
+            social_market.checkpoint(conn,cursor,market,now())
         return report('Ende', 'partial' if state['issues'] else 'done')
 
-    report('BA')
-    try:
-        # Same public client identifier as src.config, without dotenv in desktop.
-        signals = ba_signals(os.getenv('BA_API_KEY', 'jobboerse-jobsuche'),
-                             cursor=cursor,stats=market,progress=report)
-        if market.get('errors'):
+    signals = []
+    if enabled:
+        report('BA')
+        try:
+            signals = ba_signals(os.getenv('BA_API_KEY', 'jobboerse-jobsuche'),
+                                 cursor=cursor,stats=market,progress=report)
+            if market.get('errors'):
+                state['issues'].append('BA')
+        except SOURCE_ERRORS:
+            market.update(stopped=True,errors=1)
             state['issues'].append('BA')
-    except SOURCE_ERRORS:
-        signals = []
-        market.update(stopped=True,errors=1)
-        state['issues'].append('BA')
     captured = []
     seen = set()
     attempts = 0
@@ -83,12 +89,13 @@ def acquire(conn, archive, publish, *, regional=True, session=None, continuation
         seen.add(ref)
         captured.append((ref,signal))
     state['ba'] = len(captured)
-    work = social_market.store(conn,captured,now(),market)
+    work = social_market.store(conn,captured,now(),market) if enabled else []
     market['unique'] = len(captured)
     market['attempted'] = 0
     if continuation:
         return finish()
-    social_market.checkpoint(conn,cursor,market,now())
+    if enabled:
+        social_market.checkpoint(conn,cursor,market,now())
     if market.get('pages'):
         report('BA · Hinweise gespeichert')
     try:
@@ -232,9 +239,10 @@ def acquire(conn, archive, publish, *, regional=True, session=None, continuation
                 social_agency.save(conn, agency)
 
     if regional:
-        report('Land · BA-Abgleich')
+        report('Land · BA-Abgleich' if enabled else 'Land')
         comparable = [] if market.get('stopped') else work
-        problems.extend(social_regional.correlate(schools,comparable))
+        if enabled:
+            problems.extend(social_regional.correlate(schools,comparable))
         if 'BA' in state['issues']:
             problems.append('BA nicht verfügbar')
         social_regional.persist(conn, schools, problems, now(), len(comparable), rotation['cursor'])

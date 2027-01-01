@@ -49,6 +49,7 @@ class PublicLinkTests(TestCase):
         self.job['identifier']['value']='other'
         self.assertIsNone(self.lookup())
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_review_reopen_and_expiry(self):
         db=sqlite3.connect(':memory:')
         self.addCleanup(db.close)

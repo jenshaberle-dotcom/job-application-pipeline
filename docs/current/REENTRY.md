@@ -19,6 +19,16 @@
    inputs. Its pending status and old PR numbers are not current state. Verify
    the actual checkout. No installed version, imported census or live success is assumed.
 
+## Source hold · 2027-01-01
+
+Check the [BA hold](SOCIAL.md) before any rehearsal. No BA automation,
+including publisher probes, even when a client key is present. Run
+`tests/test_social_ba_hold.py` via unittest discovery and the independent
+directory baseline and repeat in `tests/test_social_local_tls.py`.
+Verify no HTTP dispatch, no cursor updates, historical labels and intact
+user state. Check current aggregate member reservations and site permissions
+separately. A calendar change or BA suspension adds no authorization.
+
 ## V2 session handoff
 
 Resume [priorities](../planning/active/roadmap.md) in the existing single writer.

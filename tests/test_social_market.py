@@ -26,6 +26,7 @@ class MarketTests(TestCase):
         self.cursor=m.resume(self.db)
         self.stats={}
 
+    @patch.object(t, 'ba_authorized', new=lambda: True)  # Offline response fixtures
     def run_market(self,read):
         self.stats={}
         with patch.object(m,'read_page',side_effect=read):
@@ -248,6 +249,7 @@ class MarketTests(TestCase):
             acquire(self.db,None,lambda _:None,continuation=True)
         blocked.assert_not_called()
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_followup_inserts_once_without_changing_prior_observation(self):
         from src.search_intelligence import social_fit, social_search
         sig=m.classify(row(),'Sozialarbeit','Hannover',1)
@@ -272,6 +274,7 @@ class MarketTests(TestCase):
         self.assertEqual([(j['local_key'],j['local_facts']['review']) for j in jobs if j['local_facts']['note']],
                          [(job['local_key'],'interesting')])
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_http_continue_is_bodyless_local_and_rate_limited(self):
         from http.client import HTTPResponse
         from socket import create_connection

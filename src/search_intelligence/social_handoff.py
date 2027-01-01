@@ -22,7 +22,7 @@ def current(job):
 def destinations(job):
     state = job['research_state']
     level = state['verification']
-    if not current(job):
+    if job.get('ba_historical') or not current(job):
         return {}
     if level == discovery.ORIGINAL and job.get('source_url') and job['product_readiness_status']=='exact_match':
         return {'original':job['source_url']}

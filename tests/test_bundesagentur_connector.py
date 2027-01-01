@@ -18,6 +18,8 @@ def _profile() -> SearchProfile:
     )
 
 
+@patch('src.connectors.bundesagentur.source_access_qualification',
+       new=lambda _: Mock(automation_authorized=True))  # Simulated publisher grant, mocked HTTP
 def test_bundesagentur_uses_current_v6_search_endpoint_and_accepts_referenznummer() -> None:
     response = Mock()
     response.url = (
@@ -48,6 +50,8 @@ def test_bundesagentur_uses_current_v6_search_endpoint_and_accepts_referenznumme
     assert request_url == response.url
 
 
+@patch('src.connectors.bundesagentur.source_access_qualification',
+       new=lambda _: Mock(automation_authorized=True))  # Simulated publisher grant, mocked HTTP
 def test_bundesagentur_keeps_refnr_compatibility_in_payload_shape() -> None:
     response = Mock()
     response.url = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs"
@@ -71,6 +75,8 @@ def test_bundesagentur_keeps_refnr_compatibility_in_payload_shape() -> None:
 
 
 
+@patch('src.connectors.bundesagentur.source_access_qualification',
+       new=lambda _: Mock(automation_authorized=True))  # Simulated publisher grant, mocked HTTP
 def test_bundesagentur_pages_until_short_page_and_deduplicates() -> None:
     profile = SearchProfile(
         id=1,
@@ -118,6 +124,8 @@ def test_bundesagentur_pages_until_short_page_and_deduplicates() -> None:
     assert request_url == page1.url
 
 
+@patch('src.connectors.bundesagentur.source_access_qualification',
+       new=lambda _: Mock(automation_authorized=True))  # Simulated publisher grant, mocked HTTP
 def test_bundesagentur_pagination_is_bounded_by_connector_cap() -> None:
     profile = SearchProfile(
         id=1,
@@ -153,6 +161,8 @@ def test_bundesagentur_pagination_is_bounded_by_connector_cap() -> None:
 
 
 
+@patch('src.connectors.bundesagentur.source_access_qualification',
+       new=lambda _: Mock(automation_authorized=True))  # Simulated publisher grant, mocked HTTP
 def test_bundesagentur_maps_current_v6_ergebnisliste_to_canonical_bronze_contract() -> None:
     response = Mock()
     response.url = (
@@ -196,3 +206,11 @@ def test_bundesagentur_maps_current_v6_ergebnisliste_to_canonical_bronze_contrac
         {"ort": "Hannover", "plz": "30159"}
     ]
     assert record.raw_data["job"]["aktuelleVeroeffentlichungsdatum"] == "2026-09-16"
+
+
+def test_ba_configuration_cannot_grant_access() -> None:
+    from unittest import TestCase
+    with patch('src.connectors.bundesagentur.requests.get') as get:
+        with TestCase().assertRaises(PermissionError):
+            BundesagenturConnector().fetch_jobs(_profile(), SearchTerm("Fixture"))
+        get.assert_not_called()

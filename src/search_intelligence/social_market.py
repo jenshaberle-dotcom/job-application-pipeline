@@ -132,6 +132,8 @@ def read_page(reader, key, term, town, page):
 
 
 def collect(key, *, cursor, stats, progress):
+    from . import social_transport
+    social_transport.require_ba()
     offset = cursor['offset']
     done = set(cursor.get('done',[]))
     pending = deque(ROUTES[tag] for tag in cursor['next'])

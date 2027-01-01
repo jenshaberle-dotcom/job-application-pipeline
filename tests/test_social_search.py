@@ -7,6 +7,7 @@ from src.search_intelligence import social_search as search
 from src.search_intelligence.social_preview import preview_payload, save_review
 
 
+@patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
 class SearchTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(':memory:')

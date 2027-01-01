@@ -14,6 +14,7 @@ from src.search_intelligence.social_direct import Evidence
 import test_social_discovery
 
 
+@patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
 class HandoffTests(TestCase):
     def setUp(self):
         self.f = test_social_discovery.DiscoveryTests()

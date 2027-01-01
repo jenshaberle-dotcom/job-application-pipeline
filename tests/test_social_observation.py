@@ -16,6 +16,8 @@ from src.search_intelligence.social_research import Signal
 
 class ObservationTests(TestCase):
     def setUp(self):
+        # This synthetic fixture also issues its historical token during setup.
+        self.enterContext(patch('src.search_intelligence.social_transport.ba_authorized', return_value=True))
         f=self.f=test_social_documents.DocumentTests()
         f.signal=Signal('Bildungszentrum Nord GmbH','Beratung Schule','Hannover')
         f.setUp()

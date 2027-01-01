@@ -15,6 +15,7 @@ from src.search_intelligence.social_preview import preview_payload, save_direct,
 from src.search_intelligence.social_research import Signal
 
 
+@patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
 class RecheckTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

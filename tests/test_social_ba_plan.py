@@ -38,6 +38,7 @@ def lead(ref, name=NAME, town='Hannover', postal='30165', title='Sozialarbeit', 
     return ref,ba.Signal(name,title,town,sensor_fields=tuple(fields.items()))
 
 
+@patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
 class PriorityPlan(TestCase):
     def setUp(self):
         root=self.enterContext(TemporaryDirectory(prefix='JAP-Social-QA-'))

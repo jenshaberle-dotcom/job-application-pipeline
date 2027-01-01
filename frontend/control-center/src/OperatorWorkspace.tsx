@@ -25,6 +25,7 @@ type Job = {
   actions?: Record<string,string>;
   public_query?: string;
   ba_partner?: boolean;
+  ba_historical?: boolean;
   public_brief?: { Arbeitgeber: string; Stelle: string; Ort: string; BA: string };
   research_state?: { kind:string; verification?:string; obstacle?:string; disposition:string; blocked_hop?:string; profile_home_missing?:boolean };
   recheck?: { key: string; version: string };
@@ -194,7 +195,7 @@ type ProductPayload = {
     application_ready_count: number;
   };
   daily?: {
-    ba_plan?:BAPlan;
+    ba_plan?:BAPlan; ba_withheld?:boolean;
     start?:string; end?:string; phase?:string; due:string; errors?:string[];
     ba_baseline?:boolean; member_baseline?:boolean; ba?:number; new_ba?:number; members?:number; new_members?:number; reused?:number; deferred?:number;
     member_usage?:{reserved:number;limit:number;discovery:number;recheck:number};
@@ -222,6 +223,7 @@ type ProductPayload = {
   census_summary?: {details:number; entries:number; excluded:number; originals:number; unresolved:number};
   census_health?: Array<{employer:string; status:string; message:string; url:string; checked:string; inspected:number}>;
   registry_review?: boolean;
+  ba_withheld?: boolean;
   local_profile?: Record<string,string>;
   job_readiness: Job[];
   top_jobs: Job[];
@@ -795,6 +797,7 @@ function signedPath(job:Job, action:string) {
 
 function VacancyAction({job}:{job:Job}) {
   const state = job.research_state;
+  if (job.ba_historical) return <p>{job.source_warning}</p>;
   const verified = state?.verification === "ORIGINAL_VERIFIED" && job.source_url;
   const original = verified && signedPath(job,"original");
   const ba = !verified && job.origin === "BA" && job.product_readiness_status === "review"
@@ -876,7 +879,7 @@ function DailySources({daily,select,registry,review}:{review?:boolean;registry:P
     {daily.ba_plan && <BAPriorities plan={daily.ba_plan} select={select}/>}
     <p>Start {fmt(daily.start)} · {daily.end ? "Ende " + fmt(daily.end) : "Lauf ohne Abschluss · " + (daily.phase || "offen")}
       {" · "}Nächster Tageslauf {daily.due} {review ? "nur im Standardmodus." : "bei geöffneter App, sonst beim nächsten Start."}</p>
-    <p>BA-Hinweise {daily.ba ?? "offen"} · {daily.ba_baseline ? "Erstbestand" : "neu " + (daily.new_ba ?? "offen")} · Verzeichniseinträge {daily.members ?? "offen"}
+    <p>{daily.ba_withheld ? "BA-Abruf gesperrt" : <>BA-Hinweise {daily.ba ?? "offen"} · {daily.ba_baseline ? "Erstbestand" : "neu " + (daily.new_ba ?? "offen")}</>} · Verzeichniseinträge {daily.members ?? "offen"}
       {" · "}{daily.member_baseline ? "Erstbestand" + (daily.new_members ? " · danach neu " + daily.new_members : "") : "neu " + (daily.new_members ?? "offen")} · Land · Wiederverwendete Wege {daily.reused ?? "offen"} · Zurückgestellt {daily.deferred ?? "offen"}</p>
     {daily.member_runs && <p>Verzeichnis · Kandidaten {daily.member_eligible} · Prüfversuche {daily.member_runs.length} · wiederverwendet {daily.member_runs.filter(run=>run.reused).length}
       {" · "}HTTP-Abrufe der Arbeitgeberseiten {daily.member_runs.reduce((n,run)=>n+run.requests,0)}</p>}
@@ -885,7 +888,7 @@ function DailySources({daily,select,registry,review}:{review?:boolean;registry:P
       {" · "}Auch abgebrochene Versuche zählen.</p>}
     {coverage && <p>Verzeichnis · Ungesehen {coverage.unseen} · Offen {coverage.open} · Geprüft ohne Rezept {coverage.checked}
       {" · "}Gesperrt {coverage.blocked} · Registriert {coverage.registered} · Außerhalb der Auswahl {coverage.excluded}</p>}
-    {daily.member_overlap != null && <p>BA + Verzeichnis · {daily.member_overlap} Arbeitgeber mit übereinstimmendem Namen, Ort und PLZ.
+    {!daily.ba_withheld && daily.member_overlap != null && <p>BA + Verzeichnis · {daily.member_overlap} Arbeitgeber mit übereinstimmendem Namen, Ort und PLZ.
       {" "}Der Abgleich bestätigt keine einzelne Stelle.</p>}
     {daily.member_due != null && <p>Verzeichnis · Fällige registrierte Prüfwege {daily.member_due}
       {" · "}Offene Erst- und Folgeprüfungen ohne Rezept {daily.member_waiting}</p>}
@@ -945,7 +948,7 @@ function PublicResearch({job, checking}:{job:Job; checking:boolean}) {
 
 function ResearchActions({job}:{job:Job}) {
   const state = job.research_state;
-  if (!state) return null;
+  if (!state || job.ba_historical) return null;
   const label = (v?:string) => v ? (researchLabels[v] || v) : "offen";
   const fresh = currentCheck(job);
   function link(action:string, text:string) {
@@ -1110,7 +1113,8 @@ function Jobs({
     <header className="ow-page-header">
       <div>
         {socialPreview ? <><span>JAP Classic Preview · Hannover und Schaumburg</span><h1>SOCIAL · Stellenprüfung</h1>
-        {payload.registry_review ? <p>Lokaler Prüfmodus · Nur gespeicherte Daten. Keine Live-Aktualisierung, keine externen Links. Änderungen sind gesperrt.</p> : <p>Gespeicherter Stand. Wenn das Original fehlt, lässt sich eine verfügbare BA-Anzeige öffnen. Offene und ausgeschlossene Hinweise bleiben zur Prüfung sichtbar.</p>}</> : <><span>Review surface</span>
+        {payload.registry_review ? <p>Lokaler Prüfmodus · Nur gespeicherte Daten. Keine Live-Aktualisierung, keine externen Links. Änderungen sind gesperrt.</p> : <p>Gespeicherter Stand. Offene und ausgeschlossene Hinweise bleiben zur Prüfung sichtbar.</p>}
+        {payload.ba_withheld && <p role="status">BA-Hinweise sind historisch. Die Nutzungsberechtigung ist ungeklärt. Automatische BA-Abrufe und Nachprüfungen sind gesperrt.</p>}</> : <><span>Review surface</span>
         <h1>All Jobs</h1>
         <p>
           Current employer-origin vacancies only. Market sensors and historical jobs remain auditable outside this review list.
@@ -1143,10 +1147,10 @@ function Jobs({
         <button type="button" onClick={()=>setBAFocus(undefined)}>Gruppenfilter aufheben</button>
       </div>}
       <details className="social-sources">
-        <summary>Quellenstatus · BA {payload.ba_market ? payload.ba_market.errors + " Fehler" : "offen"} · Land {payload.regional_health ? payload.regional_health.errors.length === 1 ? "1 Hinweis" : payload.regional_health.errors.length + " Hinweise" : "offen"} · Census {payload.census_health?.length || 0} Arbeitgeber</summary>
+        <summary>Quellenstatus · BA {payload.ba_withheld ? "gesperrt" : payload.ba_market ? payload.ba_market.errors + " Fehler" : "offen"} · Land {payload.regional_health ? payload.regional_health.errors.length === 1 ? "1 Hinweis" : payload.regional_health.errors.length + " Hinweise" : "offen"} · Census {payload.census_health?.length || 0} Arbeitgeber</summary>
         <p>Letzte Läufe je Quelle, unabhängig von den Listenfiltern. Die Zahlen können sich überschneiden.</p>
         {payload.ba_market?.pages && <details className="ow-ba-market">
-          <summary>BA-Markt · {payload.ba_market.unique} eindeutige Hinweise · {payload.ba_market.inserted} neu · {payload.ba_market.pages.length} Seitenanfragen · {payload.ba_market.errors} Fehler</summary>
+          <summary>BA-Markt {payload.ba_withheld && "(historisch)"} · {payload.ba_market.unique} eindeutige Hinweise · {payload.ba_market.inserted} neu · {payload.ba_market.pages.length} Seitenanfragen · {payload.ba_market.errors} Fehler</summary>
           {(() => {
             const m = payload.ba_market;
             return <>
@@ -1190,7 +1194,7 @@ function Jobs({
       </details>
     </>}
     {section!=="daily" && <>
-    {socialPreview && !payload.registry_review && payload.ba_market && (payload.ba_market.remaining ?? payload.ba_market.pending) > 0 &&
+    {socialPreview && !payload.registry_review && !payload.ba_withheld && payload.ba_market && (payload.ba_market.remaining ?? payload.ba_market.pending) > 0 &&
       <section style={{padding:"10px 16px",background:"#10283b",color:"#fff",borderRadius:10}}>
         <button type="button" disabled={checking} onClick={onContinue}>BA-Suche fortsetzen</button>{" "}
         {payload.ba_market.remaining != null && <span>{payload.ba_market.remaining} offene Kombinationen aus Suchbegriff und Ort · </span>}
@@ -1312,7 +1316,7 @@ function Jobs({
             ].filter(Boolean).join(" ")}
             onClick={() => { setActiveKey(job.recheck?.key); onSelectJob(job.silver_job_id); }}
           >
-            {socialPreview ? <><strong>{job.origin}</strong><span>{socialStatus(job) === "original" ? "Bestätigt" : socialStatus(job) === "excluded" ? "Ausgeschlossen" : "Offen"}</span></> : <>
+            {socialPreview ? <><strong>{job.origin === "BA" && payload.ba_withheld ? "BA · historisch" : job.origin}</strong><span>{socialStatus(job) === "original" ? "Bestätigt" : socialStatus(job) === "excluded" ? "Ausgeschlossen" : "Offen"}</span></> : <>
             <strong title={affinityDisplayTitle(job)}>{scoreText(affinityDisplayScore(job))}{affinityScore(job) == null && affinityDisplayScore(job) != null ? "*" : ""}</strong>
             <Status value={job.review_label?.label || "unreviewed"} /></>}
 
@@ -1370,12 +1374,12 @@ function Jobs({
             setActiveKey(selected.recheck?.key);
             onRecheck(selected);
           }}>{currentCheck(selected) ? "Diese Stelle nachprüfen" : "Stelle erneut prüfen"}</button>}
-          <p>{selected.review_reason}</p>
+          <p>{selected.ba_historical && "Früherer Vermerk · "}{selected.review_reason}</p>
           {!payload.registry_review && <ResearchActions job={selected}/>}
           {!payload.registry_review && <PublicResearch job={selected} checking={checking}/>}
           {selected.source_details && <details key={selected.local_key + "-sources"}>
             <summary>Quellenangaben vergleichen</summary>
-            <p>{selected.source_warning} · Stand siehe letzte Prüfung</p>
+            {!selected.ba_historical && <p>{selected.source_warning} · Stand siehe letzte Prüfung</p>}
             {Object.entries(selected.source_details).map(([source,fields]) => <section key={source}>
               <b>{source}</b>
               {Object.entries(fields).map(([key,value]) => <p key={key}>{key.replace("_"," ")}: {value}</p>)}
@@ -1898,7 +1902,7 @@ export default function OperatorWorkspace() {
     let active = true;
     setChecking(true);
     let loadedMarket = false;
-    setNotice("BA-Markt wird geladen …");
+    setNotice(payload?.ba_withheld ? "Census und Land werden geprüft …" : "BA-Markt wird geladen …");
     const timer = window.setInterval(async () => {
       try {
         const result = await (await fetch(url, { cache: "no-store" })).json();
@@ -1907,7 +1911,7 @@ export default function OperatorWorkspace() {
             loadedMarket = true;
             void refresh();
           }
-          setNotice(result.phase + " | BA " + (result.market?.unique ?? result.ba) + (continuation ? "" : " | Census " + result.census + " | Land " + (result.regional ?? "…")) +
+          setNotice(result.phase + (result.ba_withheld ? " | BA gesperrt" : " | BA " + (result.market?.unique ?? result.ba)) + (continuation ? "" : " | Census " + result.census + " | Land " + (result.regional ?? "…")) +
             " | " + Math.floor((Date.now() - start) / 1000) + " s");
         }
       } catch { /* The outstanding POST supplies the final state. */ }
@@ -1933,7 +1937,7 @@ export default function OperatorWorkspace() {
         return;
       }
       setRetrySearch(result.status === "partial");
-      setNotice("BA " + result.ba + " | Census " + result.census + " | Land " + (result.regional ?? "…") + " | Originale " +
+      setNotice((result.ba_withheld ? "BA gesperrt" : "BA " + result.ba) + " | Census " + result.census + " | Land " + (result.regional ?? "…") + " | Originale " +
         result.verified + (result.issues.length ? " | Fehler bei " + result.issues.join(", ") : ""));
     } catch {
       setRetrySearch(true);

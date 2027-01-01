@@ -52,6 +52,7 @@ class AgencyTests(unittest.TestCase):
         self.index['1234'] *= 2
         self.assertRaises(ValueError, self.check)
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_comparison_is_not_confirmation(self):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
@@ -65,6 +66,7 @@ class AgencyTests(unittest.TestCase):
         save_review(db, 'BA', 'ref', self.target, later, 'Conflict')
         self.assertNotIn('employer_url', preview_payload(db)['job_readiness'][0])
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_unverified_sources_remain_distinct(self):
         from src.search_intelligence.social_fit import enrich
         db = sqlite3.connect(':memory:')

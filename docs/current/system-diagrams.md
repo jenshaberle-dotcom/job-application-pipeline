@@ -7,7 +7,8 @@ Arrows describe intended behavior. Current activation restrictions still apply.
 
 ```mermaid
 flowchart TD
-    BA[BA and market sensors] --> S[Vacancy signal]
+    BA[BA historical only] --> Hold[Local record without actions]
+    Other[Permitted sensors] --> S[Vacancy signal]
     C[Regional SOCIAL census] --> E[Employer career pages]
     S --> F[URL Finder]
     E --> F
@@ -242,9 +243,8 @@ flowchart TD
     Desktop[Desktop startup and active session] --> Due{Local day due?}
     Due -->|Yes| Sensors[Bounded public sensors]
     Sensors --> Leads[Separate employer and vacancy hints]
-    Leads --> Signals[Current BA and directory evidence by legal name and place]
-    Signals -->|Employer priority only| Queue[Oldest due recipes then directory leads]
-    Leads -->|Directory without BA| Queue
+    Leads -->|Fresh independent directory| Queue[Oldest due recipes then directory leads]
+    BA[BA hold] --> Historical[No dispatch or priority]
     Due -->|Continuation due| Queue
     Queue --> Binding{Fresh directory and policy binding?}
     Binding -->|No| Review
@@ -290,7 +290,7 @@ flowchart LR
     Again -->|Unconfirmed| Stop
 ```
 
-## Local BA first checks in Connectors
+## Local BA first checks in Connectors · suspended, synthetic replay only
 
 ```mermaid
 flowchart TD

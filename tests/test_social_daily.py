@@ -174,7 +174,7 @@ class DailyTests(TestCase):
                 self.assertEqual((status['pending'],status['resume_at'],inspect.call_count),(0,None,5))
                 self.assertEqual(len({x.args[2] for x in inspect.call_args_list}),5)
                 self.assertIsNone(d.cycle(self.db,Event()))
-            ba.assert_called_once()
+            ba.assert_not_called()
 
     def test_index_failure_does_not_mark_missing(self):
         self.save(self.proofs())

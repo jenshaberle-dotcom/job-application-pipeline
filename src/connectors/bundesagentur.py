@@ -1,6 +1,7 @@
 import requests
 
 from src.config import BA_API_KEY
+from src.search_intelligence.market_source_access import source_access_qualification
 from src.connectors.base import JobSourceConnector, RawJobRecord, SearchProfile, SearchTerm
 from src.connectors.capabilities import SourceCapabilities
 
@@ -59,6 +60,8 @@ class BundesagenturConnector(JobSourceConnector):
         profile: SearchProfile,
         search_term: SearchTerm,
     ) -> tuple[list[RawJobRecord], str]:
+        if not source_access_qualification(BundesagenturConnector.source_name).automation_authorized:
+            raise PermissionError("BA automation withheld")
         headers = {
             "X-API-Key": BA_API_KEY,
         }

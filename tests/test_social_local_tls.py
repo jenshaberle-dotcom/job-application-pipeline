@@ -216,6 +216,7 @@ class CareerWire(unittest.TestCase):
         self.summary = self.payload['daily']
         return {s['employer']:s for s in self.summary['sources']}
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_registration_replay_and_complete_diff(self):
         sources = self.day(0)
         pool = self.payload['source_connector_overview']['research_pool']
@@ -281,6 +282,26 @@ class CareerWire(unittest.TestCase):
         self.assertEqual((blocked['status'],blocked['delta']), ('rot',None))
         self.assertEqual(self.states[last['id']]['snapshot'], snapshot)
         self.assertEqual([p for h,p in self.requests if h==WIRE[ONE]], ['/robots.txt'])
+
+    def test_no_ba_grant_directory_registration_and_due_recheck(self):
+        with patch.object(daily, 'market', side_effect=AssertionError) as market_call:
+            for day in (0, 1):
+                sources = self.day(day)
+                self.assertTrue(self.payload['ba_withheld'])
+                self.assertTrue(self.summary['ba_withheld'])
+                self.assertEqual(self.summary['member_usage']['limit'], 20)
+                self.assertEqual(self.summary['member_usage']['reserved'], 2)
+                self.assertEqual({host for host,_ in self.requests}, {WIRE[INDEX],WIRE[ONE],WIRE[TWO]})
+                self.assertEqual(len(sources), 2)
+                self.assertTrue(all(src['registered'] and src['delta']['baseline']==(day==0)
+                                    for src in sources.values()))
+                self.assertEqual(sum(run['reused'] for run in self.summary['member_runs']), 2*day)
+                self.assertEqual(self.payload['source_connector_overview']['registry']['complete_repeat'], 2*day)
+                self.assertEqual(len(self.payload['job_readiness']), 1)
+                self.requests.clear()
+                self.api.daily(Event())
+                self.assertEqual(self.requests, [])
+            market_call.assert_not_called()
 
     def test_board_census_is_not_a_daily_inventory(self):
         jobs = {f'k{i:03}':ROLE for i in range(52)}
@@ -577,6 +598,7 @@ class CareerWire(unittest.TestCase):
                 self.assertEqual(reply.status,200)
                 return json.load(reply)['source_connector_overview']['registry']
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_operational_proof_is_local_but_audit_remains_frozen(self):
         self.day(0)
         self.day(1)
@@ -668,6 +690,7 @@ class CareerWire(unittest.TestCase):
             self.pages[WIRE[SEARCH],'/json/?q='+quote_plus(terms)] = (200, json.dumps(results))
         return ref,signal
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_query_escalation_is_not_domain_authority(self):
         ref,signal = self.search_fixture()
         proof = research_selected(ref,signal,[])[2]
@@ -707,6 +730,7 @@ class CareerWire(unittest.TestCase):
         self.assertEqual(ev['candidate_hosts'], 1)
         self.assertEqual({h for h,_ in self.requests}, {WIRE[INDEX],WIRE[SEARCH]})
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_ranked_competition_then_independent_directory_check(self):
         ref,signal = self.search_fixture(competing=True)
         self.advisor.side_effect = [0, {'index':0,'url':'https://invented.test/'}]

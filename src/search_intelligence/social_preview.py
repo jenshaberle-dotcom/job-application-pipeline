@@ -79,7 +79,22 @@ def save_census_fields(conn, url, checked, values):
                  (url, checked, json.dumps(values)))
 
 
+def _historical_ba(job):
+    # Projection only. Preserve the observation key, exclusion, time and local user facts.
+    from .social_fit import posting_key
+    job['_historical_key'] = posting_key(job)
+    job.update(ba_historical=True, source_url=None, ba_eligible=False,
+               source_warning='Historischer BA-Hinweis · Nutzungsberechtigung ungeklärt')
+    if job['product_readiness_status'] != 'excluded':
+        job['product_readiness_status'] = 'review'
+    for field in ('generic_original','vacancy_identity','parent_evidence','research_state',
+                  'linked_candidate','employer_url','comparison_url','board_url'):
+        job.pop(field,None)
+
+
 def preview_payload(connection):
+    from . import social_transport
+    withheld = not social_transport.ba_authorized()
     tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     jobs = []
     replaced = set()
@@ -208,6 +223,11 @@ def preview_payload(connection):
         for job in jobs:
             if job['product_readiness_status'] == 'exact_match':
                 job['observations'] = evidence.get((-job['silver_job_id']//2, job['last_checked']))
+    if withheld:
+        # A suspended BA proof must not swallow an independently verified Census row.
+        for job in jobs:
+            if job['origin']=='BA':
+                _historical_ba(job)
     if 'census_details' in tables:
         from .social_search import BOARD, ASSOCIATION
         now = datetime.now(timezone.utc)
@@ -262,6 +282,8 @@ def preview_payload(connection):
             # Legacy observations do not carry an independently reviewed expiry.
             job.update(origin='BA', review_reason='Erneute Prüfung erforderlich',
                        product_readiness_status='review', source_url=None)
+            if withheld:
+                _historical_ba(job)
             jobs.append(job)
     regional = None
     if 'regional_health' in tables:
@@ -269,6 +291,8 @@ def preview_payload(connection):
         regional = project_regional(connection, reviews, jobs)
     from . import social_daily
     daily = social_daily.project(connection,jobs)
+    if daily is not None:
+        daily['ba_withheld'] = withheld
     from .social_discovery import outcome, ORIGINAL, REVIEW
     from collections import Counter
     counts = Counter(j['source_url'] for j in jobs if j.get('source_url'))
@@ -303,7 +327,7 @@ def preview_payload(connection):
         row = connection.execute('SELECT summary FROM ba_market WHERE id=1').fetchone()
         if row:
             market = json.loads(row[0])
-            if daily is not None and {'social_reviews','ba_fields'} <= tables:
+            if not withheld and daily is not None and {'social_reviews','ba_fields'} <= tables:
                 from .social_market import employer_plan
                 daily['ba_plan'] = employer_plan(connection,jobs,daily,market,social_daily.now())
     from .social_market import research_pool
@@ -311,7 +335,7 @@ def preview_payload(connection):
     stamp = social_daily.now()
     pool = research_pool(connection,daily,stamp)
     registry = projection(connection,pool,daily,stamp)
-    return dict(job_readiness=jobs, daily=daily, ba_market=market, regional_health=regional, census_health=coverage,
+    return dict(job_readiness=jobs, ba_withheld=withheld, daily=daily, ba_market=market, regional_health=regional, census_health=coverage,
                 census_summary=census_summary, top_jobs=[], summary={'top_job_count': 0},
                 source_connector_overview={'research_pool':pool,'registry':registry,'summary': {'attention_count': 0}})
 

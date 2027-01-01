@@ -24,8 +24,8 @@ class SourceAccessQualification:
 SOURCE_ACCESS = {
     "bundesagentur_fuer_arbeit": SourceAccessQualification(
         source="bundesagentur_fuer_arbeit",
-        automation_status="authorized",
-        reason="existing_registered_api_connector",
+        automation_status="withheld",
+        reason="explicit_permission_for_automated_access_not_evidenced",
         public_origin="https://rest.arbeitsagentur.de/",
     ),
     "stepstone": SourceAccessQualification(

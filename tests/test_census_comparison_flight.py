@@ -249,6 +249,13 @@ def test_control_sources_receive_their_own_profile_authority(monkeypatch):
         ),
     )
 
+    with pytest.raises(RuntimeError, match="bundesagentur_fuer_arbeit is not authorized"):
+        _run_control_sources(profile_intents=intents, observed_at_utc="2026-09-28T06:30:00Z")
+    assert calls == []
+    # Preserve the existing synthetic profile-routing case with both fakes.
+    from types import SimpleNamespace
+    monkeypatch.setattr("scripts.run_job_first_employer_discovery_census_comparison."
+                        "source_access_qualification", lambda _: SimpleNamespace(automation_authorized=True))
     observations, telemetry = _run_control_sources(
         profile_intents=intents,
         observed_at_utc="2026-09-28T06:30:00Z",

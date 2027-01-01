@@ -12,9 +12,31 @@ interaction and visual language. Show location, hours, deadline, fit rationale,
 source, last checked time, progress, partial failures and retry. Keep personal
 filters and history private. Missing facts remain unknown. No applications sent.
 
+## BA access hold · 2027-01-01
+
+This restriction supersedes all BA acquisition, ranking, comparison, fallback and
+recheck instructions below. The published [Jobsuche terms](https://www.arbeitsagentur.de/nutzungsbedingungen-jobboerse)
+and [portal conditions](https://www.arbeitsagentur.de/nutzungsbedingungen)
+restrict automated use in section 2a paragraph 3. We have no documented separate
+permission covering these operations. Keep API, robots, listing, detail,
+profile, redirect and refresh requests off. A client key, public URL, user
+action or stored observation cannot grant permission. Reopening requires a
+documented right for each operation and separate technical review.
+
+Retain BA observations, exclusions, local notes and search cursors privately.
+Label these records historical with unresolved usage rights. Do not offer
+external actions, research handoff, priority or current verification from them.
+Do not merge away independent Census or Land evidence. The local pool retains
+historical provenance. Synthetic BA tests simulate prior behavior only.
+
+K1 and K4 must still run due, independently permitted directory and Land checks
+without BA, including recovery from an interrupted former BA phase. Keep all
+review-mode, identity, policy, shared visit and per-source limits. Missing BA
+data can never imply an empty board, removal or successful market refresh.
+
 ## Source and URL Finder contract
 
-- U1: Process BA and existing market signals. Independently visit employers from
+- U1: Retain historical BA signals locally. Independently visit employers from
   the earlier [census](HANNOVER-CONNECTOR-MASS-CENSUS.md), including employers
   with no current signal. Preserve observed region/cohort pairs. Record dataset
   version, date, import counts and missing data. The broad health/social label
@@ -93,10 +115,9 @@ success and yield. Count BA requests, census population, employers checked,
 reachable portals, jobs, duplicates, exclusions, open cases, originals and blocks.
 
 **A8.** “Stellenanzeige öffnen” prefers a current verified employer detail,
-then a verified delegated ATS detail, then a clearly labelled BA posting.
-BA fallback never counts as original.
+then a verified delegated ATS detail. BA fallback is suspended.
 In the Windows desktop app an explicit click opens the revalidated signed
-original or labelled BA fallback in the Windows default HTTPS browser.
+original in the Windows default HTTPS browser.
 Keep Classic in WebView2. Never accept a client URL or execute a command
 string. Reject stale, unsafe or unconfirmed targets and retain local
 comparison views. Test intercepted handoff separately from OS dispatch.
@@ -343,9 +364,9 @@ same-day complete check of that exact directory seed. Reject expired BA
 evidence and stale or partial source observations. Comparison supplies no
 dispatch authority. Keep existing quotas, scheduling and entry gates intact.
 
-### BA and directory provenance
+### BA and directory provenance · historical fixtures only
 
-Run the public BA sensor before member selection. Prioritize fresh directory
+In authorized simulations only, run a synthetic BA phase before selection. Prioritize fresh directory
 entries with a current, unambiguous BA employer hint and reserve opportunities
 for directory-only leads. Require one full legal identity, matching town and
 observed workplace postal code, consistent dates, a single workplace and
@@ -442,7 +463,7 @@ privacy, policy and budget check. Test two active jobs, a complete recheck,
 incomplete and failed observations, then a separately proven one-job list.
 Restrictions retain the prior snapshot and stop automatic retries.
 
-### Local BA research plan
+### Local BA research plan · suspended
 
 In Connectors, show pending first checks from the latest successful BA batch
 on the local day. Require one consistent current observation per reference.
@@ -542,7 +563,7 @@ normal due cycle, existing quotas and access requirements.
 ### Member capacity decision · 2027-01-01
 
 Use at most ten paced member batches of two within the local Preview. Keep
-BA on the initial pass and Land within the first four batches. Reserve the
+Land within the first four batches. Skip the BA phase. Reserve the
 oldest due recipes first. Discovery and delayed retries share remaining slots.
 Count interrupted and legacy attempts against the shared limit. Do not count
 a reservation as a complete check. Do not revisit a host via a directory alias.

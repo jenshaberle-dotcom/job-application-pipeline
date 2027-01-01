@@ -34,6 +34,7 @@ class RouteTests(unittest.TestCase):
     def find(self):
         return routes.discover(self.signal,'ref')
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_review_only_and_expiry(self):
         evidence, _ = self.find()
         self.assertEqual(evidence[3],self.url)

@@ -6,7 +6,7 @@ from time import monotonic
 from html import unescape
 from hashlib import sha256
 from http.client import HTTPException
-from . import social_regional as land, social_research as research
+from . import social_regional as land, social_research as research, social_transport
 from .social_routes import visible
 from .social_discovery import Session
 from .social_portal import Document
@@ -347,6 +347,7 @@ def collect_members(conn, summary, *, catchup=False):
 
 
 def market(conn, summary):
+    social_transport.require_ba()
     from . import social_market as ba
     import os
     first = not conn.execute("SELECT 1 FROM sqlite_master WHERE name='ba_market'").fetchone()
@@ -401,12 +402,16 @@ def cycle(conn, stop):
             conn.execute('INSERT OR REPLACE INTO daily_cycle VALUES(1,?,?)',(day,json.dumps(status)))
     status['member_batch'] = 0
     first_run = len(status.get('member_runs',[]))
-    phases = [] if follow else [('BA',market)]
+    status['ba_withheld'] = not social_transport.ba_authorized()
+    phases = [] if follow or status['ba_withheld'] else [('BA',market)]
     if not follow or member_work():
         phases.append(('Mitglieder',collect_members))
     if not follow or status['batches']<=4 and due_land(conn) and not status.get('land_stopped'):
         phases.append(('Land',refresh))
     interrupted = status.pop('interrupted',None)
+    # A shutdown in the former first phase must not skip both independent phases.
+    if interrupted=='BA' and status['ba_withheld']:
+        interrupted = None
     for phase,run in phases:
         if interrupted:
             if phase==interrupted:

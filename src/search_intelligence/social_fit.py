@@ -126,6 +126,15 @@ def evaluate(job, p, f):
                profile_fit_failed_factors=failures, affinity_preview_score=None if failures else points)
 
 
+def posting_key(job):
+    """Bind notes to the verified posting even when it becomes read-only evidence."""
+    identity = job.get('vacancy_identity')
+    if (identity and all(identity) and job.get('source_url')
+            and job['product_readiness_status'] == 'exact_match'):
+        fields = [identity, job['source_url'], job['company_name'], job['title'], job['city']]
+        return 'v' + hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
 def enrich(conn, payload):
     saved = {}
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_fit'").fetchone():
@@ -135,12 +144,8 @@ def enrich(conn, payload):
     for job in payload['job_readiness']:
         key = f"{job['silver_job_id']}@{job['last_checked']}"
         facts = {**FACTS, **saved.get(key, {})}
-        identity = job.get('vacancy_identity')
-        if (identity and all(identity) and job.get('source_url')
-                and job['product_readiness_status'] == 'exact_match'):
-            # Row IDs can be reused. Bind personal decisions to a verified posting.
-            fields = [identity, job['source_url'], job['company_name'], job['title'], job['city']]
-            stable = 'v' + hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+        stable = job.pop('_historical_key', None) or posting_key(job)
+        if stable:
             key = stable + '@' + job['last_checked']
             if stable in previous:
                 prior = previous[stable]

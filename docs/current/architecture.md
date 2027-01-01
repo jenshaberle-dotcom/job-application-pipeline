@@ -27,8 +27,10 @@ Keep the [SOCIAL contract](SOCIAL.md) authoritative. Recheck trusted routes firs
 Send public signals to bounded generic discovery. Separate candidate generation
 from employer, tenant, vacancy and freshness checks. Store proven detail,
 partial source evidence and obstacles independently in channel-specific SQLite.
-Only verified current originals enter original counts. Expose labelled BA
-fallback separately. Join local Fit, Affinity and history after verification.
+Only verified current originals enter original counts. Apply the BA hold at
+the scheduler, search and recheck boundaries and before each HTTPS hop or DNS
+lookup. The separate registered BA connector also refuses dispatch. Preserve
+local historical observations without issuing action tokens. Join local Fit, Affinity and history after verification.
 Optional local advice and operator-assisted public escalation cannot activate
 connectors, override access controls or decide identity. Preserve local operation
 when both are unavailable. Keep the existing host model store and status monitor.

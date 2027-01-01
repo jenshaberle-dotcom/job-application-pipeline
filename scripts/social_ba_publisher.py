@@ -169,6 +169,8 @@ def measure(hints):
             or len({h.ref for h in hints})!=len(hints)
             or len({members.legal_key(h.signal.employer) for h in hints})!=len(hints)):
         raise ValueError('invalid plan')
+    from src.search_intelligence import social_transport
+    social_transport.require_ba()
     s = _Publisher()
     stages = Counter()
     homes = Counter()

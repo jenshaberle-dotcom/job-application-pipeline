@@ -14,6 +14,7 @@ from scripts.social_desktop import original
 from src.search_intelligence import social_discovery as d, social_handoff as hand, social_search
 
 
+@patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
 class GenericOriginalTests(TestCase):
     def setUp(self):
         f = self.f = test_social_discovery.DiscoveryTests()

@@ -16,13 +16,14 @@ def test_goodjobs_is_real_source_identity_but_direct_automation_is_withheld():
     assert q.automation_status == "withheld"
 
 
-def test_only_existing_ba_and_stepstone_paths_are_currently_authorized():
+def test_ba_connector_registration_no_longer_implies_automated_access():
     authorized = [
         source
         for source, qualification in SOURCE_ACCESS.items()
         if qualification.automation_authorized
     ]
-    assert authorized == ["bundesagentur_fuer_arbeit", "stepstone"]
+    assert authorized == ["stepstone"]
+    assert source_access_qualification("bundesagentur_fuer_arbeit").automation_status == "withheld"
 
 
 def test_reviewed_boards_do_not_gain_direct_automation_authority_by_cohort_membership():

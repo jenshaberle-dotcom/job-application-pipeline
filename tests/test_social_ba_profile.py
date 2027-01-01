@@ -59,6 +59,7 @@ class ProfileTests(TestCase):
         self.pages[self.ba]='<script type="application/ld+json">'+json.dumps(self.job)+'</script>'+extra
         return pilot.Hint(0,'12345-12345678-S',self.signal,'30165','city_single')
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_publisher_only_profile_and_no_untrusted_links(self):
         from scripts import social_ba_publisher as pilot
         item = self.publisher_case('<a href="'+self.site+'">Jobs</a><iframe src="https://ats.example.de/"></iframe>')
@@ -73,6 +74,7 @@ class ProfileTests(TestCase):
         self.assertRaises(d.Blocked,pilot._Publisher().request,self.site)
         self.assertEqual(self.urls[-1],self.profile)
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_publisher_wrong_location_and_partner_cannot_enable_profile(self):
         from scripts import social_ba_publisher as pilot
         from dataclasses import replace
@@ -84,6 +86,7 @@ class ProfileTests(TestCase):
         self.assertRaises(ValueError,pilot.measure,(item,item))
         self.assertRaises(ValueError,pilot.measure,(replace(item,ref='../abc'),))
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_publisher_stops_batch_at_barrier(self):
         from scripts import social_ba_publisher as pilot
         item = self.publisher_case()
@@ -311,6 +314,7 @@ class ProfileTests(TestCase):
         ev['profile_proof']['home']='https://andere.de/'
         self.assertRaises(ValueError,d.project,{},'12345-12345678-S',datetime.now(timezone.utc).isoformat(),ev)
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_signed_original_rechecks_exact_profile_binding(self):
         import test_social_generic_original
         from scripts import social_preview_server as api

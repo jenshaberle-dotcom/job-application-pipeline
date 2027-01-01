@@ -42,6 +42,7 @@ class Partner(unittest.TestCase):
                      (self.source if source is None else source)+'</p>'+
                      ('<script type="application/ld+json">'+json.dumps({**self.job,**job,'@type':'JobPosting'})+'</script>')*repeat)
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_selected_signed_ba_only(self):
         self.prepare()
         with tempfile.TemporaryDirectory() as tmp:

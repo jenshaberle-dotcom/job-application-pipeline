@@ -18,6 +18,22 @@ class Blocked(OSError):
         self.status = status
 
 
+def ba_authorized():
+    """No documented machine-use grant. Never infer one from a key or a client flag."""
+    return False
+
+
+def require_ba():
+    if not ba_authorized():
+        raise Blocked('BA automation withheld', fact='BA_NO_GRANT')
+
+
+def check_publisher(host):
+    name = host.lower().rstrip('.')
+    if name == 'arbeitsagentur.de' or name.endswith('.arbeitsagentur.de'):
+        require_ba()
+
+
 def redirect_fact(origin, locations):
     """Describe a rejected Location without resolving, logging or authorizing it."""
     if not isinstance(locations,list) or len(locations)!=1:
@@ -67,6 +83,7 @@ def vacancy_path(target):
 
 
 def public_address(host):
+    check_publisher(host)
     answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     if not answers:
         raise Blocked("no address")
@@ -139,6 +156,7 @@ class Reader:
             if self.stopped or url not in self.allowed or self.requests >= 14:
                 raise Blocked("outside authorization or budget")
             u = endpoint(url)
+            check_publisher(u.hostname)
             time.sleep(max(0, self.last + 1 - time.monotonic()))
             self.last = time.monotonic()
             remaining = self.deadline - self.last

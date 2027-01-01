@@ -4,7 +4,7 @@ import json
 import hmac
 import secrets
 import re
-from src.search_intelligence import social_linked, social_discovery, social_handoff, social_documents
+from src.search_intelligence import social_linked, social_discovery, social_handoff, social_documents, social_transport
 from src.search_intelligence.social_research import public_plan
 from pathlib import Path
 from src.search_intelligence.social_fit import enrich, store
@@ -66,6 +66,8 @@ def public_brief(job):
 def selectable(conn):
     """Bind the visible projection to its backing BA observations, never list offsets."""
     payload = preview_payload(conn)
+    if not social_transport.ba_authorized():
+        return payload, {}
     jobs = payload['job_readiness']
     order = token([j['silver_job_id'] for j in jobs])
     targets = {}
@@ -117,6 +119,8 @@ def resolve(conn, selection, *, after_request=False):
 
 
 def research_selected(ref, signal, route, *, session=None):
+    if not social_transport.ba_authorized():
+        raise SelectionConflict()
     listing = route[0] if route else DIRECT.get(signal.employer)
     if listing:
         evidence, _ = find_direct(Portal(signal.employer, listing), signal, ref)
@@ -273,6 +277,8 @@ def server(dist: Path, db: Path, archive=None, *, native=False, registry_review=
                     or (action in ('search','continue') and self.headers.get('Content-Length', '0') != '0')
                     or 'Transfer-Encoding' in self.headers):
                 return self.send_error(403)
+            if action in ('continue','recheck') and not social_transport.ba_authorized():
+                return self.send_error(403)
             if not gate.acquire(blocking=False):
                 return self.send_error(409)
             try:
@@ -415,7 +421,7 @@ def server(dist: Path, db: Path, archive=None, *, native=False, registry_review=
         # Only the private stdin reader has this entry point. Share HTTP mutation guards.
         nonlocal next_allowed
         match = re.fullmatch(r'/observe/([a-f0-9]{64})/([a-f0-9]{64}) ([!-~]{1,240})',line)
-        if registry_review or not native or not match:
+        if registry_review or not native or not match or not social_transport.ba_authorized():
             return 'invalid'
         if not gate.acquire(blocking=False):
             return 'busy'

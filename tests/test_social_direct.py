@@ -67,6 +67,7 @@ class DirectTests(unittest.TestCase):
         save_review(db, 'BA', 'ref', TARGET, NOW.isoformat(), 'conflict')
         self.assertIsNone(observed())
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_note_follows_only_same_verified_vacancy(self):
         from src.search_intelligence.social_fit import enrich, store
         db = sqlite3.connect(':memory:')
@@ -88,6 +89,7 @@ class DirectTests(unittest.TestCase):
         save_review(db, 'BA', 'ref', TARGET, NOW.isoformat(), 'Conflict')
         self.assertEqual(current()['local_facts']['review'], '')
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_expiry_and_newer_review(self):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
@@ -118,6 +120,7 @@ class CensusOriginalTests(unittest.TestCase):
         self.detail.title = self.link.label
         self.board.cache[self.link.url] = self.detail
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_source_order_and_replay(self):
         from src.search_intelligence.social_search import observe_census
         from src.search_intelligence.social_direct import Evidence
@@ -132,6 +135,19 @@ class CensusOriginalTests(unittest.TestCase):
         self.assertEqual(row['origin'], 'BA + Census')
         self.db.execute("UPDATE social_direct SET identifier='different'")
         self.assertEqual(len(preview_payload(self.db)['job_readiness']), 2)
+
+    def test_withheld_ba_does_not_absorb_a_current_independent_census_job(self):
+        from src.search_intelligence.social_search import observe_census
+        from src.search_intelligence.social_direct import Evidence
+        observe_census(self.db, self.board, self.link)
+        signal = Signal(self.board.employer, self.link.label, 'Hannover')
+        evidence = Evidence(self.link.url, '42', NOW.date(), NOW.date()+timedelta(days=2), '18', 'test', NOW)
+        save_direct(self.db, 'sensor', signal, self.board.listing, evidence)
+        rows = {r['origin']:r for r in preview_payload(self.db)['job_readiness']}
+        self.assertEqual(set(rows), {'BA', 'Census'})
+        self.assertTrue(rows['BA']['ba_historical'])
+        self.assertIsNone(rows['BA']['source_url'])
+        self.assertEqual(rows['Census']['source_url'], self.link.url)
 
     def test_withdrawn_expired_or_wrong_employer(self):
         from src.search_intelligence.social_search import census_identity

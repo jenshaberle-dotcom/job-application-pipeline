@@ -61,6 +61,7 @@ class SchoolTests(TestCase):
             self.assertEqual(job['origin'],'Land')
             self.assertEqual(bool(job['source_url']),days==0)
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_no_title_merge(self):
         row=self.verify()
         other=dict(row,number='321',school='Other',file='99',url=row['url'].replace('123','321'))
@@ -128,6 +129,7 @@ class SchoolTests(TestCase):
              patch.object(state,'inspect',return_value=(dict(row,deadline='2020-01-01'),'old')):
             self.assertIsNone(state.reopen(self.db,row['url']))
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_multiple_ba_observations_and_private_notes(self):
         from src.search_intelligence.social_fit import enrich, store
         stamp=datetime.now(timezone.utc)-timedelta(minutes=1)
@@ -197,6 +199,7 @@ class SchoolTests(TestCase):
             self.assertIn('101',errors[0])
             self.assertIn('2 ungeprüft (102, 103)',errors[-1])
 
+    @patch('src.search_intelligence.social_transport.ba_authorized', new=lambda: True)  # Historical fixture only
     def test_schaumburg_alias_requires_exact_codes_and_vacancy_evidence(self):
         town='Rodenberg'
         self.job['jobLocation'][0]['address'].update(addressLocality=town,addressRegion=town,postalCode='31552')

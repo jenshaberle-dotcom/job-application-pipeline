@@ -296,7 +296,7 @@ def project(conn, reviews, jobs):
                                  (ref,)).fetchone()
             if saved and checked == stamp and item.get('stamps',{}).get(ref) == saved[1]:
                 other = reviews[1-2*saved[0]]
-                if other in jobs and other['title']==item['title'] and other['city']==item['city'] and not other['source_url']:
+                if not other.get('ba_historical') and other in jobs and other['title']==item['title'] and other['city']==item['city'] and not other['source_url']:
                     # Private BA observations retain their own key and remain visible.
                     if f"{other['silver_job_id']}@{saved[1]}" not in protected:
                         jobs.remove(other)
