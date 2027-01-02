@@ -392,6 +392,72 @@ class CareerWire(unittest.TestCase):
         self.assertEqual([p for h,p in self.requests if h!=WIRE[INDEX]],['/robots.txt']*2)
         self.assertIsNone(self.review())
 
+    def test_directory_first_connect_diagnosis_preserves_day_stop(self):
+        public = (None, None, None, None, ('93.184.216.34', 443))
+        private = (None, None, None, None, ('127.0.0.1', 443))
+        cases = [
+            (socket.gaierror(socket.EAI_AGAIN, 'private'), None, None, 'DNS_TEMPORARY'),
+            (PermissionError('private'), None, None, 'DNS_DENIED'),
+            ([public], PermissionError('private'), None, 'PIN_DENIED'),
+            ([public], None, PermissionError('private'), 'CONNECT_DENIED'),
+            ([public], None, TimeoutError('private'), None),
+            ([public, private], None, None, None),
+            (socket.gaierror(socket.EAI_NONAME, 'private'), None, None, None),
+        ]
+        for offset, (answer, veto, failure, expected) in enumerate(cases):
+            self.clock.return_value = START + timedelta(days=offset)
+            def resolve(*args, **kwargs):
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            with self.subTest(day=offset), patch.object(wire, 'PinnedHTTPS', self.production_connection), \
+                    patch.object(socket, 'getaddrinfo', side_effect=resolve) as dns, \
+                    patch.object(wire, 'audit', side_effect=veto), \
+                    patch.object(socket, 'create_connection', side_effect=failure or AssertionError()) as connect, \
+                    patch.object(ssl.SSLSocket, 'sendall', side_effect=AssertionError()) as send:
+                result = self.review()
+                self.assertTrue(result['member_stopped'])
+                self.assertEqual(result['member_usage']['reserved'], 0)
+                self.assertEqual(result.get('directory_stop'), expected)
+                self.assertNotIn('private', json.dumps(result))
+                self.assertIsNone(self.review())
+                dns.assert_called_once()
+                self.assertEqual(connect.call_count, int(failure is not None))
+                send.assert_not_called()
+                with closing(sqlite3.connect(self.db)) as db:
+                    projected = daily.project(db, [])
+                    self.assertEqual(projected.get('directory_stop'), expected)
+                    self.assertEqual('vor HTTP' in projected['errors'][0], bool(expected))
+                    self.assertFalse(members.records(db))
+        self.assertFalse(self.requests)
+        self.clock.return_value = START + timedelta(days=len(cases))
+        next_day = self.review()
+        self.assertNotIn('directory_stop', next_day)
+        self.assertEqual(next_day['member_usage']['reserved'], 2)
+        self.assertTrue(next_day['ba_withheld'])
+
+    def test_directory_tls_veto_is_not_a_resolver_failure(self):
+        with patch.object(wire, 'PinnedHTTPS', self.production_connection), \
+                patch.object(wire, 'public_address', return_value='93.184.216.34'), \
+                patch.object(socket, 'create_connection'), \
+                patch.object(ssl.SSLContext, 'wrap_socket', side_effect=PermissionError('private')):
+            result = self.review()
+        self.assertTrue(result['member_stopped'])
+        self.assertNotIn('directory_stop', result)
+        self.assertFalse(self.requests)
+        self.assertEqual(result['member_usage']['reserved'], 0)
+        self.assertIsNone(self.review())
+
+    def test_directory_later_failure_never_claims_zero_http(self):
+        with patch.object(wire, 'PinnedHTTPS', side_effect=[
+                self.connection(INDEX, timeout=2), PermissionError('private')]):
+            result = self.review()
+        self.assertEqual(self.requests, [(WIRE[INDEX], '/robots.txt')])
+        self.assertTrue(result['member_stopped'])
+        self.assertNotIn('directory_stop', result)
+        self.assertEqual(result['member_usage']['reserved'], 0)
+        self.assertIsNone(self.review())
+
     def test_review_directory_veto_costs_no_member_or_retry(self):
         result = self.review(directory=lambda body:None)
         self.assertTrue(result['member_stopped'])

@@ -99,11 +99,15 @@ def public_address(host):
 class PinnedHTTPS(http.client.HTTPSConnection):
     def connect(self):
         # Connect only to the reviewed numeric answer. Keep TLS and Host on the DNS name.
+        self.connect_stage = "DNS"
         ip = public_address(self.host)
         # A local observer can veto the numeric lookup by create_connection.
         # Announce the validated selection, never accept a replacement.
+        self.connect_stage = "PIN"
         audit('jap.classic.https_pin',self.host,ip,443)
+        self.connect_stage = "CONNECT"
         with socket.create_connection((ip, 443), timeout=self.timeout) as raw:
+            self.connect_stage = None  # No inference once the TLS handshake starts.
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
 
 
@@ -130,6 +134,7 @@ class Reader:
         self.allowed = frozenset(allowed)
         self.stopped = False
         self.requests = 0
+        self.first_connect_stop = None
         self.last = 0
         self.deadline = None
         self.bytes_read = 0
@@ -232,6 +237,16 @@ class Reader:
                         if len(fields)==1 and len(fields[0])<=512 and fields[0].isascii()
                         and not re.search(r'[\x00-\x1f\x7f]',fields[0]) else '')
                 return url, body
+            except (PermissionError, socket.gaierror) as exc:
+                # Charge the attempt as before. Only the first guarded robots
+                # connection can prove a pre-HTTP stop for this reader.
+                stage = getattr(conn, 'connect_stage', None)
+                if self.member_guard and self.requests == 1 and asset == 'robots':
+                    if isinstance(exc, PermissionError) and stage in ('DNS', 'PIN', 'CONNECT'):
+                        self.first_connect_stop = stage + '_DENIED'
+                    elif stage == 'DNS' and exc.errno == socket.EAI_AGAIN:
+                        self.first_connect_stop = 'DNS_TEMPORARY'
+                raise
             except (http.client.HTTPException, UnicodeError, ValueError) as exc:
                 raise Blocked("invalid response") from exc
             finally:

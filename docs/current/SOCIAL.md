@@ -631,6 +631,14 @@ or after a page. A positive review never substitutes for any reader check.
 No target input, second ledger, manual reservation edits, repeat or public
 API switch. Respect later due work and keep the offline desktop restriction.
 
+For the first directory robots request of a batch, distinguish a temporary
+resolver error from permission refusals at lookup, pin review or connection
+setup. Only report these fixed categories before TLS starts. Keep raw addresses
+and exceptions out of the summary. The diagnosis is scoped to this directory
+attempt. Preserve the charged reader attempt, any prior reservations and the
+day stop. A later eligible day starts with fresh checks under the ordinary
+scheduler. No same-day retry, automatic clearance of a veto or budget reset.
+
 ### Inverse source discovery
 
 Run the offline registry replay with `--inspect-preview`. Its `source_graph`

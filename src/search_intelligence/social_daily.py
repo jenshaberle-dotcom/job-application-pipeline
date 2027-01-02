@@ -329,8 +329,24 @@ def refresh(conn, summary, session=None, *, catchup=False):
     summary['http'] = summary.get('http',0)+s.reader.requests
 
 
+DIRECTORY_STOPS = {
+    'DNS_TEMPORARY': 'Namensauflösung vorübergehend fehlgeschlagen',
+    'DNS_DENIED': 'Namensauflösung verweigert',
+    'PIN_DENIED': 'Prüfung der Zieladresse verweigert',
+    'CONNECT_DENIED': 'Verbindungsaufbau verweigert',
+}
+
+
 def collect_members(conn, summary, *, catchup=False, member_review=None):
-    doc = directory(Session(advisor=False,member_guard=True))
+    summary.pop('directory_stop', None)  # Never diagnose a new attempt from persisted state.
+    session = Session(advisor=False,member_guard=True)
+    try:
+        doc = directory(session)
+    except OSError:
+        code = session.reader.first_connect_stop
+        if code in DIRECTORY_STOPS:
+            summary['directory_stop'] = code
+        raise
     if member_review is not None and member_review.directory(doc.source) is not True:
         raise Blocked('directory review withheld')
     rows = members(doc)
@@ -447,10 +463,12 @@ def cycle(conn, stop, *, member_review=None):
             else:
                 run(conn,status)
         except land.ERRORS as exc:
-            status['errors'].append(phase+' · '+('Zugriff eingeschränkt' if isinstance(exc,Blocked)
-                                                  else 'Abruf oder Prüfung fehlgeschlagen'))
+            reason = 'Zugriff eingeschränkt' if isinstance(exc,Blocked) else 'Abruf oder Prüfung fehlgeschlagen'
             if phase=='Mitglieder':
                 status['member_stopped'] = True
+                if status.get('directory_stop') in DIRECTORY_STOPS:
+                    reason = 'Verzeichnis vor HTTP gestoppt · '+DIRECTORY_STOPS[status['directory_stop']]
+            status['errors'].append(phase+' · '+reason)
             if phase=='Land':
                 status['land_stopped'] = True
                 with conn:
