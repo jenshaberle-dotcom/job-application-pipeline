@@ -731,6 +731,134 @@ class CareerWire(unittest.TestCase):
                 page = page.replace('1 Stellenangebote', title).replace('</body>', extra+'</body>')
             self.pages[host, path] = status, page
 
+    def jobs_overview(self, jobs, *, counted=True):
+        host, base = WIRE[ONE], 'https://'+ONE
+        self.listing(ONE, jobs)
+        board = '/jobs/ausschreibungen/'
+        legal = '<a href="/impressum/">Impressum</a>'
+        self.pages[host,'/'] = (200,html(base+'/',NAMES[ONE]+legal+'<a href="/jobs/">Jobs</a>'))
+        self.pages[host,'/jobs/'] = (200,html(base+'/jobs/', '<h1>Jobs</h1>'+NAMES[ONE]+legal+
+            f'<a href="{board}">Stellenausschreibungen</a>'))
+        for path in ['/stellenangebote/']+[f'/stellen/angebot-{key}/' for key in jobs]:
+            _,body = self.pages[host,path]
+            body = body.replace('/stellenangebote/',board)
+            if not counted and path=='/stellenangebote/':
+                body = body.replace(f'{len(jobs)} Stellenangebote','Stellenausschreibungen')
+            self.pages[host,path.replace('/stellenangebote/',board)] = (200,body)
+        return host, board
+
+    def test_jobs_overview_rebinds_and_compares_only_full_inventories(self):
+        host, board = self.jobs_overview({'a':ROLE,'b':OTHER})
+        first = self.day(0)[NAMES[ONE]]
+        self.assertTrue(first['registered'],first.get('stop'))
+        self.assertTrue(self.payload['ba_withheld'])
+        self.assertEqual([p for h,p in self.requests if h==host],
+                         ['/robots.txt','/','/impressum/','/jobs/',board,
+                          '/stellen/angebot-a/','/stellen/angebot-b/'])
+        record = self.states[first['id']]
+        self.assertEqual(record['recipe']['board'],'https://'+ONE+board)
+        self.assertEqual((first['count'],first['social']),(2,1))
+        same = self.day(1)[NAMES[ONE]]
+        self.assertEqual(same['delta'],dict(baseline=False,added=0,changed=0,missing=0))
+        self.assertEqual(self.states[first['id']]['recipe'],record['recipe'])
+        self.assertEqual(self.payload['source_connector_overview']['registry']['complete_repeat'],2)
+        self.jobs_overview({'a':ROLE},counted=False)
+        partial = self.day(2)[NAMES[ONE]]
+        self.assertEqual((partial['count'],partial['listed'],partial['delta']),(1,None,None))
+        self.assertEqual(self.states[first['id']]['snapshot'],record['snapshot'])
+        self.assertNotIn((host,'/stellen/angebot-b/'),self.requests)
+        self.jobs_overview({'a':ROLE})
+        self.assertEqual(self.day(3)[NAMES[ONE]]['delta'],dict(baseline=False,added=0,changed=0,missing=1))
+        self.assertEqual(self.summary['member_usage']['limit'],20)
+        self.assertEqual(self.summary['member_usage']['reserved'],2)
+
+    def test_jobs_overview_missing_detail_preserves_previous_snapshot(self):
+        host, board = self.jobs_overview({'a':ROLE})
+        first = self.day(0)[NAMES[ONE]]
+        key = first['id']
+        snapshot = self.states[key]['snapshot']
+        self.pages[host,'/stellen/angebot-a/'] = (404,'')
+        failed = self.day(1)[NAMES[ONE]]
+        self.assertIn((host,board),self.requests)
+        self.assertEqual(failed['stop']['http'],404)
+        self.assertEqual(self.states[key]['snapshot'],snapshot)
+        self.assertFalse(self.states[key]['current'])
+        self.assertIsNone(failed['delta'])
+
+    def test_jobs_overview_saved_link_must_remain_visible(self):
+        host, board = self.jobs_overview({'a':ROLE})
+        first = self.day(0)[NAMES[ONE]]
+        self.assertTrue(first['registered'])
+        _,page = self.pages[host,'/jobs/']
+        self.pages[host,'/jobs/'] = (200,page.replace('>Stellenausschreibungen<','>Ausschreibungen<'))
+        held = self.day(1)[NAMES[ONE]]
+        self.assertNotIn((host,board),self.requests)
+        self.assertEqual((held['delta'],held['complete_at']),(None,first['complete_at']))
+        self.assertEqual(held['previous'],1)
+
+    def check_jobs_stop(self, status):
+        host, board = self.jobs_overview({'a':ROLE})
+        first = self.day(0)[NAMES[ONE]]
+        self.assertTrue(first['registered'])
+        if status:
+            self.pages[host,board] = (status,'')
+        else:
+            self.pages[host,'/robots.txt'] = (200,'User-agent: *\nDisallow: '+board)
+        held = self.day(1)[NAMES[ONE]]
+        self.assertEqual(held['stop'].get('http'),status)
+        if status is None:
+            self.assertEqual(held['stop']['code'],'DISALLOWED')
+        self.assertEqual(self.requests.count((host,board)),int(status is not None))
+        self.assertNotIn((host,'/stellen/angebot-a/'),self.requests)
+        self.assertEqual((held['status'],held['delta'],held['complete_at']),('rot',None,first['complete_at']))
+        self.assertEqual(self.summary['member_usage']['limit'],20)
+        self.requests.clear()
+        self.api.daily(Event())
+        self.assertEqual(self.requests,[])
+        self.day(2)
+        self.assertFalse(any(h==host for h,_ in self.requests))
+
+    def test_jobs_overview_robots(self):
+        self.check_jobs_stop(None)
+
+    def test_jobs_overview_forbidden(self):
+        self.check_jobs_stop(403)
+
+    def test_jobs_overview_rate_limit(self):
+        self.check_jobs_stop(429)
+
+    def test_jobs_overview_no_inheritance_on_changed_imprint(self):
+        host, board = self.jobs_overview({'a':ROLE})
+        first = self.day(0)[NAMES[ONE]]
+        self.assertTrue(first['registered'])
+        _,legal = self.pages[host,'/impressum/']
+        self.pages[host,'/impressum/'] = (200,legal.replace(NAMES[ONE],NAMES[TWO]+' / '+NAMES[ONE]))
+        failed = self.day(1)[NAMES[ONE]]
+        self.assertNotIn((host,board),self.requests)
+        self.assertEqual((failed['stop']['code'],failed['delta']),('IMPRINT_MISMATCH',None))
+
+    def test_jobs_overview_subdomain_cannot_take_over_saved_list(self):
+        host, board = self.jobs_overview({'a':ROLE})
+        first = self.day(0)[NAMES[ONE]]
+        self.assertTrue(first['registered'])
+        _,page = self.pages[host,'/jobs/']
+        self.pages[host,'/jobs/'] = (200,page.replace(board,'https://jobs.'+ONE+board))
+        held = self.day(1)[NAMES[ONE]]
+        self.assertIsNone(held['delta'])
+        self.assertNotIn((host,board),self.requests)
+        self.assertEqual(held['stop']['code'],'NO_BOARD')
+
+    def test_jobs_overview_foreign_posting_cannot_prove_identity(self):
+        host, board = self.jobs_overview({'a':ROLE})
+        path = '/stellen/angebot-a/'
+        _,body = self.pages[host,path]
+        self.pages[host,path] = (200,body.replace(NAMES[ONE],NAMES[TWO]))
+        row = self.day(0)[NAMES[ONE]]
+        self.assertIn((host,board),self.requests)
+        self.assertIn((host,path),self.requests)
+        self.assertFalse(row['registered'])
+        self.assertIsNone(row['delta'])
+
     def work_section(self, keys):
         host = WIRE[ONE]
         for path in ('/', '/stellenangebote/', *(f'/stellen/angebot-{k}/' for k in keys)):

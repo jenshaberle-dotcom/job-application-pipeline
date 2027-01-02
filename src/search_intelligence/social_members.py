@@ -19,6 +19,8 @@ from src.search_intelligence.social_transport import Blocked, DIRECTORY, endpoin
 ROOT = re.compile(r'https://(?:www\.)?[a-z0-9][a-z0-9-]{1,60}\.de/?')
 PORTAL = re.compile(r'/(?:(?:ueber-uns|unternehmen|verein)/)?(?:karriere|jobs|arbeiten-bei-uns)/?')
 BOARD = re.compile(r'/(?:[a-z-]+/)?(?:alle-)?(?:stellenangebote|stellenausschreibungen|jobs|stellenmarkt|offene-stellen)/?')
+# Second step only. "Ausschreibungen" alone could mean tenders.
+JOBS_LIST = re.compile(r'/jobs/ausschreibungen/?')
 LEGAL = re.compile(r'/(?:impressum|imprint)/?')
 DATE = r'\d\d\.\d\d\.20\d\d'
 ROLE = re.compile(r'erzieher|sozialarbeit|sozialpädagog|jugendhilfe|pädagogische fachkraft',re.I)
@@ -40,7 +42,8 @@ def observe(s,url):
     page = s.page(url)
     guarded = getattr(s,'member_vetoes',None) is not None
     path = endpoint(url).path
-    parser = MemberBoard if guarded and (BOARD.fullmatch(path) or MEMBER_SECTION.fullmatch(path)) else BoardPage
+    listing = BOARD.fullmatch(path) or MEMBER_SECTION.fullmatch(path) or JOBS_LIST.fullmatch(path)
+    parser = MemberBoard if guarded and listing else BoardPage
     parsed = parser(url,page.source)
     if parsed.challenge or parsed.frames or parsed.canonical_refs!=[url] or parsed.og not in ([],[url],[url.rstrip('/')]):
         fact = ('CHALLENGE' if parsed.challenge else 'EMBEDDED_FRAME' if parsed.frames else
@@ -166,6 +169,44 @@ def section_board(page,imprint):
         raise ValueError('board identity')
 
 
+def jobs_pair(root,entry,board):
+    return (endpoint(entry).path=='/jobs/' and bool(JOBS_LIST.fullmatch(endpoint(board).path))
+            and public(entry)==public(board)==root)
+
+
+def jobs_list_link(first,legal,page,seed,choices):
+    """A visible first-party child of one jobs entry, never a root or redirect."""
+    links = [u for u in page.links if candidate(u) and JOBS_LIST.fullmatch(endpoint(u).path)]
+    if not links:
+        return None
+    if len(links)!=1 or len(choices)!=1:
+        raise PortalOnly(page.url)
+    board, = links
+    if (not jobs_pair(public(first.url),page.url,board) or normalize(board)!=board
+            or set(page.links)!={legal.url,board} or page.title.strip().casefold() not in ('jobs','jobs & karriere')
+            or not re.fullmatch(r'(?:alle |aktuelle )?(?:stellenangebote|stellenausschreibungen|offene stellen)',
+                                page.links[board],re.I)
+            or cards(page) or denies_vacancies(page) or NON_VACANCY.search(visible(page.source))):
+        raise PortalOnly(page.url)
+    for doc in (first,legal,page):
+        if re.search(r'<!--|<\s*(?:script|style|form|template|noscript|details|dialog|svg|textarea)\b|'
+                     r'\b(?:hidden|inert|invisible|style|stylesheet|aria-hidden|onclick|sr-only)\b',doc.source,re.I):
+            raise ValueError('no route')
+    for doc,target in ((first,page.url),(first,legal.url),(page,legal.url),(page,board)):
+        SectionAnchor(doc,target)
+    # The normal substring check cannot distinguish a subsidiary or two legal entities.
+    name,place,_ = seed
+    fields = re.findall(r'<address\b[^>]*>(.{1,900}?)</address\s*>',legal.source,re.I|re.S)
+    labels = [visible(node) for node in re.split(r'<[^>]*>',page.source)]
+    other = r'\b(?:g?gmbh|e\. ?v\.|stiftung\b|kgaa\b|ag\b)'
+    if (len(fields)!=1 or visible(fields[0]).replace(' · ',' ')!=(name+' '+place).casefold()
+            or labels.count(name.casefold())!=1 or visible(page.source).count(name.casefold())!=1
+            or any(re.search(other,visible(doc.source).replace(name.casefold(),''))
+                   for doc in (first,legal,page))):
+        raise ValueError('imprint mismatch')
+    return board
+
+
 def routes(s,seed,trace,saved):
     name,place,home = seed
     if (not ROOT.fullmatch(home) or not daily.clean(name) or place[:5] not in daily.land.postal_codes(place[6:]).split()):
@@ -250,6 +291,10 @@ def routes(s,seed,trace,saved):
                   if normalize(u) and candidate(normalize(u))==public(entry)
                   and BOARD.fullmatch(endpoint(normalize(u)).path)
                   and re.search(r'stellenangebote|stellenausschreibungen|offene stellen|alle jobs',t,re.I)}
+        if not boards and endpoint(entry).path=='/jobs/':
+            observed = jobs_list_link(first,legal,page,seed,choices)
+            if observed:
+                boards.add(observed)
         # A first-party /jobs/ may itself be the board. A label alone is
         # never enough. Do not fall back when another board was observed.
         if (not boards and public(entry)==root and BOARD.fullmatch(endpoint(entry).path)
@@ -269,6 +314,12 @@ def routes(s,seed,trace,saved):
     if section:
         return recipe,page
     listing = page if board==entry else observe(s,board)
+    if jobs_pair(root,entry,board):
+        heading = re.fullmatch(r'(?:([1-9][0-9]*) (?:offene )?Stellenangebote|Stellenausschreibungen|Stellenangebote)',
+                               listing.title.strip(),re.I)
+        if (not heading or direct_gap(listing,imprint,heading[1])
+                or NON_VACANCY.search(visible(listing.source))):
+            raise ValueError('board identity')
     counted = re.fullmatch(r'([1-9]\d*) offene stellenangebote',listing.title.strip(),re.I)
     if counted:
         if public(board)!=root or direct_gap(listing,imprint,counted[1]):
@@ -456,7 +507,8 @@ def detail(page,name,recipe,title,teaser,today,*,identifiers=None):
     if (not daily.clean(title.replace(':',' ')) or page.title.strip()!=title or recipe['imprint'] not in page.links
             or recipe['board'] not in {normalize(k) for k in page.links}):
         raise ValueError('heading or return link')
-    if MEMBER_SECTION.fullmatch(endpoint(recipe['board']).path) and (
+    path = endpoint(recipe['board']).path
+    if (MEMBER_SECTION.fullmatch(path) or JOBS_LIST.fullmatch(path)) and (
             denies_vacancies(page) or NON_VACANCY.search(visible(page.source))
             or re.search(r'<\s*(?:form|input|button)\b',page.source,re.I)):
         raise ValueError('posting conflict')
@@ -1363,6 +1415,8 @@ def valid_recipe(seed,recipe):
         return False
     if MEMBER_SECTION.fullmatch(path):
         return board==entry and section_shape(host,entry)
+    if JOBS_LIST.fullmatch(endpoint(board).path):
+        return jobs_pair(host,entry,board)
     return ((PORTAL.fullmatch(path) or BOARD.fullmatch(path) or path=='/' and public(entry)!=host)
             and public(board)==public(entry) and bool(BOARD.fullmatch(endpoint(board).path)))
 

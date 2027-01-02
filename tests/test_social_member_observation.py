@@ -306,6 +306,50 @@ class ReadOnlyObservation(TestCase):
         self.s.page.reset_mock()
         return detail
 
+    def test_jobs_overview_requires_exact_visible_links_and_an_accounted_job_list(self):
+        from src.search_intelligence import social_members as members
+        entry = HOME+'jobs/'
+        board = entry+'ausschreibungen/'
+        job = HOME+'stellen/angebot-beispiel/'
+        legal = anchor(IMPRINT,'Impressum')
+        link = anchor(board,'Stellenangebote')
+        self.pages[HOME] = wrap(HOME,NAME,legal+anchor(entry,'Jobs'))
+        self.pages[IMPRINT] = wrap(IMPRINT,'Impressum',f'<address>{NAME} · {PLACE}</address>')
+        self.pages[entry] = wrap(entry,'Jobs',NAME+legal+link)
+        self.pages[board] = wrap(board,'1 Stellenangebote',legal+anchor(job,TITLE)+'<p>In Hannover</p>')
+        recipe = dict(version=1,entry=entry,board=board,imprint=IMPRINT)
+        self.assertTrue(members.valid_recipe(SEED,recipe))
+        self.assertEqual(members.routes(self.s,SEED,[],None)[0],recipe)
+        for overrides in [dict(entry=HOME+'karriere/'),dict(entry=board),dict(board=PORT+'jobs/ausschreibungen/'),
+                          dict(entry=PORT+'jobs/',board=PORT+'jobs/ausschreibungen/')]:
+            self.assertFalse(members.valid_recipe(SEED,recipe|overrides))
+        for path,old,new in [
+            (HOME,anchor(entry,'Jobs'),anchor(board,'Stellenangebote')),
+            (HOME,anchor(entry,'Jobs'),'<div hidden>'+anchor(entry,'Jobs')+'</div>'),
+            (IMPRINT,PLACE,'30167 Hannover'),(IMPRINT,NAME,'Tochter '+NAME),
+            (entry,NAME,'Andere Organisation'),(entry,NAME,'Tochter '+NAME),(entry,legal,''),
+            (entry,link,'<div style="display:none">'+link+'</div>'),
+            (entry,link,link+link),(entry,link,link+anchor(HOME+'weitere/','Offene Stellen')),
+            (entry,link,link+'<p>Aktuell keine Stellenangebote.</p>'),
+            (entry,link,link.replace('Stellenangebote','Ausschreibungen')),
+            (entry,link,link.replace('Stellenangebote','Ehrenamtliche Stellenangebote')),
+            (entry,board,'https://www.fremd.de/jobs/ausschreibungen/'),
+            (entry,board,board+'#list'),(entry,board,board+'?tenant=other'),
+            (entry,board,'/jobs/../jobs/ausschreibungen/'),
+            (board,'1 Stellenangebote','2 Stellenangebote'),
+            (board,'1 Stellenangebote','Ausschreibungen'),
+            (board,legal,''),(board,legal,legal+'<p>Derzeit keine Stellenangebote.</p>'),
+            (board,legal,legal+'<p>Mehr laden</p>'),(board,TITLE,'Praktikum (m/w/d)')]:
+            with self.subTest(path=path,new=new),patch.dict(self.pages,{path:self.pages[path].replace(old,new)}):
+                for saved in (None,recipe):
+                    self.s.page.reset_mock()
+                    with self.assertRaises(ValueError):
+                        self.read(saved)
+                    requested = [x.args[0] for x in self.s.page.call_args_list]
+                    self.assertTrue(set(requested)<={HOME,IMPRINT,entry,board})
+                    if path!=board:
+                        self.assertNotIn(board,requested)
+
     def test_observed_counted_board_replays_with_fresh_evidence(self):
         from src.search_intelligence import social_members as m, social_discovery as d
         for target,label,delegated in [(HOME+'mitarbeit/','Mitarbeit',False),

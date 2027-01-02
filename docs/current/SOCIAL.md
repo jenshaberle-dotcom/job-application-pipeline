@@ -275,6 +275,18 @@ while the board lists job cards, stop before reading details. This also
 applies to saved routes and individual rechecks. The conflict proves
 neither a current job nor an empty inventory.
 
+For a same-origin `/jobs/` overview, check a second step to
+`/jobs/ausschreibungen/` only through one observed, visible vacancy-list
+anchor. Keep that path out of generic root selection and redirects. Require
+a single career entry, an exact employer label on the overview, an
+unambiguous address block with the complete directory name and location
+on the imprint, and links from the overview to just that imprint and list.
+Apply the ordinary access checks to every request. Rebind the same chain
+on saved routes. A tender heading or an empty page is insufficient. Require
+a vacancy heading, fully accounted static cards and current detail evidence.
+A missing count permits individual proof only. A count conflict, changed
+delegation, inaccessible detail or partial list cannot prove disappearance.
+
 Only when no regular entry qualifies, the directory reader may assess one
 explicit root link to a direct list. Require a clear career or work label for
 the same-host “Mitarbeit” section and an explicit vacancy-list label for

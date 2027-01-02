@@ -25,6 +25,13 @@ repeat. A shortened directory entry must produce zero employer requests
 for the old record and preserve its charged attempt. Report possible
 directory selection separately from observed routes and rights.
 
+For the observed jobs overview run the SOCIAL suite with
+`-k jobs_overview` before the complete regression. Inspect the loopback
+product response, a saved repeat, partial retention and a missing detail.
+Verify that the list cannot become a root or move to another tenant.
+A policy refusal must remain effective on a later simulated day. Separate
+these fixtures from any claim about live employer content or rights.
+
 ## Source hold · 2027-01-01
 
 Check the [BA hold](SOCIAL.md) before any rehearsal. No BA automation,
