@@ -12,7 +12,7 @@ import re
 
 from src.search_intelligence import social_daily as daily
 from src.search_intelligence.social_discovery import Session, candidate, public
-from src.search_intelligence.social_documents import BoardPage
+from src.search_intelligence.social_documents import BoardPage, MemberBoard, board_signals
 from src.search_intelligence.social_routes import visible
 from src.search_intelligence.social_transport import Blocked, DIRECTORY, endpoint
 
@@ -38,7 +38,9 @@ def observe(s,url):
     if review is not None and review.before(url) is not True:
         raise ReviewStop()
     page = s.page(url)
-    parsed = BoardPage(url,page.source)
+    guarded = getattr(s,'member_vetoes',None) is not None
+    parser = MemberBoard if guarded and BOARD.fullmatch(endpoint(url).path) else BoardPage
+    parsed = parser(url,page.source)
     if parsed.challenge or parsed.frames or parsed.canonical_refs!=[url] or parsed.og not in ([],[url],[url.rstrip('/')]):
         fact = ('CHALLENGE' if parsed.challenge else 'EMBEDDED_FRAME' if parsed.frames else
                 'CANONICAL_MARKUP' if parsed.canonical_refs!=[url] else 'OG_CONFLICT')
@@ -620,6 +622,20 @@ def window(candidates,previous,progress,priority=()):
 def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress=None):
     recipe,board = routes(session,seed,trace,saved)
     links = cards(board)
+    if progress is not None and only is None and isinstance(board, MemberBoard):
+        # routes() has already checked the directory, legal page and current
+        # board binding. No permit() call: it could initiate a network request.
+        host = public(board.url)
+        if (host == public(seed[2].rstrip('/')+'/') and board.url == recipe['board']
+                and session.member_vetoes is not None and host in session.member_vetoes
+                and host in session.rules and host not in session.stopped
+                and session.reader.member_guard and board.url in session.reader.member_links):
+            def allowed(url):
+                return (session.rules[host].can_fetch('JAP-Classic',url)
+                        and not endpoint(url).path.startswith(session.member_vetoes[host]))
+            flags = board_signals(board,session.reader.member_links[board.url],allowed)
+            if flags:
+                progress['board_signals'] = flags
     # Rank SOCIAL first. Other corroborated adverts can establish a
     # first-party source but cannot enter the SOCIAL shortlist.
     candidates = sorted(links,key=lambda u:(not ROLE.search(links[u][0]),not re.search(DATE,links[u][1])))
@@ -709,6 +725,7 @@ def merge(seed,last,stamp,result=None,error='',blocked=False,*,inventory_scope=N
     state.pop('operational_binding',None)
     state.pop('pool_version',None)
     state.pop('portal_hint',None)
+    state.pop('board_signals',None)
     state.pop('stop',None)
     if result is None or error or blocked:
         return state

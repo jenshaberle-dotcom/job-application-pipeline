@@ -2,6 +2,8 @@
 from hashlib import sha256
 from time import monotonic
 import re
+import json
+from urllib.parse import urljoin
 
 from .social_portal import Document
 from .social_routes import visible, phrases
@@ -40,6 +42,109 @@ class BoardPage(Document):
         super().handle_data(data)
         if self.sections and not self.skip:
             self.sections[-1][0].append(data)
+
+
+class MemberBoard(BoardPage):
+    """Transient metadata from an already received member document, never routes."""
+    def __init__(self, url, body):
+        self.in_head = False
+        self.alternates = []
+        self.item_lists = []
+        super().__init__(url, body)
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag, attrs)
+        if self.skip:
+            return
+        if tag in ('head', 'body'):
+            self.in_head = tag == 'head'
+        if tag == 'link' and len(self.alternates) < 2:
+            a = dict(attrs)
+            if any(k == 'rel' and 'alternate' in (v or '').lower().split() for k,v in attrs):
+                if not any(k == 'type' and 'json' in (v or '').lower() for k,v in attrs):
+                    return
+                exact = (self.in_head and len(a) == len(attrs)
+                         and (a.get('rel') or '').lower() == 'alternate'
+                         and (a.get('type') or '').lower() == 'application/json'
+                         and not set(a) - {'rel','type','href','title'})
+                self.alternates.append(a.get('href') if exact else None)
+
+    def handle_endtag(self, tag):
+        super().handle_endtag(tag)
+        if tag == 'head':
+            self.in_head = False
+
+    def handle_data(self, data):
+        super().handle_data(data)
+        if self.ld and 'ItemList' in data and len(self.item_lists)<2:
+            def unique(pairs):
+                if len(dict(pairs)) != len(pairs):
+                    raise ValueError
+                return dict(pairs)
+            value = None
+            if len(data)<=65536:
+                try:
+                    value = json.loads(data, object_pairs_hook=unique)
+                except (RecursionError, ValueError):
+                    pass
+            self.item_lists.append(value)
+
+
+def board_signals(board, header, allowed):
+    """Only format indicators leave this function. No feed parsing or fetching."""
+    def target(raw):
+        if not isinstance(raw,str) or len(raw)>320 or not re.fullmatch(
+                r'(?:https://[a-z0-9.-]+)?/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/?', raw):
+            raise ValueError
+        url = urljoin(board.url,raw)
+        if (endpoint(url).hostname != endpoint(board.url).hostname or url == board.url
+                or re.search('apply|bewerb|login|admin|account|logout|register|delete',endpoint(url).path,re.I)
+                or not allowed(url)):
+            raise ValueError
+        return url
+
+    try:
+        if board.frames or board.challenge or board.canonical_refs != [board.url]:
+            return []
+        declarations = {}
+        if board.alternates:
+            raw, = board.alternates
+            declarations['html_json'] = target(raw)
+        if header is not None:
+            # Deliberately small single-link RFC 8288 subset, no anchor override.
+            match = re.fullmatch(r'<([^<> ,]+)>\s*;\s*rel=(?:"alternate"|alternate)'
+                                 r'\s*;\s*type="application/json"',header,re.I|re.ASCII)
+            if not match:
+                return []
+            declarations['http_json'] = target(match[1])
+        if len(set(declarations.values()))>1:
+            return []
+        flags = sorted(declarations)
+        if board.item_lists:
+            obj, = board.item_lists
+            if (not isinstance(obj,dict) or obj.get('@context')!='https://schema.org'
+                    or obj.get('@type')!='ItemList'):
+                return []
+            entries = obj.get('itemListElement')
+            if not isinstance(entries,list) or not 1<=len(entries)<=256:
+                return []
+            if 'numberOfItems' in obj and (type(obj['numberOfItems']) is not int
+                                            or obj['numberOfItems'] != len(entries)):
+                return []
+            items = set()
+            for entry in entries:
+                if isinstance(entry,dict) and entry.get('@type')=='ListItem':
+                    entry = entry.get('item')
+                if not isinstance(entry,dict) or entry.get('@type')!='JobPosting':
+                    return []
+                url = target(entry.get('url'))
+                if url not in board.links or url in items:
+                    return []
+                items.add(url)
+            flags.append('job_item_list')
+        return flags
+    except (ValueError, Blocked):
+        return []
 
 
 def observed_page(session, url):

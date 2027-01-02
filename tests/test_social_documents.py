@@ -213,3 +213,43 @@ class TransportTests(TestCase):
                     self.url+'?token=1', self.url.replace('job','bewerben'), self.url.replace('job','%2Flogin'),
                     self.url.replace('uploads','uploads/../admin')):
             self.assertRaises(t.Blocked,self.read,url)
+
+
+class BoardSignalTests(TestCase):
+    def flags(self, head='', body='', header=None):
+        from src.search_intelligence.social_documents import MemberBoard, board_signals
+        url = 'https://organisation.de/jobs/'
+        doc = MemberBoard(url, f'<html><head><link rel="canonical" href="{url}">{head}</head>'
+                          f'<body><h1>Jobs</h1>{body}</body></html>')
+        return board_signals(doc,header,lambda _: True)
+
+    def test_literal_alternates_only(self):
+        link = '<link rel="alternate" type="application/json" href="/public.json">'
+        header = '</public.json>; rel=alternate; type="application/json"'
+        self.assertEqual(self.flags(link,header=header),['html_json','http_json'])
+        self.assertEqual(self.flags(body=link),[])
+        for target in ('//other.de/data.json','http://organisation.de/data.json','https://organisation.de:444/data.json',
+                       'https://user@organisation.de/data.json','/x/../data.json','/apply.json','/x.json?token=x',
+                       '/x%2Fy','/jobs/','https://127.0.0.1/demo','/x.json#fragment','not-a-link'):
+            with self.subTest(target=target):
+                self.assertEqual(self.flags(link.replace('/public.json',target)),[])
+        for invalid in (link*2,link.replace('href=', 'href="/other" href='),link.replace('alternate','canonical alternate')):
+            self.assertEqual(self.flags(invalid),[])
+        for invalid in (header.replace('public','other'),header+', '+header,header+'; anchor="/other"',header+'; rel="next"'):
+            self.assertEqual(self.flags(link,header=invalid),[])
+        self.assertEqual(self.flags(link,body='captcha'),[])
+
+    def test_itemlist_must_be_structured_and_linked(self):
+        item = '{"@type":"JobPosting","url":"/stellen/a"}'
+        data = '{"@context":"https://schema.org","@type":"ItemList","itemListElement":['+item+']}'
+        link = '<a href="/stellen/a">Job A</a>'
+        def script(content):
+            return '<script type="application/ld+json">'+content+'</script>'
+        self.assertEqual(self.flags(script(data),link),['job_item_list'])
+        self.assertEqual(self.flags(script(data)),[])
+        for invalid in (data[:-1],data.replace(item,''),data.replace('{','{"numberOfItems":2,',1),
+                        data.replace(item,item+','+item),
+                        data.replace('JobPosting','Product'),data.replace('schema.org','other.test'),
+                        data.replace('"url":','"url":"/x","url":'),data.replace('/stellen/a','/stellen/b')):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.flags(script(invalid),link),[])

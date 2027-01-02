@@ -96,6 +96,8 @@ class Portal(BaseHTTPRequestHandler):
         self.send_response(status)
         mime = 'text/html'
         self.send_header('Content-Type', 'text/plain' if self.path == '/robots.txt' else mime)
+        for link in getattr(site, 'link_headers', {}).get((host,self.path), ()):
+            self.send_header('Link',link)
         if location:
             self.send_header('Location', location[0])
         data = body.encode()
@@ -413,6 +415,75 @@ class CareerWire(unittest.TestCase):
             self.assertTrue(state['current'])
             self.assertTrue(state['delta']['baseline'])
             self.assertTrue(state['operational_binding'])
+
+    def test_declarations_are_observed_without_fetching_or_replacing_inventory(self):
+        # Same production TLS reader and daily API. There is no JSON endpoint.
+        key = self.day(0)[NAMES[ONE]]['id']
+        baseline = self.states[key]
+        board = WIRE[ONE], '/stellenangebote/'
+        label = 'https://'+ONE+'/stellen/angebot-a/'
+        source = self.pages[board][1]
+        data = {'@context':'https://schema.org','@type':'ItemList','itemListElement':[
+            {'@type':'ListItem','item':{'@type':'JobPosting','url':label}}]}
+        ld = '<script type="application/ld+json">'+json.dumps(data)+'</script>'
+        alternate = '<link rel="alternate" href="/list.json" type="application/json">'
+        self.link_headers = {board:['<https://'+ONE+'/list.json>; rel="alternate"; type="application/json"']}
+        self.pages[board] = 200,source.replace('</head>',alternate+ld+'</head>')
+        self.day(1)
+        state = self.states[key]
+        self.assertEqual(state['board_signals'],['html_json','http_json','job_item_list'])
+        self.assertEqual(state['recipe'],baseline['recipe'])
+        self.assertEqual(state['snapshot'],baseline['snapshot'])
+        self.assertIsNone(state['delta'])
+        self.assertNotIn('list.json',json.dumps((state,self.payload)))
+        self.assertEqual([p for h,p in self.requests if h==WIRE[ONE]],
+                         ['/robots.txt','/','/impressum/',board[1],'/stellen/angebot-a/'])
+        # No cards: a declaration alone proves neither jobs nor absence.
+        empty = html('https://'+ONE+board[1],'<h1>Stellenangebote</h1><a href="/impressum/">Impressum</a>')
+        self.pages[board] = 200,empty
+        self.day(2)
+        self.assertEqual(self.states[key]['board_signals'],['http_json'])
+        self.assertNotIn((WIRE[ONE],'/list.json'),self.requests)
+        self.assertIsNone(self.states[key]['delta'])
+        self.assertEqual(self.states[key]['snapshot'],baseline['snapshot'])
+        for day,headers in enumerate([['<https://'+TWO+'/list.json>; rel=alternate; type="application/json"'],
+                                      self.link_headers[board]*2,[]],3):
+            self.link_headers[board] = headers
+            self.day(day)
+            self.assertNotIn('board_signals',self.states[key])
+            self.assertFalse(any('list.json' in p for _,p in self.requests))
+            self.assertFalse(self.states[key]['current'])
+            self.assertNotEqual(self.states[key]['status'],'grün')
+            self.assertIsNone(self.states[key]['delta'])
+            self.assertEqual(self.states[key]['snapshot'],baseline['snapshot'])
+
+    def alternate_only(self, target, *, wrong_identity=False):
+        board = WIRE[ONE], '/stellenangebote/'
+        stub = html('https://'+ONE+board[1],'<h1>Stellenangebote</h1><a href="/impressum/">Impressum</a>')
+        link = f'<link rel="alternate" type="application/json" href="{target}">'
+        self.pages[board] = 200,stub.replace('</head>',link+'</head>')
+        if wrong_identity:
+            self.pages[WIRE[ONE],'/impressum/'] = self.pages[WIRE[TWO],'/impressum/']
+        key = self.day(0)[NAMES[ONE]]['id']
+        state = self.states[key]
+        self.assertEqual(board in self.requests,not wrong_identity)
+        self.assertFalse(state['current'])
+        self.assertFalse(state.get('recipe'))
+        self.assertIsNone(state['delta'])
+        self.assertFalse(any('feed.json' in p for _,p in self.requests))
+        return state.get('board_signals')
+
+    def test_alternate_cannot_authorize_new_route_or_recipe(self):
+        self.assertEqual(self.alternate_only('/feed.json'),['html_json'])
+
+    def test_alternate_disallow(self):
+        self.assertIsNone(self.alternate_only('/privat/feed.json'))
+
+    def test_alternate_cross_member(self):
+        self.assertIsNone(self.alternate_only('https://'+TWO+'/feed.json'))
+
+    def test_alternate_wrong_imprint(self):
+        self.assertIsNone(self.alternate_only('/feed.json',wrong_identity=True))
 
     def test_board_census_is_not_a_daily_inventory(self):
         jobs = {f'k{i:03}':ROLE for i in range(52)}

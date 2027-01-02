@@ -463,6 +463,25 @@ exact observed feed link, tenant and independent access approval. Legacy parser
 outputs are candidates only. Empty output, truncation, duplicate entries and
 filtered or malformed data cannot establish a complete list or a disappearance.
 
+#### K4 diagnostic for machine-readable declarations (2027-01-02)
+
+Only after normal directory, operator, location and board checks, report format
+hints on the exact employer host. Read the current HTML head and a single
+HTTP Link from the same completed response. Require agreement on an explicit
+JSON alternate. A Schema.org ItemList hint requires linked JobPosting entries.
+Retain only per-attempt format flags in local member state. Suppress conflicting,
+foreign or robots-denied targets. Do not request them, register a route,
+infer active jobs or change comparisons from metadata. No delegated tenant
+support follows from this diagnostic. Keep the existing five-detail window
+and the shared daily cap of twenty member reservations.
+
+The [publisher documentation](https://support.softgarden.de/de/articles/622181-einsatz-von-geo-auf-der-softgarden-karriereseite)
+describes discovery mechanisms. Before any feed reader can ship, independently
+verify each employer delegation, target, rights and transport, then verify
+schema, identity, stable posting IDs, pagination, freshness and completeness.
+A feed could reduce per-visit detail work. It cannot supply the initial
+employer binding or increase daily source coverage under the current cap.
+
 In the offline experiment only, distinguish a directory root from an observed
 permanent redirect to its own `/de/` page. Preserve both identities and verify
 the exact effective canonical URL. Recheck unique directory ownership, named

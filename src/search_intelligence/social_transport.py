@@ -125,6 +125,7 @@ def _member_length(headers):
 class Reader:
     def __init__(self, allowed, *, report_redirects=False, member_guard=False):
         self.member_guard = member_guard
+        self.member_links = {}
         self.report_redirects = report_redirects
         self.allowed = frozenset(allowed)
         self.stopped = False
@@ -223,7 +224,14 @@ class Reader:
                         raise Blocked('unsupported PDF')
                     return url, bytes(data)
                 encoding = 'iso-8859-15' if u.hostname == 'www.dzhw.eu' and r.headers.get_content_charset() == 'iso-8859-15' else 'utf-8'
-                return url, data.decode(encoding)
+                body = data.decode(encoding)
+                if self.member_guard and asset is None and not api_key:
+                    # Bind a bounded declaration to this exact completed response.
+                    fields = r.headers.get_all('Link') or []
+                    self.member_links[url] = (None if not fields else fields[0]
+                        if len(fields)==1 and len(fields[0])<=512 and fields[0].isascii()
+                        and not re.search(r'[\x00-\x1f\x7f]',fields[0]) else '')
+                return url, body
             except (http.client.HTTPException, UnicodeError, ValueError) as exc:
                 raise Blocked("invalid response") from exc
             finally:
