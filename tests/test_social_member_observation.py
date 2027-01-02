@@ -367,6 +367,59 @@ class ReadOnlyObservation(TestCase):
         self.pages[target] = wrap(target,'Mitarbeit',anchor(IMPRINT,'Impressum'))
         self.assertRaises(PortalOnly,self.read)
 
+    def test_section_heading_proves_only_individual_revalidated_details(self):
+        from src.search_intelligence import social_members as m
+        self.s.member_vetoes = {}  # No transport metadata on the in-memory pages.
+        for target,heading in [(HOME+'mitarbeit/','Mitarbeit'),
+                               (PORT+'fachkraefte/','Stellenangebote für Fachkräfte')]:
+            with self.subTest(heading=heading):
+                detail = self.observed_list(target,heading,target.startswith(PORT))
+                self.pages[target] = self.pages[target].replace('1 Stellenangebote',heading)
+                self.pages[detail] = self.pages[detail].replace('"@type": "JobPosting"',
+                    '"@type": "JobPosting", "identifier": "QA-4711"')
+                progress = {}
+                result = check(self.s,SEED,TODAY,[],progress=progress)
+                recipe,proofs,complete,seen = result
+                self.assertFalse(complete)
+                self.assertEqual(seen,1)
+                self.assertEqual(progress['gaps']['listing'],'count')
+                self.assertNotIn('listing',progress)
+                proof, = proofs.values()
+                self.assertEqual(proof['url'],detail)
+                self.assertEqual(proof['source_id'],m.id_digest('QA-4711'))
+                self.assertEqual(self.read(recipe),result)
+                self.assertEqual(check(self.s,SEED,TODAY,[],recipe,detail),result)
+                self.assertEqual([c.args[0] for c in self.s.page.call_args_list],
+                                 [HOME,IMPRINT,target,detail]*3)
+                original = self.pages[detail]
+                for old,new in [(NAME,'Anderer Verein e. V.'),(TITLE,'Anderer Beruf (m/w/d)'),
+                                ('30165','10115'),('QA-4711','?'),('15.01.2027','12.01.2027')]:
+                    self.assertIn(old,original)
+                    self.pages[detail] = original.replace(old,new)
+                    self.assertEqual(self.read()[:3],(None,{},False))
+                self.pages[HOME] = wrap(HOME,'Verein',anchor(IMPRINT,'Impressum'))
+                self.s.page.reset_mock()
+                self.assertRaises(ValueError,self.read,recipe)
+                self.assertEqual([c.args[0] for c in self.s.page.call_args_list],[HOME,IMPRINT])
+
+    def test_uncounted_sections_stop_before_mixed_or_unaccounted_cards(self):
+        for target,heading,wrong in [(HOME+'mitarbeit/','Mitarbeit','Stellenangebote für Fachkräfte'),
+                                     (PORT+'fachkraefte/','Stellenangebote für Fachkräfte','Mitarbeit')]:
+            detail = self.observed_list(target,heading,target.startswith(PORT))
+            board = self.pages[target].replace('1 Stellenangebote',heading)
+            for changed in [board.replace(heading,wrong), board.replace(heading,'2 Stellenangebote'),
+                            board.replace(heading,'0 '+heading), board.replace('<span>','<span hidden>'),
+                            board.replace(detail,'https://anders.de/stellen/angebot-eins/'),
+                            board+'<script src="/app.js"></script>', board+'<p>Nächste Seite</p>',
+                            board+'<p>Aktuell keine Stellen.</p>', board+'<form></form>',
+                            wrap(target,heading,anchor(IMPRINT,'Impressum')),
+                            *[board.replace(TITLE,label+' (m/w/d)') for label in
+                              ('Freiwilligendienst','Initiativbewerbung','Bewerbung','Praktikum')]]:
+                self.pages[target] = changed
+                self.s.page.reset_mock()
+                self.assertRaises(ValueError,self.read)
+                self.assertEqual([c.args[0] for c in self.s.page.call_args_list],[HOME,IMPRINT,target])
+
     def test_explicit_deadline_no_assumed_start_or_age_expiry(self):
         from src.search_intelligence import social_members as m
         self.structured()

@@ -271,8 +271,12 @@ explicit root link to a direct list. Require a clear career or work label for
 the same-host “Mitarbeit” section and an explicit vacancy-list label for
 “Fachkräfte”. On the existing jobs or career subdomain, only the latter
 qualifies, with an identical link and label on the bound legal page. Require
-the return link to that imprint, a positive exact heading count, a fully
-accounted static list and the usual individual original proof. Hold empty,
+the return link to that imprint, a fully accounted static list and the
+usual individual original proof. An explicit count must match exactly.
+Without a count, only “Mitarbeit” on its own path and “Stellenangebote für
+Fachkräfte” on the corresponding section may support individual proofs.
+Keep such checks partial even after a repeat. Preserve the last complete
+snapshot and report no complete list, delta or disappearance. Hold empty,
 ambiguous, volunteer and application content for review. Re-establish the
 links, list and access checks on every visit, including individual rechecks.
 A section path alone grants no generic discovery, redirect or feed route.

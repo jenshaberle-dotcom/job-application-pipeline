@@ -644,14 +644,47 @@ class CareerWire(unittest.TestCase):
                 page = page.replace('1 Stellenangebote', title).replace('</body>', extra+'</body>')
             self.pages[host, path] = status, page
 
-    def test_counted_member_anchor_rebinds_before_review_and_respects_robots(self):
+    def work_section(self, keys):
         host = WIRE[ONE]
-        for path in ('/', '/stellenangebote/', '/stellen/angebot-a/'):
+        for path in ('/', '/stellenangebote/', *(f'/stellen/angebot-{k}/' for k in keys)):
             status, body = self.pages[host,path]
             body = body.replace('/stellenangebote/','/mitarbeit/')
             if path=='/':
                 body = body.replace('>Stellenangebote<','>Mitarbeit<')
             self.pages[host,path.replace('/stellenangebote/','/mitarbeit/')] = status, body
+
+    def test_uncounted_recheck_preserves_snapshot_and_never_reports_a_departure(self):
+        host = WIRE[ONE]
+        self.listing(ONE,{'a':ROLE,'b':OTHER})
+        self.work_section('ab')
+        baseline = self.day(0)[NAMES[ONE]]
+        self.assertEqual(baseline['listed'],2)
+        self.assertTrue(baseline['delta']['baseline'])
+        self.listing(ONE,{'a':ROLE})
+        self.work_section('a')
+        _,body = self.pages[host,'/mitarbeit/']
+        self.pages[host,'/mitarbeit/'] = (200,body.replace('1 Stellenangebote','Mitarbeit'))
+        row = self.day(1)[NAMES[ONE]]
+        self.assertTrue(row['registered'])
+        self.assertEqual((row['status'],row['count'],row['previous']),('gelb',1,2))
+        self.assertEqual(row['complete_at'],baseline['complete_at'])
+        self.assertEqual(row['last_gaps']['listing'],'count')
+        self.assertIsNone(row['delta'])
+        self.assertIsNone(row['listed'])
+        self.assertIsNone(row['listing_changes'])
+        registry = self.payload['source_connector_overview']['registry']
+        self.assertEqual(registry['complete_repeat'],1)  # Only the other employer.
+        self.assertEqual(registry['operational_complete_repeat'],1)
+        self.assertNotIn((host,'/stellen/angebot-b/'),self.requests)
+        self.pages[host,'/robots.txt'] = (200,'User-agent: *\nDisallow: /stellen/angebot-a/')
+        blocked = self.day(2)[NAMES[ONE]]
+        self.assertEqual(blocked['stop']['code'],'DISALLOWED')
+        self.assertIsNone(blocked['delta'])
+        self.assertNotIn((host,'/stellen/angebot-a/'),self.requests)
+
+    def test_counted_member_anchor_rebinds_before_review_and_respects_robots(self):
+        host = WIRE[ONE]
+        self.work_section('a')
         for offset in (0,1):
             row = self.day(offset)[NAMES[ONE]]
             self.assertTrue(row['registered'])

@@ -142,19 +142,27 @@ NON_VACANCY = re.compile(r'ehrenamt|freiwillig|bundesfreiwilligen|initiativ|bewe
 
 
 def section_board(page,imprint):
-    """Require all observed cards, an exact count and a closed static list."""
+    """Require a closed static list. Only listing_census can prove completeness."""
     title = page.title.strip()
     if NON_VACANCY.search(visible(page.source)):
         raise ValueError('no unambiguous board')
     if denies_vacancies(page):
         raise ValueError('vacancy conflict' if cards(page) else 'no unambiguous board')
     count = re.fullmatch(r'([1-9][0-9]*) (?:offene )?Stellenangebote',title,re.I)
-    if not count:
-        if endpoint(page.url).path.rstrip('/')=='/mitarbeit' and title.casefold() in ('mitarbeit','karriere'):
+    path = endpoint(page.url).path.rstrip('/')
+    # An exact section heading can support individual cards, never a total.
+    # A number in the heading must pass the normal count check without fallback.
+    if not count and (path,title.casefold()) not in {
+            ('/mitarbeit','mitarbeit'),('/fachkraefte','stellenangebote für fachkräfte')}:
+        if path=='/mitarbeit' and title.casefold()=='karriere':
             raise PortalOnly(page.url)
         raise ValueError('board identity')
     links = cards(page)
-    if direct_gap(page,imprint,count[1],links=links) or any(NON_VACANCY.search(endpoint(u).path) for u in links):
+    gap = direct_gap(page,imprint,count[1] if count else None,links=links)
+    if gap and not count and path=='/mitarbeit':
+        raise PortalOnly(page.url,gap)
+    if gap or any(NON_VACANCY.search(endpoint(u).path) or re.search(r'\bbewerbung\b',label,re.I)
+                  for u,(label,_) in links.items()):
         raise ValueError('board identity')
 
 
