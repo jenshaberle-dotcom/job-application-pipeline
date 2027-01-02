@@ -747,6 +747,53 @@ class CareerWire(unittest.TestCase):
             self.pages[host,path.replace('/stellenangebote/',board)] = (200,body)
         return host, board
 
+    def test_review_matches_only_independently_bound_member_results(self):
+        from scripts import social_recipe_review as review
+        from src.search_intelligence import social_registry as registry
+
+        _, board = self.jobs_overview({'a':ROLE,'b':OTHER})
+        self.day(0)
+        self.assertTrue(self.payload['ba_withheld'])
+        pool = self.payload['source_connector_overview']['research_pool']
+        keys = {g['label']:registry.lineage(g) for g in pool['groups']}
+        roots = {keys[members.legal_key(name)]:['https://'+host+'/',False] for host,name in NAMES.items()}
+        key = keys[members.legal_key(NAMES[ONE])]
+        rows = [[key,'https://'+ONE+path,'own','index',str(START.date()),False]
+                for path in (board,'/jobs/','/stellenangebote/')]
+        packet = dict(schema='route-review.v1', version=registry.pool_version(pool)[0],roots=roots,rows=rows)
+        review_plan = review.compile_review(pool,packet,START.date(),{})
+        self.assertEqual(len(review_plan['drafts']),3)
+
+        def measure():
+            requests = self.requests.copy()
+            jobs = []
+            with closing(sqlite3.connect(self.db)) as db:
+                db.execute('PRAGMA query_only=ON')
+                db.execute('BEGIN')
+                now = daily.now()
+                summary = daily.project(db,jobs)
+                live = market.research_pool(db,summary,now)
+                projection = registry.projection(db,live,summary,now)
+                result = review.compare(review_plan,live,projection,members.records(db),jobs)
+            self.assertEqual(self.requests,requests)
+            return result
+
+        initial = measure()
+        self.assertEqual(initial.pop('outcomes')[registry.digest('https://'+ONE+board)],'complete')
+        self.assertEqual(initial,dict(routes={'complete':2,'different_route':1},
+                                      matched_groups=1,projected_social=1))
+        self.clock.return_value = START+timedelta(days=1)
+        self.assertEqual(measure()['matched_groups'],0)
+        self.day(1)
+        self.assertEqual(measure()['routes'],{'repeat':2,'different_route':1})
+        self.jobs_overview({'a':ROLE},counted=False)
+        self.day(2)
+        self.assertEqual(measure()['routes'],{'partial':2,'different_route':1})
+        self.pages[WIRE[ONE],board] = (403,'')
+        self.day(3)
+        self.assertEqual(measure()['projected_social'],0)
+        self.assertEqual(measure()['matched_groups'],0)
+
     def test_jobs_overview_rebinds_and_compares_only_full_inventories(self):
         host, board = self.jobs_overview({'a':ROLE,'b':OTHER})
         first = self.day(0)[NAMES[ONE]]

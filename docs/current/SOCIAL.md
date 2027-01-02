@@ -758,3 +758,20 @@ and reject any unknown row carrying an employer or workplace. For other
 channels retain "Veröffentlicht bei" separately from the employer. Test
 both labels in the same review session. Approving the private packet
 digest grants display only. Never treat it as access or hiring authority.
+
+K7-R. Offline recipe comparison may compile a private, observed route
+into a fingerprint and allowed reader roles. Require the complete frozen
+Directory cohort, exact token, legal identity, town, postal code and host.
+Retain review stops, competing domain evidence and publisher separation.
+Exclude historical-only notices, application-only evidence and documents.
+Empty notices and expired examples can identify where to look but supply
+no vacancy evidence. No draft may contain a navigable target, grant,
+imprint assumption or executable recipe.
+
+Only compare with independently checked, same-day, same-lineage member
+results in the read-only reconciliation. Require the current pool binding
+and operational seal. Count two matching steps of one route separately
+from the single matched group. Count each projected SOCIAL detail once.
+Exercise complete, repeat, partial, stale, wrong-path and blocked cases
+over isolated TLS. Preserve the ordinary projection and every access,
+daily scheduling, inventory and deployment rule.

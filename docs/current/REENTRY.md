@@ -166,3 +166,20 @@ for a referenced institution with unresolved attribution. In social mode
 check all four Connectoren filters in isolated native registry review.
 Check that a mismatched digest rejects the entire packet, a missing file
 leaves availability unknown and regular mode never reads this projection.
+
+For K7-R add `--recipe-review` and an absolute private JSON path to the
+offline registry replay. Supply `schema` equal to `route-review.v1`, frozen
+pool `version`, `roots` keyed by each Directory lineage with a pair of
+literal homepage and previous stop boolean, and `rows`. Each observation
+is an array of lineage, exact observed URL, publisher relationship, signal,
+ISO observation day and review hold boolean. See `scripts/social_recipe_review.py`
+for allowed values. Include all competing publishers and preserve unknown
+ownership as a hold. Use a reviewed private packet and compare its SHA-256
+with the output. Never combine this option with staging or operator review.
+
+The default comparison has no installed inputs. Only with separately
+authorized read-only `--inspect-preview` does the report compare fingerprints
+against the ordinary day's results. No draft goes to the scheduler or
+reader. Compare matched groups and projected detail counts with the
+isolated loopback test in `tests/test_social_local_tls.py`. A missing
+match leaves coverage unresolved.

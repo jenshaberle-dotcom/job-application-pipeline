@@ -13,7 +13,7 @@ import tempfile
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts import social_source_graph
+from scripts import social_recipe_review, social_source_graph
 from src.search_intelligence import social_atlas as atlas, social_registry as registry
 from src.search_intelligence import social_daily as daily, social_market as market, social_members as members
 
@@ -317,15 +317,18 @@ def portal_cases(frozen, historical, current, summary, now):
     return cases
 
 
-def inspect(db, staged, frozen, overlay, report):
+def inspect(db, staged, frozen, overlay, report, review=None):
     if not members.permitted(db) or db.execute('PRAGMA query_only').fetchone()!=(1,):
         raise ValueError('requires isolated or Preview read-only database')
     compare(db,staged,report['pool_version'])
     now = daily.now()
-    summary = daily.project(db,[])
+    jobs = []
+    summary = daily.project(db,jobs)
     live = market.research_pool(db,summary,now)
     current = registry.projection(db,live,summary,now)
     historical = registry.projection(db,frozen,summary,now)
+    if review is not None:
+        review['comparison'] = social_recipe_review.compare(review,live,current,members.records(db),jobs)
     cases = portal_cases(frozen,historical,current,summary,now)
     return dict(schema=1,manifest=atlas.MANIFEST,day=str(now.date()),frozen_version=historical['version'],
                 source_graph=social_source_graph.inspect(db,staged,frozen,historical,live,now),
@@ -346,7 +349,10 @@ def main():
     parser.add_argument('--stage',type=Path,help='new private cache directory, never the installed runtime')
     parser.add_argument('--inspect-preview',action='store_true')
     parser.add_argument('--operator-review', type=Path, help='private offline observations only')
+    parser.add_argument('--recipe-review', type=Path, help='offline reader predicates only')
     args = parser.parse_args()
+    if args.recipe_review and (args.stage or args.operator_review):
+        parser.error('recipe review cannot be staged or mixed with operator input')
     if args.operator_review and (args.stage or args.inspect_preview):
         parser.error('operator review requires isolated replay')
     frozen, pool_hash = load(args.pool)
@@ -361,6 +367,15 @@ def main():
         bundle = Path(tmp)/'Registry-v1'
         counts = rebuild(db,pool,report,roots,bundle)
         result = dict(manifest=atlas.MANIFEST,counts=counts)
+        if args.recipe_review:
+            db.execute('PRAGMA query_only=ON')
+            domains = defaultdict(set)
+            for source in registry.SOURCES:
+                for key,host in db.execute(f'SELECT lineage,domain FROM registry_{source}'):
+                    domains[key].add(host)
+            packet, digest = load(args.recipe_review)
+            result['recipe_review'] = social_recipe_review.compile_review(pool,packet,daily.now().date(),domains)
+            result['recipe_review']['input_sha256'] = digest
         if args.operator_review:
             db.execute('PRAGMA query_only=ON')
             result['operator_review'] = social_source_graph.operator_review(
@@ -379,7 +394,7 @@ def main():
             with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as rd:
                 rd.execute('PRAGMA query_only=ON')
                 rd.execute('BEGIN')
-                result['report'] = inspect(rd,db,pool,overlay,report)
+                result['report'] = inspect(rd,db,pool,overlay,report,result.get('recipe_review'))
         print(json.dumps(result,sort_keys=True))
 
 
