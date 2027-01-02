@@ -285,6 +285,27 @@ class CareerWire(unittest.TestCase):
         self.assertEqual(self.states[last['id']]['snapshot'], snapshot)
         self.assertEqual([p for h,p in self.requests if h==WIRE[ONE]], ['/robots.txt'])
 
+    def test_directory_initials_keep_the_complete_seed_on_recheck(self):
+        name = 'Verbund regionale Bildung e.V. (VRB)'
+        for key,(status,body) in self.pages.items():
+            self.pages[key] = status,body.replace(NAMES[ONE],name)
+        for offset in (0,1):
+            sources = self.day(offset)
+            self.assertTrue(self.payload['ba_withheld'])
+            self.assertEqual(self.summary['member_usage']['reserved'],2)
+            self.assertTrue(sources[name]['registered'])
+            self.assertEqual(self.states[sources[name]['id']]['seed'][0],name)
+            registry = self.payload['source_connector_overview']['registry']
+            self.assertEqual((registry['with_current_job'],registry['complete_repeat']),(2,2*offset))
+        key = WIRE[INDEX],wire.endpoint(wire.DIRECTORY).path
+        status,body = self.pages[key]
+        self.pages[key] = status,body.replace(name,name.split(' (')[0])
+        self.day(2)
+        self.assertFalse(any(h==WIRE[ONE] for h,_ in self.requests))
+        # An unconfirmed due record still counts as an attempt without I/O.
+        self.assertEqual(self.summary['member_usage']['reserved'],2)
+        self.assertEqual(sum(r['requests']==0 for r in self.summary['member_runs']),1)
+
     def test_no_ba_grant_directory_registration_and_due_recheck(self):
         with patch.object(daily, 'market', side_effect=AssertionError) as market_call:
             for day in (0, 1):

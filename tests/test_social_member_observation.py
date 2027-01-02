@@ -104,6 +104,44 @@ class ReadOnlyObservation(TestCase):
         self.pages[IMPRINT]=self.pages[IMPRINT].replace(PLACE,'30167 Hannover')
         self.assertRaises(ValueError,self.read)
 
+    def test_directory_initials_are_not_an_identity_alias(self):
+        from src.search_intelligence import social_members as members
+        name = 'Verein Offene Freizeit e.V. (VOF)'
+        base = name.split(' (')[0]
+        seed = (name,PLACE,HOME)
+        rows = {seed[:2]:HOME}
+        self.assertEqual(prospective(rows),[seed])
+        self.assertNotEqual(members.legal_key(name),members.legal_key(base))
+        for invalid in ('Verein Offene Freizeit (VOF)',base+' (OFF)',base+' (vof)',
+                        base+' (VOF) Hannover',base+' (VOF) GmbH',base+' (GmbH)',
+                        'Verbund Muster GmbH e.V. (VMG)','Erika Muster Person e.V. (EMP)',
+                        'Verein Offene Freizeit GmbH (VOF)','Verein Offene Freizeit e.V. (Ort)'):
+            self.assertEqual(prospective({(invalid,PLACE):HOME}),[],invalid)
+        alternate = 'https://andere-quelle.de/'
+        for other in (name,base,base+' (ABC)',base.replace('e.V.','e. V.')):
+            duplicate = rows | {(other,'30167 Hannover'):alternate}
+            self.assertFalse(members.plan(duplicate,{},'2027-01-01')[0])
+        self.assertFalse(prospective(rows | {('Andere Stiftung',PLACE):HOME.rstrip('/')}))
+        for old,new in [(base,name),(name,base),(name,name)]:
+            old_seed = old,PLACE,alternate
+            state = dict(seed=old_seed,status='rot',attempt='2026-12-30')
+            states = {members.key_for(old_seed):state}
+            self.assertFalse(members.plan({(new,PLACE):HOME},states,'2027-01-01')[0])
+        self.pages = {k:v.replace(NAME,name) for k,v in self.pages.items()}
+        recipe,jobs,_,_ = check(self.s,seed,TODAY,self.trace)
+        self.assertTrue(recipe and jobs)
+        for changed in (base,base+' (ABC)','Verein Offene Freizeit GmbH',name+' Tochter GmbH'):
+            self.pages[JOB] = self.pages[JOB].replace('>'+name+'<','>'+changed+'<')
+            self.assertEqual(check(self.s,seed,TODAY,self.trace,recipe)[1],{})
+            self.pages[JOB] = self.pages[JOB].replace('>'+changed+'<','>'+name+'<')
+        self.pages[IMPRINT] = wrap(IMPRINT,'Impressum','<address>'+name+'<br>Testweg 2<br>'+PLACE+'</address>')
+        self.assertTrue(check(self.s,seed,TODAY,self.trace,recipe)[1])
+        for changed in (base+' · '+PLACE,name+' · 30167 Hannover','Tochter '+name+' · '+PLACE,
+                        name+' Tochter GmbH · '+PLACE,name+' · '+PLACE+' Andere Stiftung'):
+            self.pages[IMPRINT] = wrap(IMPRINT,'Impressum',changed)
+            with self.assertRaisesRegex(ValueError,'imprint mismatch'):
+                check(self.s,seed,TODAY,self.trace,recipe)
+
     def test_duplicate_host_and_untrusted_destination(self):
         self.assertFalse(prospective({(NAME,PLACE):HOME,('Zweiter Verein e. V.',PLACE):HOME.rstrip('/')}))
         for url in ['https://127.0.0.1/','https://jobs.beispielverein.de/login/',

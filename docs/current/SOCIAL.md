@@ -255,6 +255,15 @@ reservation and access checks. A registry address, historical Census link
 or audited portal cannot start a visit. Flag shared domains in the audit
 even when the overlap becomes visible only after grouping all sources.
 
+A directory association may retain three parenthesized uppercase initials
+after the registered association suffix. Require a three-word name starting
+with Verein, Verband or Verbund and an exact initial for every word. Only
+the complete observed spelling may bind an imprint, vacancy or saved key.
+Require a separate full name field on the legal notice and withhold competing
+entities. Compare spellings without the initials only to veto collisions or
+a changed prior key. A missing abbreviation never proves equivalence. Keep
+all directory, access, registration and reservation requirements unchanged.
+
 After legal and location checks, a same-origin board linked from the root
 may carry the heading “Jobs” without another navigation step. Require
 an unambiguous static list with accounted cards and the same imprint.

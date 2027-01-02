@@ -19,6 +19,12 @@
    inputs. Its pending status and old PR numbers are not current state. Verify
    the actual checkout. No installed version, imported census or live success is assumed.
 
+For directory labels with initials, replay the complete name through
+the member observation and local TLS suites. Verify the JSON registry on
+repeat. A shortened directory entry must produce zero employer requests
+for the old record and preserve its charged attempt. Report possible
+directory selection separately from observed routes and rights.
+
 ## Source hold · 2027-01-01
 
 Check the [BA hold](SOCIAL.md) before any rehearsal. No BA automation,

@@ -190,6 +190,15 @@ def routes(s,seed,trace,saved):
             or not re.search(r'(?<!\w)'+re.escape(name.casefold().replace(' – ',' - '))+r'(?!\w)',info)
             or not re.search(r'(?<!\w)'+re.escape(place.casefold())+r'(?!\w)',info)):
         raise ValueError('imprint mismatch')
+    if association_initials(name):
+        # Check a distinct full name field, including the abbreviation.
+        # Retain block boundaries even when the notice also contains a street.
+        lines = visible(re.sub(r'<(?:br|/(?:address|div|p|li|h[1-6]))\b[^>]*>',
+                               r' \g<0> · ',legal.source,flags=re.I))
+        fields = [s.strip() for s in lines.split('·')]
+        if (fields.count(name.casefold())!=1 or info.count(name.casefold())!=1
+                or re.search(r'\b(?:g?gmbh|e\. ?v\.|stiftung\b|kgaa\b|ag\b)',info.replace(name.casefold(),''))):
+            raise ValueError('imprint mismatch')
     choices = {}
     for raw,label in first.links.items():
         u = normalize(raw)
@@ -483,12 +492,34 @@ def detail(page,name,recipe,title,teaser,today,*,identifiers=None):
     return proof
 
 
+def association_initials(name):
+    """A trailing initialism is part of the observed name, never a substitute."""
+    match = re.fullmatch(r'((?:Verein|Verband|Verbund) [A-Za-zÄÖÜäöüß]{3,} [A-Za-zÄÖÜäöüß]{3,})'
+                         r' e\. ?V\. \(([A-Z]{3})\)',name)
+    if not match or re.search(r'\b(?:g?gmbh|g?ug|stiftung|kgaa|tochter|filiale|niederlassung)\b',match[1],re.I):
+        return False
+    return match[2]==''.join(word[0].upper() for word in match[1].split())
+
+
+def association_veto(name):
+    # Collision detection only. Never use this to join identities or carry state.
+    return legal_key(re.sub(r'( e\. ?v\.) \(.*$',r'\1',name,flags=re.I))
+
+
+def member_label(name):
+    if re.search(r' e\. ?v\. \(',name,re.I):
+        return association_initials(name)
+    return bool(re.search(r' (?:g?gmbh|e\. ?v\.|stiftung)$',name,re.I))
+
+
 def prospective(rows):
     # Start in the smaller regional market. Never visit a domain attributed to
     # several organizations or derive an address from an employer name.
     counts = Counter(h.rstrip('/').removeprefix('https://').removeprefix('www.') for h in rows.values())
+    names = Counter(association_veto(n) for n,p in rows)
     result = [(n,p,h) for (n,p),h in rows.items() if ROOT.fullmatch(h) and counts[h.rstrip('/').removeprefix('https://').removeprefix('www.')]==1
-              and daily.clean(n) and re.search(r' (?:g?gmbh|e\. ?v\.|stiftung)$',n,re.I)]
+              and daily.clean(n) and names[association_veto(n)]==1
+              and member_label(n)]
     return sorted(result,key=lambda x:(x[1][6:] not in daily.land.SCHAUMBURG,
                                      not x[0].casefold().endswith('gmbh'),x[0]))
 
@@ -1070,7 +1101,20 @@ def plan(rows,states,day,prior=()):
     registered = {legal_key(v['seed'][0]):k for k,v in states.items() if v.get('recipe')}
     domains = {domain(v['seed']):k for k,v in states.items() if v.get('recipe')}
     unique = Counter(legal_key(n) for n,p in rows)
+    # Even an unsuccessful attempt under a different spelling must not be
+    # retried as a new employer via a parenthesized abbreviation.
+    prior_names = {}
+    for k,state in states.items():
+        name = state['seed'][0]
+        prior_names.setdefault(association_veto(name),set()).add((legal_key(name),k))
+
+    def unambiguous(k,name):
+        stem = association_veto(name)
+        prior = prior_names.get(stem,())
+        return all(key==k or stem==label==legal_key(name) for label,key in prior)
+
     eligible = {k:v for k,v in eligible.items() if unique[legal_key(v[0])]==1
+                and unambiguous(k,v[0])
                 and registered.get(legal_key(v[0]),k)==k and domains.get(domain(v),k)==k}
     visited = {domain(v['seed']) for v in states.values() if v['attempt'][:10]==day}
     unavailable = held | visited

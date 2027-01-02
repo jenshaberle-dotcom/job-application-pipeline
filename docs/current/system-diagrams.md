@@ -313,7 +313,10 @@ the evidence needed to confirm one of its vacancies against a BA reference.
 
 ```mermaid
 flowchart TD
-    Bound[Current directory identity] --> Policy{Existing rules permit this path?}
+    Seed[Full observed name, place and website] --> Unique{Unique with no competing spelling?}
+    Unique -->|No| Stop
+    Unique -->|Yes| Bound[Current directory identity]
+    Bound --> Policy{Existing rules permit this path?}
     Policy -->|No or unknown| Stop[Stop and retain prior inventory]
     Policy -->|Yes| Veto{Additional local veto?}
     Veto -->|Yes or ambiguous| Stop

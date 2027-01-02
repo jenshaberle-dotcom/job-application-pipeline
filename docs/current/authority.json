@@ -58,7 +58,7 @@
       "use": "entry"
     },
     "docs/current/REENTRY.md": {
-      "sha256": "2693f1f424e719fef29af0223bd0946d4b3e50a550dc8a3162135d5a1c63ebe6",
+      "sha256": "8ac438a93574b2291a828e94a79219660e0c52243facf2305086b33a32d47fe2",
       "use": "workflow"
     },
     "docs/current/REPOSITORY-IDENTITY.json": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "a9d1d080abeda6e21530923444de50d54beacc5225c5f566327ab249460c81d6",
+      "sha256": "7efe2947be48a23c3f10f5c5687580547cb81785e9a695f26f3685e3d8b5581d",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
@@ -118,7 +118,7 @@
       "use": "baseline"
     },
     "docs/current/system-diagrams.md": {
-      "sha256": "dbc7ce352abe2ed6e40fd6731f5a3bc35f3b3764fe3685db156f911ade469af1",
+      "sha256": "c866a2706567718824fe538bac7ec42e45f8cea88ad62bd0f035e8e5bd02e1b5",
       "use": "explanation"
     },
     "docs/current/urlfinder-factory-arc42.md": {
