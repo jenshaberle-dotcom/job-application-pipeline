@@ -261,6 +261,10 @@ an unambiguous static list with accounted cards and the same imprint.
 “Jobs” alone gives no comparable inventory. For “N offene Stellenangebote”
 the observed count must agree exactly. A current original still requires
 its own detail proof. Incomplete checks preserve the previous snapshot.
+If the selected career page or its board explicitly reports no vacancies
+while the board lists job cards, stop before reading details. This also
+applies to saved routes and individual rechecks. The conflict proves
+neither a current job nor an empty inventory.
 
 The priority is to find an official career portal from a public employer
 name and place across BA, Census and other authorized sensors. Measure

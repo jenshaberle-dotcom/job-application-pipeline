@@ -127,6 +127,32 @@ class ReadOnlyObservation(TestCase):
             fit.evaluate(job,dict(fit.PROFILE,prefer='Erzieher'),dict(fit.FACTS,qualification=fact))
             self.assertEqual((job['local_qualification'],job['affinity_preview_score']),(expected,2))
 
+    def test_explicit_vacancy_conflict_blocks_details_even_on_saved_and_single_checks(self):
+        from src.search_intelligence.social_members import stop_report
+        recipe = self.read()[0]
+        source = self.pages[LIST]
+        for notice in ['Aktuell keine offenen Stellen.', 'Zur Zeit haben wir keine Stellenausschreibung.',
+                       'Keine <strong>Stellenangebote</strong>']:
+            self.pages[LIST] = f'<p>{notice}</p>'+source
+            for saved,only in [(None,None), (recipe,None), (recipe,JOB)]:
+                with self.subTest(notice=notice,saved=bool(saved),single=bool(only)):
+                    self.s.page.reset_mock()
+                    with self.assertRaisesRegex(ValueError,'vacancy conflict') as caught:
+                        check(self.s,SEED,TODAY,[],saved,only)
+                    self.assertEqual(stop_report(caught.exception,[])[0]['code'],'VACANCY_CONFLICT')
+                    self.assertNotIn(JOB,[c.args[0] for c in self.s.page.call_args_list])
+
+    def test_vacancy_conflict_on_selected_career_page_and_unrelated_text(self):
+        self.pages[HOME] = wrap(HOME,'Verein',anchor(IMPRINT,'Impressum')+anchor(PORT,'Karriere'))
+        portal = self.pages[PORT]
+        self.pages[PORT] += '<p>Derzeit gibt es keine Stellen.</p>'
+        with self.assertRaisesRegex(ValueError,'vacancy conflict'):
+            self.read()
+        self.assertNotIn(JOB,[c.args[0] for c in self.s.page.call_args_list])
+        self.pages[PORT] = portal+'<template>Keine Stellen.</template><p>Keine Stellen im Ausland.</p>'
+        self.pages[LIST] += '<p>Für Praktikanten haben wir keine Stellen.</p>'
+        self.assertEqual(len(self.read()[1]),1)
+
     def test_incomplete_list_and_empty_list_are_distinct(self):
         recipe=self.read()[0]
         self.pages[LIST]=wrap(LIST,'Alle Stellenangebote',anchor(IMPRINT,'Impressum'))

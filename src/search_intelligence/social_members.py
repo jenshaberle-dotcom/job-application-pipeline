@@ -167,7 +167,24 @@ def routes(s,seed,trace,saved):
     elif (imprint not in listing.links or
             not re.fullmatch(r'(?:[1-9]\d* |alle |aktuelle )?(?:stellenangebote|stellenausschreibungen|offene stellen|stellenmarkt|jobs)',listing.title.strip(),re.I)):
         raise ValueError('board identity')
+    # Even a partial board can normally prove an individual job. An explicit
+    # contradiction on either observed page invalidates that evidence too.
+    if (denies_vacancies(page) or (listing is not page and denies_vacancies(listing))) and cards(listing):
+        raise ValueError('vacancy conflict')
     return recipe,listing
+
+
+def denies_vacancies(page):
+    """Negative evidence only. Never infer an empty snapshot from this test."""
+    # Preserve sentence ends on short notices even when punctuation is omitted.
+    blocks = r'<(?:/a\s*|/?(?:p|div|li|h[1-6]|section|article|br)\b[^>]*)>'
+    text = visible(re.sub(blocks, '. ', page.source, flags=re.I))
+    return bool(re.search(r'(?:^|[.!:]\s*)(?:leider )?(?:(?:derzeit|aktuell|zur ?zeit|momentan) )?'
+                          r'(?:(?:haben wir|wir haben|sind|gibt es|es gibt|liegen) )?'
+                          r'(?:(?:derzeit|aktuell|zur ?zeit|momentan|leider) )?'
+                          r'keine (?:offenen |aktuellen |freien )?'
+                          r'(?:stellenangebote|stellenausschreibung(?:en)?|stellen|jobs)'
+                          r'(?: zu besetzen| vorhanden| verfügbar| ausgeschrieben)?\s*(?:[.!]|$)',text))
 
 
 class Fields(HTMLParser):
@@ -1009,6 +1026,7 @@ STOP_LABELS = {
     'IMPRINT_LINK':'Kein eindeutiger Impressumslink',
     'DELEGATION':'Karriereseite ohne bestätigten Impressumsverweis',
     'BOARD_IDENTITY':'Stellenliste nicht eindeutig zugeordnet',
+    'VACANCY_CONFLICT':'Stellenhinweis trotz ausdrücklicher Leermeldung',
     'IMPRINT_MISMATCH':'Impressum und Verzeichnis nicht eindeutig',
     'NO_ROUTE':'Kein eindeutiger Karriereweg',
     'NO_BOARD':'Keine eindeutige Stellenliste',
@@ -1037,6 +1055,7 @@ def stop_report(exc,attempts):
             'imprint link':'IMPRINT_LINK','missing delegation':'DELEGATION',
             'board identity':'BOARD_IDENTITY','imprint mismatch':'IMPRINT_MISMATCH',
             'no route':'NO_ROUTE','no unambiguous board':'NO_BOARD',
+            'vacancy conflict':'VACANCY_CONFLICT',
         }.get(message)
     if re.fullmatch(r'unexpected response [1-5][0-9]{2}',message):
         status = int(message[-3:])
