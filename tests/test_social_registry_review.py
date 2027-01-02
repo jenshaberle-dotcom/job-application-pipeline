@@ -28,7 +28,7 @@ def sample_publications():
              place='', pattern='empty_notice', format='web'),
         dict(row, channel='site', publisher='Ostwerk e.V.', employer='Ostwerk e.V.',
              place='', pattern='historical', format='web'),
-        dict(row, channel='unknown', publisher='', employer='', place='', format='caption',
+        dict(row, channel='unknown', publisher='Testverein', employer='', place='', format='caption',
              proof='conflicting_notice', pattern='unknown')])
 
 
@@ -80,7 +80,9 @@ class OfflineTests(unittest.TestCase):
         return path
 
     def test_atomic_projection_no_import(self):
-        self.assertEqual(atlas.publications(self.conn)['status'],'unavailable')
+        self.assertEqual(atlas.publications(self.conn)['status'],'missing')
+        with patch.object(atlas, 'PUBLICATIONS_SHA256', None):
+            self.assertEqual(atlas.publications(self.conn)['status'],'unavailable')
         before = self.conn.total_changes
         packet = sample_publications()
         path = self.install_sample(packet)
@@ -90,12 +92,33 @@ class OfflineTests(unittest.TestCase):
         for change in (dict(url='https://example.test/'), dict(publisher='x@example.test'),
                        dict(pattern='closed'), dict(observed='2999-01-01'), dict(proof='verified'),
                        dict(channel='board',proof='identity_hold'), dict(proof='navigation_hint'),
+                       dict(channel='unknown'), dict(channel='unknown',employer=''),
                        dict(pattern='repeated',employer='')):
             packet = sample_publications()
             packet['rows'][0].update(change)
             self.install_sample(packet)
             self.assertEqual(atlas.publications(self.conn),dict(status='invalid',rows=[]))
         self.assertEqual(self.conn.total_changes,before)
+
+    def test_regular_payload_does_not_read_projection(self):
+        from http.client import HTTPConnection
+        self.install_sample(sample_publications())
+        with patch.object(atlas, 'publications', side_effect=AssertionError) as read, \
+                patch.object(api.social_handoff, 'issue', side_effect=lambda view, token: view), \
+                api.server(self.dist, self.db, native=True) as http:
+            thread = Thread(target=http.serve_forever, args=(.02,), daemon=True)
+            thread.start()
+            try:
+                with closing(HTTPConnection(*http.server_address, timeout=3)) as client:
+                    client.request('GET', '/api/v1/product-v1')
+                    response = client.getresponse()
+                    self.assertEqual(response.status, 200)
+                    view = json.loads(response.read())
+                    self.assertNotIn('publications', view['source_connector_overview']['registry'])
+                read.assert_not_called()
+            finally:
+                http.shutdown()
+                thread.join()
 
     def test_direct_mutations_rejected_before_dispatch(self):
         self.install_sample(sample_publications())

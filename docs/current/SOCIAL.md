@@ -751,3 +751,10 @@ A missing, unapproved or invalid projection must leave inventory unknown.
 Check filtering before the first daily run, two employers sharing a board,
 a held row and complete packet rejection. No navigation, new sources,
 dispatch, writes, coverage or connector counts may depend on these rows.
+
+K6-R. For unknown channels display the publisher field exclusively as
+"Referenzierte Institution (Zuordnung offen)". Hide the employer field
+and reject any unknown row carrying an employer or workplace. For other
+channels retain "Veröffentlicht bei" separately from the employer. Test
+both labels in the same review session. Approving the private packet
+digest grants display only. Never treat it as access or hiring authority.

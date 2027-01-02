@@ -896,9 +896,9 @@ function PublicationHints({data}: {data?: PublicationReview}) {
       {rows.map((row, i) => <article key={i}>
         <strong>{channels[row.channel]}</strong> · {formats[row.format]} · {patterns[row.pattern]}
         <dl>
-          <dt>Arbeitgeber / Rechtsträger</dt><dd>{row.employer || "Ungeklärt"}</dd>
+          {row.channel !== "unknown" && <><dt>Arbeitgeber / Rechtsträger</dt><dd>{row.employer || "Ungeklärt"}</dd></>}
           <dt>Arbeitsort</dt><dd>{row.place || "Ungeklärt"}</dd>
-          <dt>Veröffentlicht bei</dt><dd>{row.publisher || "Ungeklärt"}</dd>
+          <dt>{row.channel === "unknown" ? "Referenzierte Institution (Zuordnung offen)" : "Veröffentlicht bei"}</dt><dd>{row.publisher || "Ungeklärt"}</dd>
           <dt>Nachweis</dt><dd>{proofs[row.proof]} · Beobachtet am {row.observed.split("-").reverse().join(".")}</dd>
         </dl>
       </article>)}

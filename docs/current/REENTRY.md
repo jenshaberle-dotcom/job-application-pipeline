@@ -154,10 +154,15 @@ contacts, links, snippets and sensitive records. Keep the source evidence
 private and outside the application. Never infer the employer from the
 publisher. Review repeated publication dates independently.
 
-Registry-v1/publications.json is optional and read-only. Leave
-PUBLICATIONS_SHA256 unset until independent review of the exact bytes
-and a separately approved pin change. Do not bundle the packet. For
-acceptance build control-center in social mode, use an isolated synthetic
-registry with a fixture pin and check the four Connectoren filters in
-native registry review. Confirm that the unpinned build shows the neutral
-empty state. The regular launch must never load this projection.
+Registry-v1/publications.json is optional and read-only. Commit only
+the independently approved exact byte digest in PUBLICATIONS_SHA256.
+Keep the private packet and provenance out of Git and release archives.
+Before a separately authorized installation check the destination and
+digest. Create the file exclusively. Stop on any existing file. A new
+packet requires independent review and a separate pin change.
+
+For unknown rows leave employer and workplace empty. Use publisher only
+for a referenced institution with unresolved attribution. In social mode
+check all four Connectoren filters in isolated native registry review.
+Check that a mismatched digest rejects the entire packet, a missing file
+leaves availability unknown and regular mode never reads this projection.

@@ -148,7 +148,7 @@ def startup(conn):
 
 
 # Optional, separately reviewed display projection. No import into the source tables.
-PUBLICATIONS_SHA256 = None
+PUBLICATIONS_SHA256 = '720d8a6a7844ca86a8e20a03539d3d1ae4e4d2abd69a41ae4301ebb436704fc6'
 
 
 def publication_rows(packet, today):
@@ -177,6 +177,7 @@ def publication_rows(packet, today):
                 raise ValueError('invalid public label')
         stamp = date.fromisoformat(row['observed'])
         if (stamp.isoformat() != row['observed'] or stamp > today
+                or row['channel'] == 'unknown' and (row['employer'] or row['place'])
                 or row['pattern'] == 'repeated' and not all(row[k] for k in ('employer','publisher'))
                 or row['channel'] == 'association' and row['proof'] == 'navigation_hint'
                 or row['proof'] in ('identity_hold', 'legal_hold', 'navigation_hold', 'conflicting_notice')
