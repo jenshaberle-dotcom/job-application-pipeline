@@ -183,3 +183,12 @@ against the ordinary day's results. No draft goes to the scheduler or
 reader. Compare matched groups and projected detail counts with the
 isolated loopback test in `tests/test_social_local_tls.py`. A missing
 match leaves coverage unresolved.
+
+For inline member originals run the `inline_` cases in
+`tests/test_social_local_tls.py` through the isolated daily server.
+Require two synthetic first-party bindings with different workplace
+evidence, one board request each, scoped source identifiers, no separate
+detail fetch and no complete repeat. Verify the desktop original handler
+rejects a changed identifier. Check the prior snapshot, mixed content,
+expiry, review veto and recheck stop. No index observation or synthetic
+run establishes live eligibility.

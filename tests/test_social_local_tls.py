@@ -747,6 +747,169 @@ class CareerWire(unittest.TestCase):
             self.pages[host,path.replace('/stellenangebote/',board)] = (200,body)
         return host, board
 
+    def inline_board(self, domain=ONE):
+        # Synthetic, self-canonical JobPosting on a normal bound board.
+        root = 'https://'+domain+'/'
+        path = '/stellenangebote/' if domain==ONE else '/jobs/stellenmarkt/'
+        url = root[:-1]+path
+        title = ROLE if domain==ONE else 'Erzieherin (w/m/d)'
+        scope = 'article' if domain==ONE else 'section'
+        city, postal = ('Hannover','30165') if domain==ONE else ('Langenhagen','30853')
+        post = {'@context':'https://schema.org','@type':'JobPosting','url':url,'title':title,
+                'identifier':{'@type':'PropertyValue','name':NAMES[domain],'value':'V-721'},
+                'hiringOrganization':{'@type':'Organization','name':NAMES[domain],'sameAs':root},
+                'jobLocation':{'@type':'Place','address':{'@type':'PostalAddress','addressCountry':'DE',
+                               'addressLocality':city,'postalCode':postal}},
+                'datePosted':'2026-12-29','validThrough':'2027-01-31'}
+        paragraphs = [NAMES[domain],f'Wir suchen in {postal} {city} Verstärkung für unser Team.',
+                      'Veröffentlicht am 29.12.2026','Bewerbungsfrist: 31.01.2027']
+        if domain==TWO:
+            post['identifier'] = 'V-721'
+            post['description'] = 'Ihre Aufgaben: Sie beraten Familien und begleiten Jugendliche.'
+            paragraphs = ['Arbeitgeber: '+NAMES[domain], 'Wir suchen in '+city+' eine '+title+'.',
+                          'Arbeitsort: '+postal+' '+city, 'Kennziffer: V-721',
+                          post['description'], 'Veröffentlicht: 29.12.2026',
+                          'Bewerbungsschluss: 31.01.2027']
+        body = ('<h1>Stellenangebote</h1><a href="/impressum/">Impressum</a>'
+                f'<main><{scope}><h2>{title}</h2>'+''.join('<p>'+x+'</p>' for x in paragraphs)
+                +f'</{scope}></main><script type="application/ld+json">'+json.dumps(post)+'</script>')
+        key = WIRE[domain],path
+        self.pages[key] = 200,html(url,body)
+        return key,url
+
+    def test_inline_two_employers_one_board_each_recheck_and_reopen(self):
+        from scripts.social_desktop import original
+        first,url = self.inline_board()
+        second,other = self.inline_board(TWO)
+        sources = self.day(0)
+        self.assertTrue(self.payload['ba_withheld'])
+        ids = set()
+        for domain,board,location in [(ONE,url,'Hannover'),(TWO,other,'Langenhagen')]:
+            item = sources[NAMES[domain]]
+            self.assertTrue(item['registered'],item.get('stop'))
+            self.assertEqual((item['status'],item['social'],item['listed'],item['delta']),('gelb',1,None,None))
+            state = self.states[item['id']]
+            self.assertNotIn('snapshot',state)
+            self.assertEqual(state['recipe']['board'],board)
+            self.assertTrue(state['operational_binding'])
+            posting, = state['current'].values()
+            self.assertEqual((posting['city'],posting['url']),(location,board))
+            self.assertNotIn('V-721',json.dumps(state))
+            ids.add(posting['number'])
+        self.assertEqual(len(ids),2)
+        self.assertEqual(self.summary['member_usage']['reserved'],2)
+        self.assertEqual(self.requests.count(first),1)
+        self.assertEqual(self.requests.count(second),1)
+        self.assertFalse(any('/stellen/' in path for _,path in self.requests))
+        self.assertEqual({j['source_url'] for j in self.payload['job_readiness'] if j.get('member_id')},{url,other})
+        self.requests.clear()
+        self.api.daily(Event())
+        self.assertFalse(self.requests)
+        self.assertEqual(original(self.db,url),self.pages[first][1])
+        self.assertEqual(self.requests.count(first),1)
+        self.pages[first] = 200,self.pages[first][1].replace('V-721','V-722')
+        self.assertIsNone(original(self.db,url))
+        self.inline_board()
+        again = self.day(1)
+        self.assertTrue(all(x['reused'] for x in self.summary['member_runs']))
+        self.assertEqual(again[NAMES[ONE]]['social'],1)
+        self.assertEqual({s['delta'] for s in self.states.values()},{None})
+        self.assertEqual(self.payload['source_connector_overview']['registry']['complete_repeat'],0)
+
+    def test_inline_partial_does_not_erase_or_compare_snapshot(self):
+        key = self.day(0)[NAMES[ONE]]['id']
+        snapshot = self.states[key]['snapshot']
+        board,_ = self.inline_board()
+        self.day(1)
+        self.assertEqual(self.states[key]['snapshot'],snapshot)
+        self.assertIsNone(self.states[key]['delta'])
+        self.assertEqual(len(self.states[key]['current']),1)
+        self.assertEqual(self.states[key]['current'].keys() & snapshot.keys(),set())
+        self.assertEqual(members.last_gaps(self.states[key])['listing'],'inline')
+        self.pages[board] = 200,self.pages[board][1].replace('31.01.2027','31.12.2026')
+        self.day(2)
+        self.assertFalse(self.states[key]['current'])
+        self.assertEqual(self.states[key]['snapshot'],snapshot)
+        self.assertIsNone(self.states[key]['delta'])
+        self.pages[board] = 403,''
+        self.day(3)
+        self.assertFalse(self.states[key]['current'])
+        self.assertEqual(self.states[key]['status'],'rot')
+        self.assertIsNone(self.states[key]['delta'])
+
+    def test_inline_mixed_visibility_identity_and_status_stay_unresolved(self):
+        board,url = self.inline_board()
+        _,body = self.pages[board]
+        prefix,raw = body.split('<script type="application/ld+json">')
+        post = json.loads(raw.split('</script>')[0])
+        seed = NAMES[ONE], PLACE, 'https://'+ONE+'/'
+        recipe = dict(version=1,imprint=seed[2]+'impressum/',entry=url,board=url)
+        variants = {
+            'expired':body.replace('31.01.2027','30.12.2026').replace('2027-01-31','2026-12-30'),
+            'unknown identifier':body.replace(json.dumps(post),json.dumps({k:v for k,v in post.items() if k!='identifier'})),
+            'hidden':body.replace('<article>','<article hidden>'),
+            'invisible ancestor':body.replace('<main>','<main style="display:none">'),
+            'contradictory reference':body.replace('</article>','<p>Kennziffer: V-723</p></article>'),
+            'conflicting head':body.replace('</head>','<title>Archiv</title></head>'),
+            'two scopes':body.replace('</main>','<article></article></main>'),
+            'mixed titles':body.replace('</article>','<h2>Erzieher (m/w/d)</h2></article>'),
+            'profile title':body.replace(ROLE,'Sozialarbeiter Kontakt Test (m/w/d)'),
+            'no local identity':body.replace(NAMES[ONE],NAMES[TWO],1),
+            'no visible postal':body.replace('in 30165','in',1),
+            'wrong workplace':body.replace('30165 Hannover','30853 Langenhagen',1),
+            'competing workplace':body.replace('Verstärkung','auch in Berlin'),
+            'competing employer':body.replace('Verstärkung','für Anderer Verein e.V.'),
+            'initiative':body.replace('Verstärkung','Initiativbewerbungen'),
+            'volunteer':body.replace('Verstärkung','Freiwillige'),
+            'archive':body.replace('Verstärkung','Verstärkung – Stelle vergeben'),
+            'missing visible date':body.replace('29.12.2026',''),
+            'wrong date':body.replace('31.01.2027','30.01.2027'),
+            'empty claim':body.replace('</main>','<p>Aktuell keine Stellenangebote.</p></main>'),
+            'dynamic':body.replace('</main>','<script></script></main>'),
+            'application':body.replace('</article>','<form><button>Bewerben</button></form></article>'),
+            'photo':body.replace('</h2>','</h2><img src="/bild.jpg">'),
+            'tender':body.replace('Verstärkung','Angebote für eine Ausschreibung'),
+            'pdf':body.replace('</article>','<a href="/stelle.pdf">Stelle</a></article>'),
+            'foreign':body.replace('</article>','<a href="https://extern.test/">Weiter</a></article>'),
+            'two postings':body.replace('</body>',body[body.index('<script'):]),
+            'no metadata':prefix+'</body></html>',
+        }
+        for field,value in [('url',url+'anderes/'),('identifier',''),('datePosted','2027-01-29'),
+                            ('employmentUnit',{}),('status','closed'),('title',OTHER),
+                            ('hiringOrganization',dict(post['hiringOrganization'],name=NAMES[TWO]))]:
+            variants[field] = body.replace(json.dumps(post),json.dumps(dict(post,**{field:value})))
+        for label,source in variants.items():
+            with self.subTest(case=label):
+                self.assertNotEqual(source,body)
+                with self.assertRaises((ValueError,KeyError)):
+                    members.inline_detail(members.MemberBoard(url,source),recipe,seed,START.date())
+
+    def test_inline_failed_first_checks_do_not_register_or_follow(self):
+        board,_ = self.inline_board()
+        second,_ = self.inline_board(TWO)
+        self.pages[board] = 200,self.pages[board][1].replace('</article>',
+            '<a href="/stellen/weitere-stelle/">Erzieher (m/w/d)</a><p>In Hannover</p></article>')
+        self.pages[second] = 200,self.pages[second][1].replace('30853 Langenhagen','30165 Hannover',1)
+        rows = self.day(0)
+        for name in NAMES.values():
+            self.assertFalse(rows[name]['registered'])
+            self.assertFalse(rows[name]['count'])
+            self.assertIsNone(rows[name]['delta'])
+        self.assertFalse(any('weitere-stelle' in p for _,p in self.requests))
+        self.assertEqual(self.summary['member_usage']['reserved'],2)
+
+    def test_inline_review_can_still_veto_received_document(self):
+        self.inline_board()
+        self.inline_board(TWO)
+        result = self.review(after=lambda url,body: 'JobPosting' not in body)
+        self.assertEqual(result['member_usage']['reserved'],2)
+        self.assertIsNone(self.review())
+        with closing(sqlite3.connect(self.db)) as db:
+            for row in members.records(db).values():
+                self.assertEqual(row['stop']['code'],'REVIEW_WITHHELD')
+                self.assertFalse(row.get('recipe'))
+                self.assertFalse(row['current'])
+
     def test_review_matches_only_independently_bound_member_results(self):
         from scripts import social_recipe_review as review
         from src.search_intelligence import social_registry as registry

@@ -329,7 +329,7 @@ def routes(s,seed,trace,saved):
         raise ValueError('board identity')
     # Even a partial board can normally prove an individual job. An explicit
     # contradiction on either observed page invalidates that evidence too.
-    if (denies_vacancies(page) or (listing is not page and denies_vacancies(listing))) and cards(listing):
+    if (denies_vacancies(page) or (listing is not page and denies_vacancies(listing))) and (listing.jobs or cards(listing)):
         raise ValueError('vacancy conflict')
     return recipe,listing
 
@@ -512,17 +512,22 @@ def detail(page,name,recipe,title,teaser,today,*,identifiers=None):
             denies_vacancies(page) or NON_VACANCY.search(visible(page.source))
             or re.search(r'<\s*(?:form|input|button)\b',page.source,re.I)):
         raise ValueError('posting conflict')
-    data = metadata(page)
+    return posting(page,name,title,teaser,today,metadata(page),identifiers)
+
+
+def posting(page,name,title,teaser,today,data,identifiers,*,inline=False):
+    """The same legal, geographic, identifier and activity proof on either document."""
     addr = 'jobLocation.address.'
     city,code = data[addr+'addressLocality'].strip(),data[addr+'postalCode'].strip()
     posted = date.fromisoformat(data['datePosted'].strip())
     text = visible(page.source)
+    location = r'\bin '+(r'(?:'+re.escape(code)+' )?' if inline else '')+re.escape(city.casefold())+r'\b'
     if (data['title'].strip()!=title or data['hiringOrganization.name'].strip()!=name
             or data['hiringOrganization.sameAs'].strip()!='https://'+public(page.url)+'/'
             or data[addr+'addressCountry'].strip() not in ('Deutschland','DE')
             or code not in daily.land.postal_codes(city).split()
-            or not re.search(r'\bin '+re.escape(city.casefold())+r'\b',teaser)
-            or not re.search(r'\bin '+re.escape(city.casefold())+r'\b',text)
+            or not re.search(location,teaser)
+            or not re.search(location,text)
             or not re.search(r'\b(?:suchen|sucht|gesucht)\b',text)):
         raise ValueError('posting conflict')
     source_id = id_digest(data['identifier']) if 'identifier' in data else None
@@ -542,6 +547,154 @@ def detail(page,name,recipe,title,teaser,today,*,identifiers=None):
     if deadline:
         proof['deadline'] = deadline
     return proof
+
+
+class InlineArticle(HTMLParser):
+    """One visible editorial block. Account for the entire static page, not a regex slice."""
+    containers = {'body','main','div','article','section'}
+    blocks = {'article','section'}
+
+    def __init__(self,board,recipe):
+        super().__init__()
+        self.board,self.recipe = board,recipe
+        self.stack,self.words,self.lines = [],[],[]
+        self.seen = set()
+        self.feed(board.source)
+        self.close()
+        if self.stack or self.seen != {'html','head','body','h1','h2','imprint','script','block','canonical'}:
+            raise ValueError('incomplete inline page')
+
+    def once(self,part):
+        if part in self.seen:
+            raise ValueError('multiple inline scopes')
+        self.seen.add(part)
+
+    def handle_starttag(self,tag,attrs):
+        a = dict(attrs)
+        parent = self.stack[-1] if self.stack else None
+        inside = bool(self.blocks.intersection(self.stack))
+        if len(self.stack)>20 or len(a)!=len(attrs):
+            raise ValueError('uncertain inline scope')
+        if tag=='link' and parent=='head' and a=={'rel':'canonical','href':self.board.url}:
+            return self.once('canonical')
+        if tag=='meta' and parent=='head' and a=={'charset':'utf-8'}:
+            return
+        if tag=='html' and parent is None and a in ({},{'lang':'de'}):
+            self.once(tag)
+        elif tag in ('head','body') and parent=='html' and not a:
+            self.once(tag)
+        elif tag=='title' and parent=='head' and not a:
+            pass
+        elif tag=='script' and parent in ('head','body') and a=={'type':'application/ld+json'}:
+            self.once(tag)
+        elif parent in self.containers and tag=='a' and set(a)=={'href'} and a['href'] and not inside:
+            if urljoin(self.board.url,a['href']) != self.recipe['imprint']:
+                raise ValueError('mixed inline destination')
+            self.once('imprint')
+        elif parent in self.containers and not a:
+            if tag in self.blocks:
+                self.once('block')
+            elif tag==('h2' if inside else 'h1'):
+                self.once(tag)
+            elif tag not in ('div','main') and not (inside and tag=='p'):
+                raise ValueError('unsupported inline content')
+        else:
+            raise ValueError('uncertain inline visibility')
+        self.stack.append(tag)
+        self.words = []
+
+    def handle_startendtag(self,tag,attrs):
+        if tag not in ('link','meta'):
+            raise ValueError('unclosed inline element')
+        self.handle_starttag(tag,attrs)
+
+    def handle_data(self,text):
+        if self.stack and self.stack[-1] in ('h1','h2','p','a','title','script'):
+            self.words.append(text)
+        elif text.strip():
+            raise ValueError('unattributed inline text')
+
+    def handle_endtag(self,tag):
+        if not self.stack or self.stack.pop()!=tag:
+            raise ValueError('unbalanced inline markup')
+        line = ' '.join(''.join(self.words).split())
+        if tag=='a' and line.casefold() not in ('impressum','imprint'):
+            raise ValueError('inline legal label')
+        if tag in ('title','h1') and line!=self.board.title.strip():
+            raise ValueError('inline board heading')
+        if tag=='h2':
+            self.title = line
+        if tag=='p':
+            self.lines.append(line)
+
+
+def inline_detail(board,recipe,seed,today):
+    """The canonical list itself must be the publisher's single identified original."""
+    name,_,home = seed
+    if (not isinstance(board,MemberBoard) or board.url!=recipe['board']
+            or public(board.url)!=public(home.rstrip('/')+'/')
+            or not BOARD.fullmatch(endpoint(board.url).path)
+            or not re.fullmatch(r'(?:1 |aktuelle )?(?:stellenangebote|stellenausschreibungen|offene stellen|stellenmarkt)',
+                                board.title.strip(),re.I)
+            or set(board.links)!={recipe['imprint']} or denies_vacancies(board)):
+        raise ValueError('ambiguous inline board')
+    article = InlineArticle(board,recipe)
+    data = metadata(board)
+    job, = board.jobs
+    if (set(job)-{'@context','@type','url','identifier','title','description','hiringOrganization',
+                  'jobLocation','datePosted','validThrough'}
+            or set(job['hiringOrganization'])!={'@type','name','sameAs'}
+            or set(job['jobLocation'])!={'@type','address'}
+            or set(job['jobLocation']['address'])!={'@type','addressCountry','addressLocality','postalCode'}):
+        raise ValueError('unreviewed inline metadata')
+    title = article.title
+    lines = article.lines
+    text = ' '.join(lines).casefold()
+    if ('identifier' not in data or not daily.clean(title) or not ROLE.search(title)
+            or not re.fullmatch(r'(?:(?:Sozialarbeiter|Erzieher)(?:in)?|Sozialpädagog(?:e|in)|'
+                                r'Pädagogische Fachkraft) \([mwd]/[mwd]/[mwd]\)',title,re.I)
+            or set(title.casefold()[-6:-1].split('/'))!={'m','w','d'}
+            or NON_VACANCY.search(title+' '+text)
+            or re.search(r'\b(?:nicht|kein\w*|besetzt|geschlossen|archiv|beendet|zurückgezogen|'
+                         r'ausbildung|bewerbung|bewerben|foto\w*|vergeb\w*|vergabe\w*|ausschreibung\w*)\b',text)):
+        raise ValueError('unconfirmed inline role')
+    city = data['jobLocation.address.addressLocality']
+    postal = data['jobLocation.address.postalCode']
+    if not re.fullmatch('[0-9]{5}',postal) or postal not in daily.land.postal_codes(city).split():
+        raise ValueError('unresolved inline location')
+    address = postal+' '+city
+    # The hiring sentence may repeat the exact heading. Free prose cannot
+    # introduce a second employer or qualify an unlocated job.
+    recruitment = r'Wir suchen in (?:'+postal+' )?'+re.escape(city)
+    recruitment += r'(?: Verstärkung(?: für unser Team)?| (?:eine |einen )?'+re.escape(title)+r')?[.!]?'
+    posted = date.fromisoformat(data['datePosted']).strftime('%d.%m.%Y')
+    deadline = date.fromisoformat(data['validThrough']).strftime('%d.%m.%Y')
+    # Every line belongs to exactly one role. Never borrow evidence from page chrome.
+    fields = set()
+    for line in lines:
+        if line in (name,'Arbeitgeber: '+name):
+            fields.add('employer')
+        elif line in ('Veröffentlicht am '+posted,'Veröffentlicht: '+posted):
+            fields.add('posted')
+        elif CLOSE_DATE.fullmatch(line.casefold()) and line.endswith(deadline):
+            fields.add('deadline')
+        elif line in ('Arbeitsort: '+address,'Einsatzort: '+address):
+            fields.add('place')
+        elif line=='Kennziffer: '+data['identifier']:
+            fields.add('reference')
+        elif re.fullmatch(recruitment,line):
+            fields.add('recruitment')
+        elif (line==job.get('description') and re.fullmatch(r'(?:Ihre )?Aufgaben: [a-zäöüß ,.-]{12,500}',line,re.I)
+              and not re.search(r'\b(?:in|bei|für|gmbh|ggmbh|e\.\s*v|ag|kg|gesucht|suchen|sucht)\b',line,re.I)):
+            fields.add('description')
+        else:
+            raise ValueError('unresolved inline statement')
+    if (('description' in job and 'description' not in fields)
+            or len(fields)!=len(lines) or not {'employer','posted','deadline','recruitment'}<=fields
+            or text.count(address.casefold())!=1 or len(re.findall(r'\b\d{5}\b',text))!=1
+            or len(re.findall(DATE,text))!=2):
+        raise ValueError('ambiguous inline evidence')
+    return posting(board,name,title,text,today,data,None,inline=True)
 
 
 def association_initials(name):
@@ -700,6 +853,7 @@ LIST_GAPS = {
     'empty':'Keine eindeutige Leermeldung',
     'count':'Gesamtzahl fehlt oder weicht ab',
     'structure':'Listenstruktur nicht eindeutig',
+    'inline':'Einzelanzeige auf der Liste · Gesamtbestand offen',
     'detail':'Einzelbeleg widersprüchlich oder unvollständig',
 }
 
@@ -841,6 +995,15 @@ def check(session,seed,today,trace,saved=None,only=None,*,previous=None,progress
             flags = board_signals(board,session.reader.member_links[board.url],allowed)
             if flags:
                 progress['board_signals'] = flags
+    if board.jobs:
+        if links or (only and only!=board.url):
+            raise ValueError('mixed or changed inline posting')
+        proof = inline_detail(board,recipe,seed,today)
+        proof['member_key'] = key_for(seed)
+        proof['number'] = scoped_number(proof['member_key'],recipe,proof['source_id'])
+        if progress is not None and not only:
+            progress.update(inspected=1,gaps=dict(listing='inline',activity=0,detail=0,outside_window=0))
+        return recipe,{proof['number']:proof},False,1
     # Rank SOCIAL first. Other corroborated adverts can establish a
     # first-party source but cannot enter the SOCIAL shortlist.
     candidates = sorted(links,key=lambda u:(not ROLE.search(links[u][0]),not re.search(DATE,links[u][1])))

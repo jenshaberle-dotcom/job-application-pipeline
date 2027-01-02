@@ -275,6 +275,24 @@ while the board lists job cards, stop before reading details. This also
 applies to saved routes and individual rechecks. The conflict proves
 neither a current job nor an empty inventory.
 
+A regular same-host board may itself be the original document for one
+inline SOCIAL vacancy. Reuse only the page already obtained by the guarded
+reader after all ordinary directory, navigation and legal checks. Require a
+single visible static article or section, an exact employer, role heading,
+hiring statement, workplace with postal code, publication date and future
+deadline. One JSON-LD JobPosting must corroborate the visible evidence,
+identify that exact canonical board URL and supply its own scoped identifier.
+Keep any description bound to the visible article. Recheck the entire chain
+and identical proof before opening the original. Never create a detail
+destination, follow a document or infer identity from a shared URL.
+
+Reject hidden or conflicting blocks, active content, mixed listings, photos,
+tenders, application forms and unsolicited applications. Keep narrower
+special routes and all access barriers unchanged. An inline result stays
+partial even on repeat. Show the individual verified detail, preserve the
+prior comparable snapshot and issue no census, delta or disappearance
+claim. A missing or invalid inline posting cannot prove an empty board.
+
 For a same-origin `/jobs/` overview, check a second step to
 `/jobs/ausschreibungen/` only through one observed, visible vacancy-list
 anchor. Keep that path out of generic root selection and redirects. Require
