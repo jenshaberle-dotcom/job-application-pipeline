@@ -715,3 +715,13 @@ unchanged local proof. A new source, conflicting placement, stale day or
 unsuccessful attempt cannot inherit that proof. A confirmed empty repeat
 of a registered source counts only as a repeat. Never infer a profile fit
 or an exact sensor match from these counts.
+
+### Operator and site review
+
+Keep a dated first-party observation for each exact legal operator and
+placement. Distinguish office, explicit branch and explicitly operated site.
+A workplace, partner service, brand, domain or processor alone cannot prove
+operation. Preserve conflicting and missing locations. Count operators and
+placements separately. The offline projection cannot update the register,
+change directory admission, authorize requests or verify jobs. A candidate
+with an unfamiliar career path remains private research only.

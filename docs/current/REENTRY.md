@@ -121,3 +121,15 @@ fixture attestations as simulated. Record missing provenance, shared hosts
 and access review before any live decision. For K4-R run the local TLS
 operational tests and distinguish today's member evidence from the exact
 pool audit. Preserve the installed offline review mode.
+
+For private placement analysis run the offline registry replay above with
+`--operator-review` and an absolute private JSON path, without staging or
+Preview inspection. Use the frozen pool version and one row per reviewed
+lineage. Follow `operator_review` in `scripts/social_source_graph.py`.
+Record the observed legal name, imprint, own career entry, role, exact
+town and postal code, location evidence URL and ISO observation date.
+Use empty alias fields unless an explicit first-party short name has
+its own source. Review source ownership and shared hosts across channels
+before annotating. Keep all input outside Git and the release. Compare
+the ordinary replay and the additional aggregate. A stale observation
+cannot attest current status.

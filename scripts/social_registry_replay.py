@@ -345,7 +345,10 @@ def main():
         parser.add_argument('--'+name,type=Path,required=True)
     parser.add_argument('--stage',type=Path,help='new private cache directory, never the installed runtime')
     parser.add_argument('--inspect-preview',action='store_true')
+    parser.add_argument('--operator-review', type=Path, help='private offline observations only')
     args = parser.parse_args()
+    if args.operator_review and (args.stage or args.inspect_preview):
+        parser.error('operator review requires isolated replay')
     frozen, pool_hash = load(args.pool)
     pool = frozen['pool']
     report, atlas_hash = load(args.atlas)
@@ -358,6 +361,10 @@ def main():
         bundle = Path(tmp)/'Registry-v1'
         counts = rebuild(db,pool,report,roots,bundle)
         result = dict(manifest=atlas.MANIFEST,counts=counts)
+        if args.operator_review:
+            db.execute('PRAGMA query_only=ON')
+            result['operator_review'] = social_source_graph.operator_review(
+                db, pool, load(args.operator_review)[0], daily.now().date())
         if args.stage:
             dest = args.stage
             if (not dest.is_absolute() or dest.resolve()!=dest

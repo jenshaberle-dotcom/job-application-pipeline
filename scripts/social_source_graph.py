@@ -260,3 +260,86 @@ def inspect(db, staged, frozen, historical, live, now):
         score['exact_link'] += url in sites
     result['audit_overlap'] = dict(score)
     return result
+
+
+def operator_review(staged, pool, packet, today):
+    """Trusted private annotations only, never inferred from page text or a host.
+
+    One complete assertion per placement. Keep the annotated input outside
+    the release. Even the positive partition is only for offline review.
+    """
+    version = registry.pool_version(pool)[0]
+    if (not isinstance(packet, dict) or set(packet) != {'version', 'rows'} or packet['version'] != version
+            or not isinstance(packet['rows'], list) or len(packet['rows']) > 1000
+            or staged.execute('PRAGMA query_only').fetchone() != (1,)):
+        raise ValueError('invalid review context')
+    groups = {registry.lineage(g): g for g in pool['groups']}
+    placements = registry.group_index(pool)
+    owners = defaultdict(set)
+    for channel in registry.SOURCES:
+        for identity, domain in staged.execute(
+                f'SELECT lineage,domain FROM registry_{channel} WHERE version=?', (version,)):
+            owners[domain].add(groups[identity]['label'] if identity in groups else None)
+
+    fields = {'lineage', 'legal_name', 'alias', 'alias_source', 'imprint', 'career',
+              'role', 'location_source', 'town', 'postal', 'observed', 'relation'}
+    roles = {'office', 'branch', 'own_site', 'job', 'brand', 'service', 'unknown'}
+    issuers = defaultdict(set)
+    claims = {}
+    routes = defaultdict(set)
+    for row in packet['rows']:
+        if (not isinstance(row, dict) or set(row) != fields
+                or any(not isinstance(v, str) or len(v) > 240 for v in row.values())
+                or row['role'] not in roles or row['relation'] not in {'own_entry', 'unconfirmed'}
+                or not re.fullmatch(r'\d{4}-\d\d-\d\d', row['observed'])
+                or datetime.fromisoformat(row['observed']).date() > today):
+            raise ValueError('invalid operator observation')
+        key = row['lineage']
+        if key not in groups or key in claims:
+            raise ValueError('unknown or repeated lineage')
+        sites = [row['imprint'], row['career'], row['location_source']]
+        if row['alias'] or row['alias_source']:
+            if not row['alias'] or not row['alias_source'] or row['alias_source'] in sites:
+                raise ValueError('missing alias evidence')
+            sites.append(row['alias_source'])
+        if any(not re.fullmatch(r'https://[a-z0-9.-]+\.de/[a-zA-Z0-9/_-]*', u)
+               or not registry.observed_host(u) for u in sites):
+            raise ValueError('invalid source locator')
+        legal = members.legal_key(row['legal_name'])
+        label = members.legal_key(row['alias']) if row['alias'] else legal
+        label = re.sub(r' gemeinnützige gmbh$', ' ggmbh', label)
+        domain = registry.host_key(row['imprint'])
+        owners[domain].add(label)
+        issuers[domain].add(legal)
+        routes[legal].add(row['career'])
+        claims[key] = row, sites, legal, label, domain
+
+    counts = Counter()
+    candidates = set()
+    for key, (row, sites, legal, label, domain) in claims.items():
+        group = groups[key]
+        role = row['role']
+        if (len(placements[registry.atlas_key(group)]) != 1
+                or any(o['conflict'] for o in group['observations'])):
+            reason = 'ambiguous_placement'
+        elif (not re.fullmatch(r'[\w .&-]+ (?:g?gmbh|gmbh & co\. kg|e\.v\.|stiftung)', legal)
+              or label != group['label']
+              or (row['alias'] and (legal[:1] != label[:1] or legal.partition(' ')[2] != label.partition(' ')[2]
+                                   or not re.fullmatch('[a-z]{2,8}', label.split(' ')[0])))):
+            reason = 'identity'
+        elif (not re.fullmatch('[0-9]{5}', row['postal']) or not row['town']
+              or registry.location(group) != [label, row['town'], row['postal']]):
+            reason = 'location'
+        elif role not in {'office', 'branch', 'own_site'}:
+            reason = 'unproven_role'
+        elif (row['relation'] != 'own_entry' or len({urlsplit(u).netloc for u in sites}) != 1
+              or row['career'] in (row['imprint'], row['location_source'])):
+            reason = 'unproven_entry'
+        elif owners[domain] != {label} or len(issuers[domain]) != 1 or len(routes[legal]) != 1:
+            reason = 'ambiguous_source'
+        else:
+            reason = role
+            candidates.add(legal)
+        counts[reason] += 1
+    return dict(review_only=True, groups=len(pool['groups']), assessed=len(claims),
+                outcomes=dict(counts), operators=len(candidates))

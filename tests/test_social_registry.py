@@ -225,3 +225,63 @@ class RegisterTests(TestCase):
         self.assertEqual(report['historical_pending'],0)
         self.assertEqual(report['address_union'],report['with_address'])
         self.assertEqual(report['with_current_job'],0)
+
+    def test_operator_review_is_passive_and_keeps_the_office_separate(self):
+        from scripts import social_source_graph as graph
+        from copy import deepcopy
+
+        self.load()
+        before = self.read()
+        changes = self.db.total_changes
+        self.db.execute('PRAGMA query_only=ON')
+        pool = deepcopy(self.pool)
+        a, b = pool['groups']
+        for g in (a,b):
+            g['label'] = 'muster gmbh'
+        root = 'https://muster.de/'
+        def fact(g, role):
+            return dict(lineage=registry.lineage(g), legal_name='Muster GmbH',
+                        alias='', alias_source='', imprint=root+'impressum/',
+                        career=root+'unusual-entry/', role=role, town=g['town'],
+                        postal=g['postal'], location_source=root+'orte/',
+                        observed='2026-01-01', relation='own_entry')
+        office, branch = fact(a,'office'), fact(b,'branch')
+        version = registry.pool_version(pool)[0]
+
+        def review(*rows):
+            packet = dict(rows=list(rows), version=version)
+            return graph.operator_review(self.db,pool,packet,self.now.date())
+
+        with patch('socket.getaddrinfo',side_effect=AssertionError), patch(
+                'socket.socket',side_effect=AssertionError):
+            self.assertEqual(review(office)['assessed'],1)
+            self.assertEqual(review(office,branch),
+                             dict(review_only=True, groups=2, assessed=2,
+                                  outcomes={'office':1,'branch':1}, operators=1))
+            for change in (dict(role='job'),dict(role='service'),dict(role='brand'),
+                           dict(town='Other'),dict(postal=a['postal']),dict(postal=''),
+                           dict(legal_name='Muster Tochter GmbH'),dict(legal_name='Muster e.V.'),
+                           dict(relation='unconfirmed'),dict(career='https://jobs.muster.de/jobs/'),
+                           dict(location_source='https://other.de/orte/')):
+                self.assertEqual(review(dict(branch,**change))['operators'],0)
+            for change in (dict(registered=True),dict(current='yes'),dict(role='processor'),
+                           dict(alias='Muster GmbH'),dict(observed='2026-01-03'),
+                           dict(career=root+'jobs/?key=private'),dict(lineage='wrong')):
+                with self.assertRaises(ValueError):
+                    review(dict(branch,**change))
+            with self.assertRaises(ValueError):
+                review(branch,branch)
+            for state in ('registered', 'current', 'recipe', 'permission', 'dispatch'):
+                with self.assertRaises(ValueError):
+                    review(dict(branch, **{state:'true'}))
+            self.assertEqual(review(dict(branch,role='own_site'))['outcomes'],{'own_site':1})
+            self.assertEqual(review(dict(branch,legal_name='Example GmbH',alias='Muster GmbH',
+                                         alias_source=root+'alias/'))['operators'],0)
+            other = dict(branch,legal_name='Other GmbH')
+            self.assertEqual(review(office,other)['operators'],0)
+            self.assertEqual(review(office,dict(branch,career=root+'jobs/'))['operators'],0)
+            a['observations'][0]['token'] += 'changed'
+            with self.assertRaises(ValueError):
+                review(branch)
+        self.assertEqual(self.db.total_changes,changes)
+        self.assertEqual(self.read(),before)

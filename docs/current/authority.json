@@ -58,7 +58,7 @@
       "use": "entry"
     },
     "docs/current/REENTRY.md": {
-      "sha256": "796eb7db386e32a2e1924c2454dab83836b7a21fa4b6a1b02d64f438e75f0aac",
+      "sha256": "20fde4d95909350269ebdd3136c651059453ba81029078b90cb9700a97abcb78",
       "use": "workflow"
     },
     "docs/current/REPOSITORY-IDENTITY.json": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "be1b2ec84ce5ad1094912a1dc0940b3bfd6a5b50c7233effef3a74022ce49140",
+      "sha256": "54b0009da7f436cc0decf6ca196755c36d4097d277cd1fd9f6f6cd6d68b612f1",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {
