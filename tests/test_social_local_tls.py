@@ -644,6 +644,26 @@ class CareerWire(unittest.TestCase):
                 page = page.replace('1 Stellenangebote', title).replace('</body>', extra+'</body>')
             self.pages[host, path] = status, page
 
+    def test_counted_member_anchor_rebinds_before_review_and_respects_robots(self):
+        host = WIRE[ONE]
+        for path in ('/', '/stellenangebote/', '/stellen/angebot-a/'):
+            status, body = self.pages[host,path]
+            body = body.replace('/stellenangebote/','/mitarbeit/')
+            if path=='/':
+                body = body.replace('>Stellenangebote<','>Mitarbeit<')
+            self.pages[host,path.replace('/stellenangebote/','/mitarbeit/')] = status, body
+        for offset in (0,1):
+            row = self.day(offset)[NAMES[ONE]]
+            self.assertTrue(row['registered'])
+            self.assertEqual(row['delta']['baseline'],offset==0)
+            self.assertEqual(self.requests.count((host,'/mitarbeit/')),1)
+            self.assertEqual(self.requests.count((host,'/stellen/angebot-a/')),1)
+        self.pages[host,'/robots.txt'] = (200,'User-agent: *\nDisallow: /mitarbeit/')
+        stopped = self.day(2)[NAMES[ONE]]
+        self.assertEqual(stopped['stop']['code'],'DISALLOWED')
+        self.assertNotIn((host,'/mitarbeit/'),self.requests)
+        self.assertNotIn((host,'/stellen/angebot-a/'),self.requests)
+
     def test_direct_jobs_observed_cards_only(self):
         self.direct_jobs('Jobs')
         for offset in (0, 1):

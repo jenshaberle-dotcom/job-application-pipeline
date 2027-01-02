@@ -11,7 +11,7 @@ import json
 import re
 
 from src.search_intelligence import social_daily as daily
-from src.search_intelligence.social_discovery import Session, candidate, public
+from src.search_intelligence.social_discovery import MEMBER_SECTION, Session, candidate, member_listing_hint, public
 from src.search_intelligence.social_documents import BoardPage, MemberBoard, board_signals
 from src.search_intelligence.social_routes import visible
 from src.search_intelligence.social_transport import Blocked, DIRECTORY, endpoint
@@ -39,7 +39,8 @@ def observe(s,url):
         raise ReviewStop()
     page = s.page(url)
     guarded = getattr(s,'member_vetoes',None) is not None
-    parser = MemberBoard if guarded and BOARD.fullmatch(endpoint(url).path) else BoardPage
+    path = endpoint(url).path
+    parser = MemberBoard if guarded and (BOARD.fullmatch(path) or MEMBER_SECTION.fullmatch(path)) else BoardPage
     parsed = parser(url,page.source)
     if parsed.challenge or parsed.frames or parsed.canonical_refs!=[url] or parsed.og not in ([],[url],[url.rstrip('/')]):
         fact = ('CHALLENGE' if parsed.challenge else 'EMBEDDED_FRAME' if parsed.frames else
@@ -75,6 +76,88 @@ def corroborated_list(root, choices, imprint_links):
     return matches[0] if len(matches)==1 else None
 
 
+class SectionAnchor(HTMLParser):
+    """Corroborate the parsed anchor without accepting an alias or duplicate href."""
+    def __init__(self,page,target):
+        super().__init__()
+        self.page,self.target = page,target
+        self.found = 0
+        self.excluded = []
+        self.feed(page.source)
+        self.close()
+        if self.found!=1:
+            raise ValueError('no route')
+
+    def handle_starttag(self,tag,attrs):
+        fields = dict(attrs)
+        if (tag in ('form','template','noscript','button','select') or 'hidden' in fields
+                or 'inert' in fields or (fields.get('aria-hidden') or '').casefold()=='true'
+                or tag in self.excluded):
+            if tag not in ('input','link','meta','br','img','hr','source','area','embed','wbr'):
+                if len(self.excluded)>=32:
+                    raise ValueError('no route')
+                self.excluded.append(tag)
+        if tag!='a':
+            return
+        for key,value in attrs:
+            if key!='href' or not value or urljoin(self.page.url,value)!=self.target:
+                continue
+            if (self.excluded or len(attrs)!=len(fields) or set(fields)-{'href','class','id','title'}
+                    or (value!=self.target and (public(self.page.url)!=public(self.target)
+                                               or value!=endpoint(self.target).path))):
+                raise ValueError('no route')
+            self.found += 1
+
+    def handle_endtag(self,tag):
+        if self.excluded and tag==self.excluded[-1]:
+            self.excluded.pop()
+
+
+def section_shape(host,url):
+    path = endpoint(url).path
+    return bool(MEMBER_SECTION.fullmatch(path) and
+                (public(url)==host or path.rstrip('/')=='/fachkraefte'))
+
+
+def observed_section(first,legal,hosts):
+    """Fallback only. No ranking or choice between competing section links."""
+    options = [(u,label) for u,label in first.links.items()
+               if candidate(u) in hosts and MEMBER_SECTION.fullmatch(endpoint(u).path)]
+    if len(options)!=1:
+        raise ValueError('no route')
+    url,label = options[0]
+    root = public(first.url)
+    if normalize(url)!=url or not section_shape(root,url) or not member_listing_hint(endpoint(url).path,label):
+        raise ValueError('no route')
+    SectionAnchor(first,url)
+    if public(url)!=root:
+        if legal.links.get(url)!=label:
+            raise ValueError('missing delegation')
+        SectionAnchor(legal,url)
+    return url
+
+
+NON_VACANCY = re.compile(r'ehrenamt|freiwillig|bundesfreiwilligen|initiativ|bewerbungsformular|'
+                         r'praktikum|praktikant|\b(?:fsj|bfd|föj)\b',re.I)
+
+
+def section_board(page,imprint):
+    """Require all observed cards, an exact count and a closed static list."""
+    title = page.title.strip()
+    if NON_VACANCY.search(visible(page.source)):
+        raise ValueError('no unambiguous board')
+    if denies_vacancies(page):
+        raise ValueError('vacancy conflict' if cards(page) else 'no unambiguous board')
+    count = re.fullmatch(r'([1-9][0-9]*) (?:offene )?Stellenangebote',title,re.I)
+    if not count:
+        if endpoint(page.url).path.rstrip('/')=='/mitarbeit' and title.casefold() in ('mitarbeit','karriere'):
+            raise PortalOnly(page.url)
+        raise ValueError('board identity')
+    links = cards(page)
+    if direct_gap(page,imprint,count[1],links=links) or any(NON_VACANCY.search(endpoint(u).path) for u in links):
+        raise ValueError('board identity')
+
+
 def routes(s,seed,trace,saved):
     name,place,home = seed
     if (not ROOT.fullmatch(home) or not daily.clean(name) or place[:5] not in daily.land.postal_codes(place[6:]).split()):
@@ -108,9 +191,13 @@ def routes(s,seed,trace,saved):
         if ((PORTAL.fullmatch(path) or BOARD.fullmatch(path) or path=='/' and public(u)!=root)
                 and re.fullmatch(r'(?:alle |aktuelle )?(?:jobs(?: & karriere)?|karriere|stellenangebote|stellenausschreibungen|stellenmarkt|offene stellen)',label,re.I)):
             choices[u] = label
-    if not choices or len(choices)>5:
+    if len(choices)>5:
         raise ValueError('no route')
-    if saved:
+    if not choices:
+        entry = observed_section(first,legal,hosts)
+        if saved and entry!=saved['entry']:
+            raise ValueError('route changed')
+    elif saved:
         entry = saved['entry']
         if entry not in choices:
             raise ValueError('route changed')
@@ -138,7 +225,10 @@ def routes(s,seed,trace,saved):
     if imprint not in page.links:
         raise ValueError('missing delegation')
     board = entry
-    if not BOARD.fullmatch(endpoint(entry).path) or not re.search(r'stellenangebote|stellenausschreibungen|offene stellen|stellenmarkt',page.title,re.I):
+    section = MEMBER_SECTION.fullmatch(endpoint(entry).path)
+    if section:
+        section_board(page,imprint)
+    elif not BOARD.fullmatch(endpoint(entry).path) or not re.search(r'stellenangebote|stellenausschreibungen|offene stellen|stellenmarkt',page.title,re.I):
         boards = {normalize(u) for u,t in page.links.items()
                   if normalize(u) and candidate(normalize(u))==public(entry)
                   and BOARD.fullmatch(endpoint(normalize(u)).path)
@@ -159,6 +249,8 @@ def routes(s,seed,trace,saved):
     recipe = dict(version=1,imprint=imprint,entry=entry,board=board)
     if saved and recipe!=saved:
         raise ValueError('recipe changed')
+    if section:
+        return recipe,page
     listing = page if board==entry else observe(s,board)
     counted = re.fullmatch(r'([1-9]\d*) offene stellenangebote',listing.title.strip(),re.I)
     if counted:
@@ -347,6 +439,10 @@ def detail(page,name,recipe,title,teaser,today,*,identifiers=None):
     if (not daily.clean(title.replace(':',' ')) or page.title.strip()!=title or recipe['imprint'] not in page.links
             or recipe['board'] not in {normalize(k) for k in page.links}):
         raise ValueError('heading or return link')
+    if MEMBER_SECTION.fullmatch(endpoint(recipe['board']).path) and (
+            denies_vacancies(page) or NON_VACANCY.search(visible(page.source))
+            or re.search(r'<\s*(?:form|input|button)\b',page.source,re.I)):
+        raise ValueError('posting conflict')
     data = metadata(page)
     addr = 'jobLocation.address.'
     city,code = data[addr+'addressLocality'].strip(),data[addr+'postalCode'].strip()
@@ -554,10 +650,11 @@ def static_gap(board,links):
     return None
 
 
-def direct_gap(page,imprint,count=None):
+def direct_gap(page,imprint,count=None,*,links=None):
     # Same bounded structure as the list census. No census or absence
     # claim from an uncounted Jobs heading, even on a successful recheck.
-    links = cards(page)
+    if links is None:
+        links = cards(page)
     gap = static_gap(page,links)
     if gap:
         return gap
@@ -1209,9 +1306,12 @@ def valid_recipe(seed,recipe):
     if not all(isinstance(u,str) and u and normalize(u)==u for u in (legal,entry,board)):
         return False
     path = endpoint(entry).path
-    return (public(legal)==host and LEGAL.fullmatch(endpoint(legal).path)
-            and public(entry) in {host,'jobs.'+host.removeprefix('www.'),'karriere.'+host.removeprefix('www.')}
-            and (PORTAL.fullmatch(path) or BOARD.fullmatch(path) or path=='/' and public(entry)!=host)
+    if (public(legal)!=host or not LEGAL.fullmatch(endpoint(legal).path)
+            or public(entry) not in {host,'jobs.'+host.removeprefix('www.'),'karriere.'+host.removeprefix('www.')}):
+        return False
+    if MEMBER_SECTION.fullmatch(path):
+        return board==entry and section_shape(host,entry)
+    return ((PORTAL.fullmatch(path) or BOARD.fullmatch(path) or path=='/' and public(entry)!=host)
             and public(board)==public(entry) and bool(BOARD.fullmatch(endpoint(board).path)))
 
 

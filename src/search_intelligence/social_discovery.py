@@ -18,6 +18,9 @@ from .social_research import Link, Page, research
 
 CAREER = re.compile(r'/(?:[^/]+/)*(?:jobs|jobs-karriere|karriere|stellenangebote|stellenmarkt|arbeiten-bei-uns)/?$',re.I)
 LEGAL = re.compile(r'/(?:[^/]+/)*(?:impressum|imprint)/?$',re.I)
+# These sections require a fresh member anchor AND a counted board. Keep
+# them out of CAREER, which also controls generic discovery and redirects.
+MEMBER_SECTION = re.compile(r'/(?:mitarbeit|fachkraefte)/?')
 PORTAL = 'EMPLOYER_PORTAL_VERIFIED'
 SITE = 'EMPLOYER_WEBSITE_VERIFIED'
 REVIEW = 'MANUAL_REVIEW_REQUIRED'
@@ -25,6 +28,16 @@ RESTRICTED = 'ACCESS_RESTRICTED'
 ORIGINAL = 'ORIGINAL_VERIFIED'
 EXPIRED = 'VACANCY_EXPIRED'
 NOT_FOUND = 'SOURCE_NOT_FOUND'  # Reserved for an independently exhaustive search.
+
+
+def member_listing_hint(path,label):
+    '''Passive classification only. A URL alone cannot qualify a section.'''
+    if not MEMBER_SECTION.fullmatch(path):
+        return False
+    if path.rstrip('/')=='/mitarbeit' and label.casefold() in ('karriere','mitarbeit'):
+        return True
+    return bool(re.fullmatch(r'(?:alle |aktuelle )?(?:jobs|stellenangebote|stellenausschreibungen|offene stellen)'
+                             r'(?: für fachkräfte)?',label,re.I))
 
 
 def outcome(*, original=False, expired=False, exhaustive_miss=False):

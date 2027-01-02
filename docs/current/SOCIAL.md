@@ -266,6 +266,17 @@ while the board lists job cards, stop before reading details. This also
 applies to saved routes and individual rechecks. The conflict proves
 neither a current job nor an empty inventory.
 
+Only when no regular entry qualifies, the directory reader may assess one
+explicit root link to a direct list. Require a clear career or work label for
+the same-host “Mitarbeit” section and an explicit vacancy-list label for
+“Fachkräfte”. On the existing jobs or career subdomain, only the latter
+qualifies, with an identical link and label on the bound legal page. Require
+the return link to that imprint, a positive exact heading count, a fully
+accounted static list and the usual individual original proof. Hold empty,
+ambiguous, volunteer and application content for review. Re-establish the
+links, list and access checks on every visit, including individual rechecks.
+A section path alone grants no generic discovery, redirect or feed route.
+
 The priority is to find an official career portal from a public employer
 name and place across BA, Census and other authorized sensors. Measure
 query choice, candidate ranking, independent legal binding, current job

@@ -222,7 +222,9 @@ def audit_checks(portals, linked, fresh, flags):
             stops.add('needs_independent_delegation')
     for url in portals:
         path = members.endpoint(url).path
-        if not (members.BOARD.fullmatch(path) or members.PORTAL.fullmatch(path)):
+        if members.MEMBER_SECTION.fullmatch(path):
+            stops.add('needs_observed_listing')
+        elif not (members.BOARD.fullmatch(path) or members.PORTAL.fullmatch(path)):
             stops.add('unsupported_entry')
     return sorted(stops)
 

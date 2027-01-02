@@ -256,6 +256,117 @@ class ReadOnlyObservation(TestCase):
             '<script type="application/ld+json">'+json.dumps(posting,ensure_ascii=False)+'</script>'+
             'Wir suchen in Hannover. Bewerbungsfrist: 15.01.2027.')
 
+    def observed_list(self, target, label, delegated=False):
+        self.structured()
+        host = target[:target.index('/',8)+1]
+        detail = JOB.replace(PORT,host)
+        link = anchor(target,label)
+        self.pages[HOME] = wrap(HOME,'Verein',anchor(IMPRINT,'Impressum')+link)
+        self.pages[IMPRINT] = wrap(IMPRINT,'Impressum',NAME+' · '+PLACE+(link if delegated else ''))
+        self.pages[target] = self.pages[LIST].replace(LIST,target).replace(JOB,detail)
+        self.pages[detail] = self.pages[JOB].replace(LIST,target).replace(PORT,host)
+        self.s.page.reset_mock()
+        return detail
+
+    def test_observed_counted_board_replays_with_fresh_evidence(self):
+        from src.search_intelligence import social_members as m, social_discovery as d
+        for target,label,delegated in [(HOME+'mitarbeit/','Mitarbeit',False),
+                                       (HOME+'fachkraefte/','Offene Stellen',False),
+                                       (PORT+'fachkraefte/','Stellenangebote für Fachkräfte',True)]:
+            with self.subTest(target=target):
+                detail = self.observed_list(target,label,delegated)
+                result = self.read()
+                recipe,proofs,full,n = result
+                self.assertTrue(full)
+                self.assertEqual(n,1)
+                self.assertEqual([p['url'] for p in proofs.values()],[detail])
+                self.assertEqual(recipe['entry'],recipe['board'])
+                self.assertEqual(recipe['board'],target)
+                self.assertFalse(d.CAREER.fullmatch(m.endpoint(target).path))
+                self.assertTrue(m.valid_recipe(SEED,recipe))
+                self.assertFalse(m.valid_recipe(SEED,dict(recipe,board=LIST)))
+                self.assertEqual(self.read(recipe),result)
+                self.assertEqual(check(self.s,SEED,TODAY,[],recipe,detail)[1],proofs)
+                self.assertEqual([c.args[0] for c in self.s.page.call_args_list],
+                                 [HOME,IMPRINT,target,detail]*3)
+        self.choose.assert_not_called()
+
+    def test_special_route_never_derives_delegation_or_authority_from_path(self):
+        target = PORT+'fachkraefte/'
+        self.observed_list(target,'Stellenangebote',True)
+        recipe = self.read()[0]
+        for url,label,mirror in [(target,'Fachkräfte',True),(target,'Stellenangebote',False),
+                                 (PORT+'mitarbeit/','Mitarbeit',True),
+                                 ('https://karriere.beispielverein.de.evil.de/fachkraefte/','Jobs',True),
+                                 (HOME+'mitarbeit/','Ehrenamtliche Mitarbeit',True),
+                                 (HOME+'fachkraefte/','Bewerbung',False)]:
+            self.observed_list(url,label,mirror)
+            for saved in (None,recipe):
+                with self.subTest(url=url,label=label,saved=bool(saved)):
+                    self.assertRaises(ValueError,self.read,saved)
+                    self.assertTrue(all(c.args[0] in (HOME,IMPRINT) for c in self.s.page.call_args_list))
+        self.observed_list(target,'Jobs',True)
+        self.pages[HOME] = wrap(HOME,'Verein',anchor(IMPRINT,'Impressum'))
+        self.assertRaises(ValueError,self.read,recipe)
+        self.assertEqual([c.args[0] for c in self.s.page.call_args_list],[HOME,IMPRINT])
+        for extra in [anchor(HOME+'mitarbeit/','Mitarbeit'),anchor(target,'Fachkräfte')]:
+            self.observed_list(target,'Stellenangebote',True)
+            self.pages[HOME] += extra
+            self.assertRaises(ValueError,self.read)
+            self.assertEqual([c.args[0] for c in self.s.page.call_args_list],[HOME,IMPRINT])
+        self.observed_list(target,'Jobs',True)
+        self.pages[target] = self.pages[target].replace(IMPRINT,PORT+'impressum/')
+        self.assertRaises(ValueError,self.read,recipe)
+        self.assertEqual([c.args[0] for c in self.s.page.call_args_list],[HOME,IMPRINT,target])
+
+    def test_member_hint_never_grants_a_generic_route_or_overrides_an_existing_board(self):
+        from src.search_intelligence import social_registry as registry, social_discovery as discovery
+        url = HOME+'mitarbeit/'
+        self.assertEqual(registry.audit_checks([url],[('key',SEED,dict(stage='unseen'))],True,set()),
+                         ['needs_observed_listing'])
+        self.assertFalse(discovery.member_listing_hint('/fachkraefte/','Fachkräfte'))
+        self.assertTrue(discovery.member_listing_hint('/fachkraefte/','Jobs für Fachkräfte'))
+        self.assertFalse(discovery.member_listing_hint('/info/mitarbeit/','Mitarbeit'))
+        self.pages[HOME] += anchor(url,'Mitarbeit')
+        self.assertEqual(self.read()[0]['board'],LIST)
+        self.assertNotIn(url,[c.args[0] for c in self.s.page.call_args_list])
+        for link in ['<div hidden><div></div>'+anchor(url,'Mitarbeit')+'</div>',
+                     '<a href="/jobs/" href="/mitarbeit/">Mitarbeit</a>',
+                     '<a href="/alt/../mitarbeit/">Mitarbeit</a>',
+                     '<a href="/mitarbeit/" onclick="edit()">Mitarbeit</a>']:
+            self.pages[HOME] = wrap(HOME,'Verein',anchor(IMPRINT,'Impressum')+link)
+            self.s.page.reset_mock()
+            self.assertRaises(ValueError,self.read)
+            self.assertEqual([c.args[0] for c in self.s.page.call_args_list],[HOME,IMPRINT])
+
+    def test_special_board_requires_static_inventory_and_rejects_volunteering(self):
+        from src.search_intelligence.social_members import PortalOnly
+        for target,label in [(HOME+'mitarbeit/','Mitarbeit'),(PORT+'fachkraefte/','Jobs')]:
+            detail = self.observed_list(target,label,True)
+            recipe = self.read()[0]
+            board = self.pages[target]
+            for changed in (board.replace('1 Stellenangebote','Fachkräfte'),
+                            board.replace('1 Stellenangebote','2 Stellenangebote'),
+                            board.replace(TITLE,'Ehrenamt (m/w/d)'),
+                            board.replace(TITLE,'Initiativbewerbung (m/w/d)'),
+                            board+'<p>Derzeit keine Stellen.</p>',board+'<form></form>',
+                            wrap(target,'Stellenangebote',anchor(IMPRINT,'Impressum')+'Aktuell keine Stellen.')):
+                self.s.page.reset_mock()
+                self.pages[target] = changed
+                self.assertRaises(ValueError,self.read,recipe)
+                self.assertNotIn(detail,[c.args[0] for c in self.s.page.call_args_list])
+            self.pages[target] = board
+            original = self.pages[detail]
+            for changed in (original.replace(NAME,'Fremder Verein e. V.'),original+'<p>Ehrenamt</p>',
+                            original+'<p>Derzeit keine Stellen.</p>',
+                            original+'<form action="/bewerbung/"></form>'):
+                self.pages[detail] = changed
+                self.assertEqual(self.read()[:3],(None,{},False))
+        target = HOME+'mitarbeit/'
+        self.observed_list(target,'Mitarbeit')
+        self.pages[target] = wrap(target,'Mitarbeit',anchor(IMPRINT,'Impressum'))
+        self.assertRaises(PortalOnly,self.read)
+
     def test_explicit_deadline_no_assumed_start_or_age_expiry(self):
         from src.search_intelligence import social_members as m
         self.structured()
