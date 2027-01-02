@@ -1,5 +1,9 @@
 # JAP Classic engineering re-entry
 
+On rocky/social-portal-once resume the Rocky assignment in [scope](SOCIAL.md)
+before any historical experiment or rehearsal below. Preserve the old working
+tree and its private evidence. Do not resume its backlog or reset its files.
+
 1. Resolve repository ID 1230805345 and origin independently. Read PROJECT-REENTRY.json,
    PROJECT-HYGIENE.json and PROJECT-LOCAL-WORKSPACE.json. Compare origin/main, branch,
    HEAD, open reviews, worktrees and local changes. Preserve unrelated work.

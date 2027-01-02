@@ -2,7 +2,7 @@
   "default": "reference-only",
   "files": {
     "AGENTS.md": {
-      "sha256": "3914fc03245cba921f1981fccb3411740c5870c42cd8710c6cc2a3fad2d2f410",
+      "sha256": "2c3f6ee97b6a43136250603344a9b8420fcaf30a7a81e9e4037ad672c5dd4ec2",
       "use": "workflow"
     },
     "POST-MIGRATION-RESTART.json": {
@@ -58,7 +58,7 @@
       "use": "entry"
     },
     "docs/current/REENTRY.md": {
-      "sha256": "b0caf64835fa2c6ec416cd2ebe398b241ad89933cff1f637fc17b9d70731a19b",
+      "sha256": "17e839b803d974b79329233a6519a173dcbbfcc5514363c06042b0ce02509729",
       "use": "workflow"
     },
     "docs/current/REPOSITORY-IDENTITY.json": {
@@ -66,7 +66,7 @@
       "use": "constraint"
     },
     "docs/current/SOCIAL.md": {
-      "sha256": "2d25392d6dbf4a46f5495c3733b55932f96f14e3e3b78283dcdfbc850dc5c293",
+      "sha256": "aa946b4bb24bd136a95efc37676761d404da0eba7c6407ab7effc16f39353a1f",
       "use": "scope"
     },
     "docs/current/URLFINDER-SOURCE-INTEGRATION.md": {

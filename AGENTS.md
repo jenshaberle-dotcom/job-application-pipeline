@@ -1,5 +1,11 @@
 # JAP Classic · NOVI and Codex
 
+On rocky/social-portal-once, Rocky (formerly NOVI) owns employer research.
+First read the Rocky assignment in docs/current/SOCIAL.md. Preserve pending
+work on its original branch. Stop the previous development campaign. This
+branch is exclusively for the initial employer list, subsequent additions,
+connector delivery and repairs. No search engine development.
+
 Read [re-entry](docs/current/REENTRY.md), [artifact register](docs/current/authority.json)
 and [SOCIAL scope](docs/current/SOCIAL.md) before choosing work. Run
 `python3 scripts/check_classic_documentation_truth.py` from the repository root.
