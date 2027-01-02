@@ -133,3 +133,13 @@ its own source. Review source ownership and shared hosts across channels
 before annotating. Keep all input outside Git and the release. Compare
 the ordinary replay and the additional aggregate. A stale observation
 cannot attest current status.
+
+For the optional publication breakdown add an anchors list to a private
+operator row. Record exact observed source and target URLs, visible label,
+boolean visibility and reviewer context as in the publication review test
+in tests/test_social_registry.py. Use an empty target only for an observed
+PDF caption with unknown destination. The row date applies to all links.
+Supply the complete reviewed set including competing links. Keep missing
+identity or ownership unconfirmed. Compare the aggregate with the same
+replay without anchors. Check the held and conflicting cases before
+considering any later, separately authorized first-party review.

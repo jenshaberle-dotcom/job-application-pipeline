@@ -226,6 +226,68 @@ class RegisterTests(TestCase):
         self.assertEqual(report['address_union'],report['with_address'])
         self.assertEqual(report['with_current_job'],0)
 
+    def test_publication_review_uses_explicit_visible_edges_only(self):
+        from scripts import social_source_graph as graph
+        from copy import deepcopy
+
+        self.load()
+        self.db.execute('PRAGMA query_only=ON')
+        changes = self.db.total_changes
+        pool = deepcopy(self.pool)
+        g = pool['groups'][0]
+        g['label'] = 'muster gmbh'
+        home = 'https://muster.de/'
+        board = home+'wir-suchen/'
+        legal = home+'about/'
+        pdf = board+'2025_Stellenausschreibung.pdf'
+        imprint = dict(source=home,target=legal,label='Impressum',visible=True,context='navigation')
+        entry = dict(imprint,target=board,label='Wir suchen')
+        document = dict(entry,source=board,target=pdf,label='2025_Stellenausschreibung.pdf',context='document')
+        def review(*links, **changes):
+            row = dict(lineage=registry.lineage(g), legal_name='Muster GmbH', role='office',
+                       alias='', alias_source='', imprint=legal, career=board, observed='2026-01-01',
+                       postal=g['postal'], town=g['town'], relation='own_entry',
+                       location_source=home+'kontakt/', anchors=list(links))
+            row.update(changes)
+            packet = dict(rows=[row],version=registry.pool_version(pool)[0])
+            result = graph.operator_review(self.db,pool,packet,self.now.date())
+            self.assertTrue(result['review_only'])
+            self.assertNotIn(home,str(result))
+            return result['publication_review']
+
+        with patch('socket.socket',side_effect=AssertionError), patch('socket.getaddrinfo',side_effect=AssertionError):
+            self.assertEqual(review(imprint,entry,entry,document,document),
+                             dict(placements={'navigation_hint':1},document_hints=1,contexts={}))
+            other = home+'verein/mitarbeit/'
+            self.assertEqual(review(imprint,dict(entry,target=other,label='Offene Stellen'),career=other)
+                             ['placements'],{'navigation_hint':1})
+            self.assertEqual(review(dict(document,target=''),relation='unconfirmed',role='unknown'),
+                             dict(placements={'identity_hold':1},document_hints=0,
+                                  contexts={'unlocated_pdf_label':1}))
+            for bad in (dict(imprint,visible=False),dict(imprint,label='About'),
+                        dict(imprint,target='https://other.de/about/')):
+                self.assertEqual(review(bad,entry)['placements'],{'legal_hold':1})
+            for bad in (dict(entry,visible=False),dict(entry,label='Wir suchen Freiwillige'),
+                        dict(entry,source=legal),dict(entry,target='https://jobs.muster.de/jobs/')):
+                self.assertEqual(review(imprint,bad,document)['placements'],{'navigation_hold':1})
+            self.assertEqual(review(imprint,entry,dict(entry,target=other))['placements'],{'navigation_hold':1})
+            for bad in (dict(document,visible=False),dict(document,source=home),
+                        dict(document,target='https://other.de/stellenausschreibung.pdf'),
+                        dict(document,target=pdf+'?x'),dict(document,label='Praktikum')):
+                self.assertEqual(review(imprint,entry,bad)['document_hints'],0)
+            for change in (dict(legal_name='Muster Tochter GmbH'),dict(postal=''),dict(relation='unconfirmed')):
+                self.assertEqual(review(imprint,entry,document,**change)['placements'],{'identity_hold':1})
+            for kind in ('past_news','past_pdf','training','volunteer','internship','participant','unknown'):
+                self.assertEqual(review(imprint,dict(entry,context=kind)),
+                                 dict(placements={'navigation_hold':1},document_hints=0,contexts={kind:1}))
+            self.assertEqual(review(imprint,entry,document,dict(entry,context='empty_notice'))['placements'],
+                             {'conflicting_notice':1})
+            for bad in (dict(entry,visible='true'),dict(entry,context='current'),dict(entry,dispatch=True)):
+                with self.assertRaises(ValueError):
+                    review(imprint,bad)
+            self.assertEqual(review()['placements'],{'legal_hold':1})
+        self.assertEqual(self.db.total_changes,changes)
+
     def test_operator_review_is_passive_and_keeps_the_office_separate(self):
         from scripts import social_source_graph as graph
         from copy import deepcopy

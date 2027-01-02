@@ -262,6 +262,61 @@ def inspect(db, staged, frozen, historical, live, now):
     return result
 
 
+# Private, manually reviewed observations. Never parse markup or dispatch a URL.
+def publication_review(row, identity_ok):
+    anchors = row['anchors']
+    if not isinstance(anchors, list) or len(anchors) > 80:
+        raise ValueError('invalid anchor review')
+    root = urlsplit(row['imprint']).netloc
+    home = 'https://' + root + '/'
+    legal, entries, documents = set(), set(), set()
+    contexts = set()
+    for edge in anchors:
+        if (not isinstance(edge, dict) or set(edge) != {'source', 'target', 'label', 'visible', 'context'}
+                or type(edge['visible']) is not bool
+                or any(not isinstance(edge[k], str) or len(edge[k]) > 240
+                       for k in ('source', 'target', 'label', 'context'))
+                or edge['context'] not in {'navigation', 'document', 'past_news', 'past_pdf',
+                                           'training', 'volunteer', 'internship', 'participant',
+                                           'empty_notice', 'unknown'}):
+            raise ValueError('invalid anchor evidence')
+        url, source = edge['target'], edge['source']
+        if not edge['visible'] or source not in (home, row['career']):
+            continue
+        label = ' '.join(edge['label'].casefold().split())
+        context = edge['context']
+        if context == 'navigation' and source == home:
+            # Count competing destinations before checking ownership.
+            if label in ('impressum', 'imprint', 'legal notice'):
+                legal.add(url)
+            elif re.fullmatch(r'wir suchen|mitarbeit|karriere|jobs|(?:alle |aktuelle )?'
+                              r'(?:stellenangebote|offene stellen|stellenausschreibungen)', label):
+                entries.add(url)
+        elif context == 'document' and source == row['career']:
+            if not url and re.fullmatch(r'(?:20[0-9]{2}[_-])?stellenausschreibung\.pdf', label):
+                # Observed caption without a destination: never construct one.
+                contexts.add('unlocated_pdf_label')
+            elif (re.fullmatch(r'https://[a-z0-9.-]+\.de/(?:[a-zA-Z0-9_-]+/)*'
+                             r'(?:20[0-9]{2}[_-])?stellenausschreibung\.pdf', url, re.I)
+                    and urlsplit(url).netloc == root
+                    and label in ('stellenausschreibung', 'anzeige als pdf', url.rsplit('/',1)[1].casefold())):
+                documents.add(url)
+        elif (context not in ('navigation', 'document') and url.startswith(home)
+              and re.fullmatch(r'[a-zA-Z0-9/_-]+(?:\.pdf)?', url[len(home):])):
+            contexts.add(context)
+
+    unbound = contexts & {'unlocated_pdf_label'}
+    if not identity_ok:
+        return 'identity_hold', 0, unbound
+    if legal != {row['imprint']} or row['imprint'] == home:
+        return 'legal_hold', 0, unbound
+    if entries != {row['career']} or row['career'] == home:
+        return 'navigation_hold', 0, contexts
+    if 'empty_notice' in contexts and documents:
+        return 'conflicting_notice', 0, contexts
+    return 'navigation_hint', len(documents), contexts
+
+
 def operator_review(staged, pool, packet, today):
     """Trusted private annotations only, never inferred from page text or a host.
 
@@ -288,8 +343,8 @@ def operator_review(staged, pool, packet, today):
     claims = {}
     routes = defaultdict(set)
     for row in packet['rows']:
-        if (not isinstance(row, dict) or set(row) != fields
-                or any(not isinstance(v, str) or len(v) > 240 for v in row.values())
+        if (not isinstance(row, dict) or set(row) - {'anchors'} != fields
+                or any(not isinstance(row[k], str) or len(row[k]) > 240 for k in fields)
                 or row['role'] not in roles or row['relation'] not in {'own_entry', 'unconfirmed'}
                 or not re.fullmatch(r'\d{4}-\d\d-\d\d', row['observed'])
                 or datetime.fromisoformat(row['observed']).date() > today):
@@ -316,6 +371,8 @@ def operator_review(staged, pool, packet, today):
 
     counts = Counter()
     candidates = set()
+    hints, contexts = Counter(), Counter()
+    document_count = 0
     for key, (row, sites, legal, label, domain) in claims.items():
         group = groups[key]
         role = row['role']
@@ -341,5 +398,14 @@ def operator_review(staged, pool, packet, today):
             reason = role
             candidates.add(legal)
         counts[reason] += 1
-    return dict(review_only=True, groups=len(pool['groups']), assessed=len(claims),
-                outcomes=dict(counts), operators=len(candidates))
+        if 'anchors' in row:
+            kind, documents, signals = publication_review(row, reason == role)
+            hints[kind] += 1
+            document_count += documents
+            contexts.update(signals)
+    result = dict(review_only=True, groups=len(pool['groups']), assessed=len(claims),
+                  outcomes=dict(counts), operators=len(candidates))
+    if hints:
+        result['publication_review'] = dict(placements=dict(hints), document_hints=document_count,
+                                            contexts=dict(contexts))
+    return result

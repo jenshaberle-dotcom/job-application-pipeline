@@ -725,3 +725,11 @@ operation. Preserve conflicting and missing locations. Count operators and
 placements separately. The offline projection cannot update the register,
 change directory admission, authorize requests or verify jobs. A candidate
 with an unfamiliar career path remains private research only.
+
+Optional offline publication review uses manually observed visible links
+on the same exact host. Keep an independent identity and placement check,
+a unique legal link and a unique career destination. Keep historical,
+non-employment, unknown and explicit empty observations apart. A PDF
+caption without a target is a diagnostic even on a held row. It cannot
+supply an address, document content, vacancy, date or permission. Never
+pass these annotations to the active reader or infer an absence of jobs.
