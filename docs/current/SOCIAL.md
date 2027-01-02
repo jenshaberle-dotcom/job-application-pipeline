@@ -733,3 +733,21 @@ non-employment, unknown and explicit empty observations apart. A PDF
 caption without a target is a diagnostic even on a held row. It cannot
 supply an address, document content, vacancy, date or permission. Never
 pass these annotations to the active reader or infer an absence of jobs.
+
+### Publication review acceptance
+
+K5-R. In native registry review, filter the existing Connectoren view by
+employer board, employer website or news, association board and unknown.
+Retain each reported employer separately even on one publisher. Show the
+workplace only when independently documented. An office is insufficient.
+Display the observation date and proof separately from current validity,
+original verification and access. Keep conflicting evidence under unknown.
+
+Accept single, repeated, historical, explicitly empty and unresolved
+observations. Repetition needs distinct dated publications for the same
+employer and publisher. PDF is a format. A caption alone cannot attest
+file contents. Missing entries in a rolling archive cannot close a vacancy.
+A missing, unapproved or invalid projection must leave inventory unknown.
+Check filtering before the first daily run, two employers sharing a board,
+a held row and complete packet rejection. No navigation, new sources,
+dispatch, writes, coverage or connector counts may depend on these rows.

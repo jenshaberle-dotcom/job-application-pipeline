@@ -250,7 +250,16 @@ class RegisterTests(TestCase):
                        location_source=home+'kontakt/', anchors=list(links))
             row.update(changes)
             packet = dict(rows=[row],version=registry.pool_version(pool)[0])
-            result = graph.operator_review(self.db,pool,packet,self.now.date())
+            cards = []
+            result = graph.operator_review(self.db,pool,packet,self.now.date(),private_cards=cards)
+            card, = cards
+            self.assertNotIn('https:',str(card))
+            self.assertEqual(card['place'], '')
+            if card['proof'] == 'navigation_hint':
+                self.assertEqual(card['employer'], row['legal_name'])
+                self.assertEqual(card['channel'], 'site')
+            else:
+                self.assertEqual((card['employer'],card['publisher'],card['channel']), ('','','unknown'))
             self.assertTrue(result['review_only'])
             self.assertNotIn(home,str(result))
             return result['publication_review']

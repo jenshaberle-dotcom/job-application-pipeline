@@ -247,7 +247,7 @@ type ProductPayload = {
     }>;
   };
   source_connector_overview: {
-    registry?: {snapshot: string; with_address: number; digest_only: number; historical_pending: number; historical_digest_only: number; address_union: number; with_current_job: number; complete_repeat: number; operational_with_current_job: number; operational_complete_repeat: number};
+    registry?: {publications?: PublicationReview; snapshot: string; with_address: number; digest_only: number; historical_pending: number; historical_digest_only: number; address_union: number; with_current_job: number; complete_repeat: number; operational_with_current_job: number; operational_complete_repeat: number};
     schema_version?: string;
     summary: {
       source_count: number;
@@ -856,9 +856,59 @@ function BAPriorities({plan,select}:{plan:BAPlan;select:(focus:BAFocus)=>void}) 
   </details>;
 }
 
+const channels = {
+  board: "Arbeitgeber-Jobbörse", site: "Arbeitgeber-Website / Nachrichten",
+  association: "Verbandsbörse", unknown: "Unbekannt",
+};
+const proofs = {
+  index: "Indexhinweis", navigation_hint: "Navigation beobachtet", identity_hold: "Identität ungeklärt",
+  legal_hold: "Impressum ungeklärt", navigation_hold: "Navigation ungeklärt",
+  conflicting_notice: "Widersprüchliche Hinweise", unknown: "Nachweis offen",
+};
+const patterns = {
+  single: "Einzelanzeige", repeated: "Wiederholt veröffentlicht", unknown: "Wiederkehr unbekannt",
+  historical: "Historischer Hinweis", empty_notice: "Leermeldung zum Beobachtungszeitpunkt",
+};
+const formats = {web: "Webseite", pdf: "PDF", caption: "PDF nur im Linktext", unknown: "Format unbekannt"};
+type PublicationReview = {
+  status: "unavailable" | "missing" | "invalid" | "loaded";
+  rows: {channel: keyof typeof channels; employer: string; place: string; publisher: string;
+    observed: string; proof: keyof typeof proofs; pattern: keyof typeof patterns; format: keyof typeof formats}[];
+};
+
+function PublicationHints({data}: {data?: PublicationReview}) {
+  const [channel, setChannel] = useState("");
+  const rows = data?.rows.filter(row => !channel || row.channel === channel) ?? [];
+  return <section className="social-sources ow-publications" aria-label="Veröffentlichungswege">
+    <h3>Veröffentlichungswege · Prüfhinweise</h3>
+    {!data?.rows.length ? <p>{data?.status === "invalid" ? "Prüfdaten abgewiesen." :
+      "Keine geprüfte Hinweisliste geladen."} Das Stellenangebot bleibt unbekannt.</p> : <>
+      <div className="ow-filter-row">
+        <label>Quellenart <select value={channel} onChange={e => setChannel(e.target.value)}>
+          <option value="">Alle Quellenarten</option>
+          {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <span role="status">{rows.length} von {data.rows.length} Hinweisen</span>
+      </div>
+      <p>Originalprüfung offen · Aktualität unbekannt · Keine Abruffreigabe durch diese Hinweise.</p>
+      <p>Kein vollständiger Bestand. Fehlt eine frühere Meldung, bleibt ihr Status offen.</p>
+      {!rows.length && <p>Keine Hinweise für diese Quellenart.</p>}
+      {rows.map((row, i) => <article key={i}>
+        <strong>{channels[row.channel]}</strong> · {formats[row.format]} · {patterns[row.pattern]}
+        <dl>
+          <dt>Arbeitgeber / Rechtsträger</dt><dd>{row.employer || "Ungeklärt"}</dd>
+          <dt>Arbeitsort</dt><dd>{row.place || "Ungeklärt"}</dd>
+          <dt>Veröffentlicht bei</dt><dd>{row.publisher || "Ungeklärt"}</dd>
+          <dt>Nachweis</dt><dd>{proofs[row.proof]} · Beobachtet am {row.observed.split("-").reverse().join(".")}</dd>
+        </dl>
+      </article>)}
+    </>}
+  </section>;
+}
+
 function DailySources({daily,select,registry,review}:{review?:boolean;registry:ProductPayload["source_connector_overview"]["registry"];daily:ProductPayload["daily"];select:(focus:BAFocus)=>void}) {
   const fmt = (v?: string|null) => v ? new Date(v).toLocaleString("de-DE") : "offen";
-  const evidence = registry && <section aria-label="Quellenregister" data-snapshot={registry.snapshot}>
+  const evidence = registry && <><section aria-label="Quellenregister" data-snapshot={registry.snapshot}>
     <h3>Quellenregister · Hinweisgruppen</h3>
     <p>Mit beobachteter Adresse {registry.with_address} · Nur Domain-Prüfsumme {registry.digest_only}</p>
     <p>Historisch, erneut prüfen · Mit Adresse {registry.historical_pending} · Nur Prüfsumme {registry.historical_digest_only}
@@ -869,7 +919,7 @@ function DailySources({daily,select,registry,review}:{review?:boolean;registry:P
     <p>Prüfung im identischen Poolstand · Mit aktueller Stelle {registry.with_current_job}
       {" · "}Vollständiger Wiederlauf {registry.complete_repeat}</p>
     {registry.snapshot !== "loaded" && <p>Lokaler Import {registry.snapshot === "invalid" ? "abgewiesen" : "nicht verfügbar"}. Gespeicherte Daten bleiben erhalten.</p>}
-  </section>;
+  </section>{review && <PublicationHints data={registry.publications}/>}</>;
   if (!daily) return <>{evidence}<p>Noch kein Tageslauf gespeichert.</p></>;
   const labels:Record<string,string> = {unseen:"Ungesehen",open:"Offen",checked:"Geprüft",registered:"Registriert",blocked:"Gesperrt",excluded:"Außerhalb der Auswahl"};
   const coverage = daily.coverage;

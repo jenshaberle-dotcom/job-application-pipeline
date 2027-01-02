@@ -3,6 +3,8 @@ from contextlib import closing
 from http.client import HTTPResponse
 from io import StringIO
 import json
+from hashlib import sha256
+from src.search_intelligence import social_atlas as atlas
 from pathlib import Path
 import socket
 import sqlite3
@@ -15,6 +17,19 @@ from scripts import social_desktop as desktop, social_preview_server as api
 from src.search_intelligence import social_daily as daily
 from src.search_intelligence.social_preview import save_review
 from src.search_intelligence.social_research import Signal
+
+
+def sample_publications():
+    row = dict(channel='association', publisher='Musterverband', employer='Nordwerk e.V.',
+               place='Nordstadt', format='pdf', pattern='single', observed='2025-01-02', proof='index')
+    return dict(schema='publication-review.v1', rows=[
+        row, dict(row, employer='Südwerk e.V.', place='Südstadt', pattern='repeated', format='web'),
+        dict(row, channel='board', publisher='Stadt Musterort', employer='Stadt Musterort',
+             place='', pattern='empty_notice', format='web'),
+        dict(row, channel='site', publisher='Ostwerk e.V.', employer='Ostwerk e.V.',
+             place='', pattern='historical', format='web'),
+        dict(row, channel='unknown', publisher='', employer='', place='', format='caption',
+             proof='conflicting_notice', pattern='unknown')])
 
 
 class OfflineTests(unittest.TestCase):
@@ -55,7 +70,35 @@ class OfflineTests(unittest.TestCase):
                     self.assertRaises(SystemExit,desktop.main)
             self.assertEqual(run.call_count,1)
 
+    def install_sample(self, packet):
+        data = json.dumps(packet).encode()
+        folder = self.db.parent/'Registry-v1'
+        folder.mkdir(exist_ok=True)
+        path = folder/'publications.json'
+        path.write_bytes(data)
+        self.enterContext(patch.object(atlas,'PUBLICATIONS_SHA256',sha256(data).hexdigest()))
+        return path
+
+    def test_atomic_projection_no_import(self):
+        self.assertEqual(atlas.publications(self.conn)['status'],'unavailable')
+        before = self.conn.total_changes
+        packet = sample_publications()
+        path = self.install_sample(packet)
+        self.assertEqual(atlas.publications(self.conn)['rows'],packet['rows'])
+        path.write_bytes(b'{}')
+        self.assertEqual(atlas.publications(self.conn),dict(status='invalid',rows=[]))
+        for change in (dict(url='https://example.test/'), dict(publisher='x@example.test'),
+                       dict(pattern='closed'), dict(observed='2999-01-01'), dict(proof='verified'),
+                       dict(channel='board',proof='identity_hold'), dict(proof='navigation_hint'),
+                       dict(pattern='repeated',employer='')):
+            packet = sample_publications()
+            packet['rows'][0].update(change)
+            self.install_sample(packet)
+            self.assertEqual(atlas.publications(self.conn),dict(status='invalid',rows=[]))
+        self.assertEqual(self.conn.total_changes,before)
+
     def test_direct_mutations_rejected_before_dispatch(self):
+        self.install_sample(sample_publications())
         http = self.enterContext(api.server(self.dist,self.db,native=True,registry_review=True))
         thread = Thread(target=http.serve_forever,args=(.02,),daemon=True)
         thread.start()
@@ -77,6 +120,9 @@ class OfflineTests(unittest.TestCase):
         self.assertEqual(code,200)
         view = json.loads(data)
         self.assertTrue(view['registry_review'])
+        result = view['source_connector_overview']['registry']['publications']
+        self.assertEqual(result,dict(status='loaded',rows=sample_publications()['rows']))
+        self.assertNotIn('https:',str(result))
         self.assertTrue(view['job_readiness'])
         for job in view['job_readiness']:
             self.assertFalse(job['actions'])

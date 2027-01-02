@@ -145,3 +145,56 @@ def startup(conn):
         return 'missing'
     except (ValueError,OSError,sqlite3.Error,KeyError,TypeError,OverflowError,RecursionError):
         return 'invalid'
+
+
+# Optional, separately reviewed display projection. No import into the source tables.
+PUBLICATIONS_SHA256 = None
+
+
+def publication_rows(packet, today):
+    """Validate the entire private, non-actionable projection before display."""
+    from datetime import date
+    import re
+
+    if (not isinstance(packet, dict) or set(packet) != {'schema', 'rows'}
+            or packet['schema'] != 'publication-review.v1'
+            or not isinstance(packet['rows'], list) or len(packet['rows']) > 500):
+        raise ValueError('publication schema')
+    fields = {'channel', 'employer', 'publisher', 'place', 'observed', 'proof', 'pattern', 'format'}
+    for row in packet['rows']:
+        if (not isinstance(row, dict) or set(row) != fields
+                or not all(isinstance(v, str) for v in row.values())
+                or row['channel'] not in ('board', 'site', 'association', 'unknown')
+                or row['proof'] not in ('index', 'navigation_hint', 'identity_hold', 'legal_hold',
+                                        'navigation_hold', 'conflicting_notice', 'unknown')
+                or row['pattern'] not in ('single', 'repeated', 'unknown', 'historical', 'empty_notice')
+                or row['format'] not in ('web', 'pdf', 'caption', 'unknown')):
+            raise ValueError('publication fields')
+        for key in ('employer', 'publisher', 'place'):
+            label = row[key]
+            if label and (not re.fullmatch(r"[\w .&()’'-]{1,140}", label)
+                          or label.strip() != label or re.search(r'\d{6}|(?:\d[ .-]*){7}', label)):
+                raise ValueError('invalid public label')
+        stamp = date.fromisoformat(row['observed'])
+        if (stamp.isoformat() != row['observed'] or stamp > today
+                or row['pattern'] == 'repeated' and not all(row[k] for k in ('employer','publisher'))
+                or row['channel'] == 'association' and row['proof'] == 'navigation_hint'
+                or row['proof'] in ('identity_hold', 'legal_hold', 'navigation_hold', 'conflicting_notice')
+                and row['channel'] != 'unknown'):
+            raise ValueError('invalid publication evidence')
+    return packet['rows']
+
+
+def publications(conn):
+    from datetime import date
+    from pathlib import Path
+    if PUBLICATIONS_SHA256 is None or not registry.members.permitted(conn):
+        return dict(status='unavailable', rows=[])
+    try:
+        folder = Path(conn.execute('PRAGMA database_list').fetchone()[2]).parent / 'Registry-v1'
+        data = _read(folder / 'publications.json', PUBLICATIONS_SHA256, 524288)
+        return dict(status='loaded', rows=publication_rows(data, date.today()))
+    except FileNotFoundError:
+        return dict(status='missing', rows=[])
+    except (ValueError, OSError, TypeError, OverflowError, RecursionError):
+        return dict(status='invalid', rows=[])

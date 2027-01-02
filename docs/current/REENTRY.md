@@ -143,3 +143,21 @@ Supply the complete reviewed set including competing links. Keep missing
 identity or ownership unconfirmed. Compare the aggregate with the same
 replay without anchors. Check the held and conflicting cases before
 considering any later, separately authorized first-party review.
+
+For a private display projection, pass an empty list as the private_cards
+keyword of operator_review. Only observed own-site navigation can supply
+a site hint here. Review association and board evidence separately against
+the original provenance before preparing publication-review.v1 as in
+tests/test_social_registry_review.py. Retain only institutional labels,
+workplace, observation day and the controlled categories. Exclude people,
+contacts, links, snippets and sensitive records. Keep the source evidence
+private and outside the application. Never infer the employer from the
+publisher. Review repeated publication dates independently.
+
+Registry-v1/publications.json is optional and read-only. Leave
+PUBLICATIONS_SHA256 unset until independent review of the exact bytes
+and a separately approved pin change. Do not bundle the packet. For
+acceptance build control-center in social mode, use an isolated synthetic
+registry with a fixture pin and check the four Connectoren filters in
+native registry review. Confirm that the unpinned build shows the neutral
+empty state. The regular launch must never load this projection.

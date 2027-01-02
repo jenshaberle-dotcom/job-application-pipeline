@@ -317,7 +317,7 @@ def publication_review(row, identity_ok):
     return 'navigation_hint', len(documents), contexts
 
 
-def operator_review(staged, pool, packet, today):
+def operator_review(staged, pool, packet, today, *, private_cards=None):
     """Trusted private annotations only, never inferred from page text or a host.
 
     One complete assertion per placement. Keep the annotated input outside
@@ -372,6 +372,7 @@ def operator_review(staged, pool, packet, today):
     counts = Counter()
     candidates = set()
     hints, contexts = Counter(), Counter()
+    cards = []
     document_count = 0
     for key, (row, sites, legal, label, domain) in claims.items():
         group = groups[key]
@@ -403,6 +404,22 @@ def operator_review(staged, pool, packet, today):
             hints[kind] += 1
             document_count += documents
             contexts.update(signals)
+            if private_cards is not None:
+                pattern = 'unknown'
+                if kind == 'navigation_hint':
+                    if 'empty_notice' in signals:
+                        pattern = 'empty_notice'
+                    elif signals & {'past_pdf', 'past_news'}:
+                        pattern = 'historical'
+                # Never export a locator, free-text anchor, job location or assumed employer.
+                cards.append(dict(channel='site' if kind == 'navigation_hint' else 'unknown',
+                                  employer=row['legal_name'] if kind == 'navigation_hint' else '',
+                                  publisher=urlsplit(row['career']).hostname if kind == 'navigation_hint' else '',
+                                  place='', observed=row['observed'], proof=kind, pattern=pattern,
+                                  format='pdf' if documents else 'caption' if 'unlocated_pdf_label' in signals else 'web'))
+    if private_cards is not None:
+        from src.search_intelligence.social_atlas import publication_rows
+        private_cards.extend(publication_rows(dict(schema='publication-review.v1', rows=cards), today))
     result = dict(review_only=True, groups=len(pool['groups']), assessed=len(claims),
                   outcomes=dict(counts), operators=len(candidates))
     if hints:

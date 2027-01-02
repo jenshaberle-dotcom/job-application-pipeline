@@ -367,7 +367,10 @@ def server(dist: Path, db: Path, archive=None, *, native=False, registry_review=
                     conn.execute('BEGIN')
                     if registry_review:
                         view = preview_payload(conn)
+                        from src.search_intelligence.social_atlas import publications
                         view['registry_review'] = True
+                        if native:
+                            view['source_connector_overview']['registry']['publications'] = publications(conn)
                         for job in view['job_readiness']:
                             job['actions'] = {}
                             job.pop('recheck',None)

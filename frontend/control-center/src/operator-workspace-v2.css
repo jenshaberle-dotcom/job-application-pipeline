@@ -539,3 +539,18 @@ button, input { font: inherit; }
   .social-mode .ow-metric span { overflow-wrap: anywhere; }
   .social-mode .social-sources .ow-ba-market > div { grid-template-columns: 1fr; }
 }
+
+.social-mode .ow-publications { margin-block: 12px; }
+.social-mode .ow-publications article { border-top: 1px solid #47637a; padding: 12px 0; }
+.social-mode .ow-publications strong { color: #99e6ff; }
+.social-mode .ow-publications dl {
+  display: grid; grid-template-columns: minmax(150px, 13rem) minmax(0, 1fr);
+  margin: 6px 0 0; gap: 3px 12px;
+}
+.social-mode .ow-publications dt { color: #b7d3e4; }
+.social-mode .ow-publications dd { margin: 0; }
+.social-mode .ow-publications label { min-width: 0; }
+@media (max-width: 720px) {
+  .social-mode .ow-publications dl { grid-template-columns: minmax(0, 1fr); }
+  .social-mode .ow-publications dt { margin-top: 6px; }
+}
